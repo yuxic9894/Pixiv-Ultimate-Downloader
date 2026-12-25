@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.4.6
+// @version      0.4.7
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.4.6';
+  const VERSION = '0.4.7';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 4;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -211,7 +211,8 @@
     return pages.map((page, index) => {
       const urls = page?.urls || {};
       const original = urls.original || urls.regular || urls.small;
-      if (!original) throw new Error(t('noImage', { page: index + 1 }));
+      const thumbnail = urls.thumb || urls.small || urls.regular || original;
+      if (!original || !thumbnail) throw new Error(t('noImage', { page: index + 1 }));
       let ext = 'jpg';
       try {
         const pathname = new URL(original).pathname;
@@ -220,6 +221,7 @@
       const task = {
         id,
         url: original,
+        thumbnailUrl: thumbnail,
         filename: '', extension: ext,
         title, artist, page: index + 1, pageCount: pages.length,
         alreadyBookmarked: Boolean(detail?.bookmarkData),
@@ -263,7 +265,7 @@
     if (state.reviewGrid) state.reviewGrid.replaceChildren();
     if (!state.reviewItems.length) {
       const empty = document.createElement('div');
-      empty.textContent = '暂无待审核图片。加入作品后，原图会自动获取并显示在这里。';
+      empty.textContent = '暂无图片。加入作品后先读取缩略图；勾选图片并点击“保存所选图片”才会请求原图。';
       empty.style.cssText = 'padding:14px;color:#aaa;text-align:center;font-size:12px;';
       state.reviewList.append(empty);
       return;
@@ -281,7 +283,7 @@
     }
     if (!state.reviewGrid) return;
     state.reviewGrid.replaceChildren();
-    const filtered = state.reviewFilter === 'all' ? state.reviewItems : state.reviewItems.filter(x => state.reviewFilter === 'pending' ? x.status === 'pending' : x.status === 'saved');
+    const filtered = state.reviewFilter === 'all' ? state.reviewItems : state.reviewItems.filter(x => state.reviewFilter === 'pending' ? x.status !== 'saved' : x.status === 'saved');
     for (const item of filtered) {
       const card = document.createElement('div');
       card.style.cssText = 'display:flex;gap:9px;padding:8px;border:1px solid #444;border-radius:8px;align-items:flex-start;min-width:0;';
@@ -300,7 +302,8 @@
       filename.textContent = item.filename;
       filename.style.cssText = 'color:#aaa;overflow-wrap:anywhere;margin-bottom:6px;';
       const status = document.createElement('div');
-      status.textContent = item.status === 'saved' ? '已触发保存' : item.status === 'removed' ? '已移除' : '等待审核 / 保存';
+      const statusText = item.status === 'saved' ? '已触发保存' : item.status === 'queued' ? '等待获取原图' : item.status === 'downloading' ? '正在获取原图' : '等待选择保存';
+      status.textContent = statusText;
       status.style.cssText = 'color:' + (item.status === 'saved' ? '#7bd88f' : '#e6c477') + ';margin-bottom:5px;';
       body.append(title, meta, filename, status);
       {
@@ -310,6 +313,7 @@
         label.style.cssText = 'display:flex;gap:4px;align-items:center;';
         const check = document.createElement('input');
         check.type = 'checkbox'; check.checked = item.selected;
+        check.disabled = item.status === 'queued' || item.status === 'downloading';
         check.addEventListener('change', () => { item.selected = check.checked; renderSaveQueue(); });
         label.append(check, document.createTextNode('保留'));
         actions.append(label);
@@ -425,53 +429,75 @@
     try { await promise; } finally { state.bookmarkPromises.delete(task.id); }
   }
 
-  async function manualSavePending() {
-    const selected = state.pendingSave.filter(entry => entry.selected && entry.blob);
-    if (!selected.length) return log('[保存] 请先勾选至少一张要保存的图片。');
-    const triggeredItems = [];
-    // Trigger every anchor synchronously inside the original user gesture.
-    for (const item of selected) {
-      let objectUrl;
-      try {
-        // Apply the latest template at the exact point the browser save is
-        // triggered, including images already sitting in the review queue.
-        item.filename = formatFilename(item, item.extension);
-        objectUrl = URL.createObjectURL(item.blob);
-        const anchor = document.createElement('a');
-        anchor.href = objectUrl; anchor.download = item.filename; anchor.style.display = 'none';
-        document.body.appendChild(anchor); anchor.click(); anchor.remove();
-        const wasSaved = item.status === 'saved';
-        item.status = 'saved';
-        item.selected = false;
-        triggeredItems.push(item);
-        log(wasSaved
-          ? '[保存] 该图片之前已触发过保存，本次再次触发：' + item.filename
-          : '[保存] 已触发浏览器保存：' + item.filename);
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
-        // Retain the original Blob and preview so this item can be saved again.
-        // The temporary download URL is revoked, but the source Blob stays available.
-      } catch (error) {
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-        log('[保存] 触发失败，图片仍保留在审核列表：' + (error?.message || String(error)));
-      }
+  function triggerNativeSave(item) {
+    if (!item?.blob) return false;
+    let objectUrl;
+    try {
+      item.filename = formatFilename(item, item.extension);
+      objectUrl = URL.createObjectURL(item.blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = item.filename;
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      const wasSaved = item.status === 'saved';
+      item.status = 'saved';
+      item.selected = false;
+      log(wasSaved
+        ? '[保存] 该图片之前已触发过保存，本次再次触发：' + item.filename
+        : '[保存] 已触发浏览器保存：' + item.filename);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
+      renderSaveQueue();
+      return true;
+    } catch (error) {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      log('[保存] 触发失败，图片仍保留在审核列表：' + (error?.message || String(error)));
+      return false;
     }
-    renderSaveQueue();
-    // Network bookmark requests run only after all save clicks have been issued.
-    for (const item of triggeredItems) {
+  }
+
+  async function manualSavePending() {
+    const selected = state.pendingSave.filter(entry => entry.selected && (entry.status === 'pending' || entry.status === 'saved'));
+    if (!selected.length) return log('[保存] 请先勾选至少一张要保存的图片。');
+    let started = 0;
+    const cached = [];
+    for (const item of selected) {
+      item.filename = formatFilename(item, item.extension);
+      if (item.blob) {
+        if (triggerNativeSave(item)) cached.push(item);
+        continue;
+      }
+      item.status = 'queued';
+      item.selected = false;
+      state.queue.push({ ...item, reviewItem: item });
+      started += 1;
+    }
+    renderStatus();
+    if (started) {
+      log('[保存] 已启动 ' + started + ' 张图片的原图获取；获取完成后将自动触发浏览器保存。');
+      pump();
+    }
+    for (const item of cached) {
       try { await bookmarkArtwork(item); }
       catch (error) { log('[收藏失败] 作品 ' + item.id + '：' + (error?.message || String(error))); }
     }
-    log('[保存] 本次已触发 ' + triggeredItems.length + '/' + selected.length + ' 张图片保存。浏览器触发不代表已确认写入磁盘。');
+    if (!started && !cached.length) log('[保存] 没有可启动的图片。');
   }
 
   function saveBlob(blob, filename, task) {
+    if (task.reviewItem) task.reviewItem.blob = blob;
     if (isSafariBrowser()) {
       return new Promise((resolve) => {
-        const item = { ...task, blob, filename: formatFilename(task, task.extension), resolve, previewUrl: URL.createObjectURL(blob), selected: true, status: 'pending' };
-        state.pendingSave.push(item); state.reviewItems.push(item);
-        log('[审核] 原图已获取并加入可视化审核列表：' + filename);
-        renderSaveQueue();
-        resolve(true);
+        const item = task.reviewItem;
+        if (!item) {
+          resolve(false);
+          return;
+        }
+        item.blob = blob;
+        item.status = 'downloading';
+        resolve(triggerNativeSave(item));
       });
     }
     return new Promise((resolve, reject) => {
@@ -587,21 +613,25 @@
 
   async function runTask(task) {
     try {
+      if (task.reviewItem) task.reviewItem.status = 'downloading';
       const saved = await download(task);
       if (saved) {
         state.done += 1;
-        log(t('downloaded', { name: task.filename }));
-        if (!isSafariBrowser()) {
-          try { await bookmarkArtwork(task); }
-          catch (error) { log('[收藏失败] 作品 ' + task.id + '：' + (error?.message || String(error))); }
+        if (task.reviewItem) {
+          task.reviewItem.status = 'saved';
+          task.reviewItem.selected = false;
         }
+        log(t('downloaded', { name: task.filename }));
+        try { await bookmarkArtwork(task); }
+        catch (error) { log('[收藏失败] 作品 ' + task.id + '：' + (error?.message || String(error))); }
       } else {
         state.skipped += 1;
+        if (task.reviewItem) { task.reviewItem.status = 'pending'; task.reviewItem.selected = true; }
         log('[审核] 已跳过：' + task.filename);
       }
     } catch (error) {
       state.failed += 1;
-      // Failed tasks become retryable; successful URLs remain suppressed.
+      if (task.reviewItem) { task.reviewItem.status = 'pending'; task.reviewItem.selected = true; }
       state.seen.delete(task.url);
       log(t('failed', { name: task.filename, reason: error.message }));
     }
@@ -631,14 +661,18 @@
     })();
   }
 
-  function enqueue(tasks) {
+  function enqueueReview(tasks) {
     let added = 0, skipped = 0;
     for (const task of tasks) {
       if (!task?.url || state.seen.has(task.url)) { skipped += 1; continue; }
-      state.seen.add(task.url); state.queue.push(task); added += 1;
+      state.seen.add(task.url);
+      const item = { ...task, previewUrl: task.thumbnailUrl || task.url, blob: null, selected: true, status: 'pending' };
+      state.pendingSave.push(item);
+      state.reviewItems.push(item);
+      added += 1;
     }
-    log('已加入 ' + added + ' 个文件，开始自动获取原图。' + (skipped ? '（跳过重复项 ' + skipped + ' 个）' : ''));
-    renderStatus(); pump();
+    log('已将 ' + added + ' 张图片加入审核清单；仅读取缩略图，尚未请求原图。' + (skipped ? '（跳过重复项 ' + skipped + ' 个）' : ''));
+    renderSaveQueue();
   }
 
 
@@ -651,7 +685,7 @@
     try {
       const tasks = await getArtworkTasks(id);
       log('作品 ' + id + ' 信息读取完成，共 ' + tasks.length + ' 页。');
-      enqueue(tasks);
+      enqueueReview(tasks);
     } catch (error) {
       log(t('readFailed', { id, reason: error.message }));
     } finally {
@@ -804,10 +838,10 @@
     document.body.append(panel);
     Object.assign(state, { panel, status, progress, log: logBox, reviewList: previewRail, previewRail, reviewModal, reviewGrid, logBody: logBox });
     renderStatus();
-    log('[诊断] 浏览器类型：' + (isSafariBrowser() ? 'Safari 原生保存队列' : 'GM_download') + '。');
+    log('[诊断] 浏览器类型：' + (isSafariBrowser() ? 'Safari 原生保存' : 'GM_download') + '。');
     log(t('started'));
     log(t('safari'));
-    log('加入下载清单后自动获取原图；可在图片管理中筛选、勾选并批量触发保存。');
+    log('加入下载清单只读取作品信息和缩略图；点击“保存所选图片”后才请求原图并自动触发浏览器保存。');
     log(t('ready'));
   }
 
