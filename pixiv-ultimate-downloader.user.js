@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.2.1
+// @version      0.2.2
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
 // @author       yuxic9894
 // @match        https://www.pixiv.net/*
@@ -15,7 +15,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.2.1';
+  const VERSION = '0.2.2';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const MAX_CONCURRENT = 2;
   const LANG_KEY = 'pud-language';
@@ -166,13 +166,15 @@
   }
 
   function collectVisibleArtworkIds() {
+    // On an artwork detail page, recommendations and related-work links are
+    // not part of the current artwork. Restrict scanning to the page's own ID.
+    const current = artworkIdFromUrl(location.href);
+    if (current) return [current];
     const ids = new Set();
     document.querySelectorAll('a[href*="/artworks/"]').forEach((anchor) => {
       const id = artworkIdFromUrl(anchor.href);
       if (id) ids.add(id);
     });
-    const current = artworkIdFromUrl(location.href);
-    if (current) ids.add(current);
     return [...ids];
   }
 
@@ -200,12 +202,18 @@
 
   function download(task) {
     return new Promise((resolve, reject) => {
-      if (typeof GM_xmlhttpRequest !== 'function') {
+      // Support both Tampermonkey's legacy and namespaced GM APIs.
+      const gmXhr = typeof GM_xmlhttpRequest === 'function'
+        ? GM_xmlhttpRequest
+        : (typeof GM !== 'undefined' && typeof GM.xmlHttpRequest === 'function'
+          ? GM.xmlHttpRequest.bind(GM)
+          : null);
+      if (!gmXhr) {
         reject(new Error(t('noXHR')));
         return;
       }
       // Pixiv's image CDN applies hotlink protection and expects a Pixiv Referer.
-      GM_xmlhttpRequest({
+      gmXhr({
         method: 'GET',
         url: task.url,
         responseType: 'blob',
