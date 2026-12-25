@@ -1,3 +1,19 @@
+## 0.4.8
+
+### 简体中文
+- 图片管理器为每张正在获取原图的图片增加独立进度条和百分比；服务器未提供可计算总量时显示“等待数据”，不伪造百分比。
+- 为原图请求增加 65 秒应用层看门狗，超时后主动调用 GM XHR 的 abort，避免 Tampermonkey 超时回调失效时任务永久卡住。
+- 请求失败时记录 HTTP/超时原因，并将图片恢复为可重新勾选状态。
+- Safari 新安装默认并发调整为 2 路；其他浏览器默认 4 路，已有用户的并发设置保持不变。
+- 简化并发调度器，确保每个任务结束后按当前并发上限补充任务。
+
+### English
+- Add an individual transfer progress bar and percentage to each image while its original is being fetched; show a waiting state when the response does not provide a computable total.
+- Add a 65-second application watchdog that aborts stalled GM XHR requests, preventing tasks from remaining stuck if Tampermonkey's timeout callback is lost.
+- Log request/timeout failures and return failed images to a selectable pending state.
+- Set the default concurrency to two for fresh Safari installations and four for other browsers; preserve existing saved user settings.
+- Simplify queue scheduling so completed tasks refill available concurrency slots safely.
+
 ## 0.4.7
 
 ### 简体中文
