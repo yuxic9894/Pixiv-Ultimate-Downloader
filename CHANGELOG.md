@@ -1,3 +1,17 @@
+## 0.2.9
+
+### 简体中文
+- 将“下载当前作品”和“扫描已加载作品”合并为单一的“加入下载清单”按钮：作品详情页自动加入当前作品，其他 Pixiv 页面收集当前已加载的作品链接。
+- 新增“开始下载（N）”按钮，显示清单中的文件数量；用户可先在不同页面累计作品，再一次性启动整批下载。
+- 新增“清空清单”操作，仅清除尚未开始下载的文件；已启动的下载队列不受影响。
+- 加入清单阶段不自动下载；重复加入的图片 URL 会去重。Safari 仍按每张图片一次用户点击的方式触发原生保存。
+
+### English
+- Replace the separate current-work and loaded-work actions with one context-aware **加入下载清单** button. It adds the current artwork on detail pages and collects currently loaded artwork links on other Pixiv pages.
+- Add **开始下载（N）** to show the staged file count and start the accumulated list as one batch.
+- Add **清空清单**, which removes only files not yet started; active and queued downloads are unaffected.
+- Collecting works no longer starts downloads automatically. Duplicate image URLs are suppressed. Safari still requires one user click per file to trigger native saving.
+
 ## 0.2.8
 
 ### 简体中文
