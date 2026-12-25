@@ -1,7 +1,9 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.2.5
+// @version      0.2.6
+// @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
+// @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
 // @author       yuxic9894
 // @match        https://www.pixiv.net/*
@@ -16,7 +18,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.2.5';
+  const VERSION = '0.2.6';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const MAX_CONCURRENT = 2;
   const LANG_KEY = 'pud-language';
@@ -211,18 +213,37 @@
         return;
       }
       // Tampermonkey supports Blob downloads in GM_download since v5.4.6226.
+      log('[保存] 准备调用 GM_download：' + filename);
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        log('[保存] GM_download 60 秒内没有返回回调。');
+        reject(new Error('GM_download 回调超时（60 秒）'));
+      }, 60000);
+      const finish = (callback, value, message) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        log(message);
+        callback(value);
+      };
+      try {
       GM_download({
         url: blob,
         name: filename,
         saveAs: false,
-        onload: resolve,
+        onload: () => finish(resolve, undefined, '[保存] GM_download onload：下载完成。'),
         onerror: (error) => {
           const reason = error?.error || 'unknown';
           const details = error?.details ? ': ' + error.details : '';
-          reject(new Error(reason + details));
+          finish(reject, new Error(reason + details), '[保存] GM_download onerror：' + reason + details);
         },
-        ontimeout: () => reject(new Error('Download timed out')),
+        ontimeout: () => finish(reject, new Error('Download timed out'), '[保存] GM_download ontimeout：下载超时。'),
       });
+      } catch (error) {
+        finish(reject, error, '[保存] 调用 GM_download 时抛出异常：' + (error?.message || String(error)));
+      }
     });
   }
 
@@ -239,6 +260,7 @@
         return;
       }
       // Pixiv's image CDN applies hotlink protection and expects a Pixiv Referer.
+      log('[下载] 开始请求原图：' + task.filename);
       gmXhr({
         method: 'GET',
         url: task.url,
@@ -249,6 +271,7 @@
         fetch: false,
         timeout: 60000,
         onload: async (response) => {
+          log('[下载] 原图请求返回：HTTP ' + response.status + '。');
           if (response.status < 200 || response.status >= 300) {
             reject(new Error('图片服务器 HTTP ' + response.status + (response.statusText ? ' ' + response.statusText : '')));
             return;
@@ -258,6 +281,7 @@
             reject(new Error(t('emptyImage')));
             return;
           }
+          log('[下载] Blob 接收完成：' + (blob.size / 1024).toFixed(1) + ' KB。');
           try {
             await saveBlob(blob, task.filename);
             resolve();
@@ -265,10 +289,14 @@
             reject(error);
           }
         },
-        onerror: (response) => reject(new Error(
-          'Image request failed' + (response?.status ? ' (HTTP ' + response.status + ')' : '')
-        )),
-        ontimeout: () => reject(new Error('Image request timed out')),
+        onerror: (response) => {
+          log('[下载] 图片请求 onerror：HTTP ' + (response?.status || '未知') + '。');
+          reject(new Error('Image request failed' + (response?.status ? ' (HTTP ' + response.status + ')' : '')));
+        },
+        ontimeout: () => {
+          log('[下载] 图片请求达到 60 秒超时。');
+          reject(new Error('Image request timed out'));
+        },
       });
     });
   }
