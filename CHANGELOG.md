@@ -1,3 +1,17 @@
+## 0.8.18
+
+### 简体中文
+- 移除鼠标拾取模式下已选作品的绿色高亮和悬停时的蓝色高亮；保留左键加入/移除、右键退出等原有交互。
+
+### 繁體中文
+- 移除滑鼠拾取模式下已選作品的綠色醒目提示及懸停時的藍色醒目提示；保留左鍵加入/移除、右鍵退出等互動。
+
+### 日本語
+- マウスピッカー使用時、選択済み作品の緑色ハイライトとホバー時の青色ハイライトを削除。クリックによる追加・削除と右クリック終了の動作は維持。
+
+### English
+- Remove green highlighting for selected artworks and blue highlighting on hover in picker mode, while preserving the existing selection and toggle interactions.
+
 ## 0.8.17
 
 ### 简体中文
