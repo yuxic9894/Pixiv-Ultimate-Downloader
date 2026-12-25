@@ -211,7 +211,7 @@
     return pages.map((page, index) => {
       const urls = page?.urls || {};
       const original = urls.original || urls.regular || urls.small;
-      const thumbnail = urls.thumb || urls.small || urls.regular || original;
+      const thumbnail = urls.thumb || urls.small || urls.regular;
       if (!original || !thumbnail) throw new Error(t('noImage', { page: index + 1 }));
       let ext = 'jpg';
       try {
