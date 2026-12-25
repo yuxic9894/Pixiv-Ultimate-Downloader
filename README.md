@@ -1,47 +1,69 @@
-# Pixiv Ultimate Downloader
+# Pixiv Ultimate Downloader / Pixiv 原图下载器
 
-A Tampermonkey userscript for downloading original Pixiv illustration and manga pages that are available to your signed-in account.
+**A bilingual Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**  
+**面向 Safari、Chrome、Edge 和 Firefox 的双语 Tampermonkey 用户脚本。**
 
-**Status: early MVP (0.1.0).** This is an initial implementation, not a feature-complete replacement for Powerful Pixiv Downloader.
+- **Version / 版本:** 0.2.0
+- **Status / 状态:** Early development / 早期开发阶段
+- **Primary target / 首要目标:** macOS Safari + Tampermonkey
 
-## Supported in this version
+## Features / 功能
 
-- Floating control panel on Pixiv.
-- Download all pages of the currently opened illustration/manga.
-- Scan artwork links currently present in the page DOM (for example, loaded search results or a user profile) and enqueue their original pages.
-- Two concurrent downloads, queue status, pause/resume, duplicate URL suppression, and basic failure logging.
-- Uses Pixiv's same-origin page data endpoint and the original image URL returned by Pixiv.
+- Bilingual interface (English / 简体中文), auto-detected from browser language; manually switchable. / 双语界面（英文 / 简体中文），自动识别浏览器语言，也可手动切换。
+- Download all original pages of the currently opened illustration or manga. / 下载当前插画或漫画作品的全部原图页面。
+- Scan artwork links already loaded in the current page, such as search results or user profile pages. / 扫描当前页面已加载的作品链接，例如搜索结果或用户主页。
+- Retrieve each work's own title and artist name for filenames. / 读取每个作品自己的标题和作者名，用于文件命名。
+- Queue, pause/resume, duplicate URL suppression, two concurrent downloads, and progress counters. / 下载队列、暂停/继续、重复 URL 过滤、双任务并发和进度统计。
+- Downloads use Pixiv's original image URLs returned for works accessible to your account. / 使用 Pixiv 为当前账号可访问作品返回的原图地址。
 
-## Not yet implemented
+## Install / 安装
 
-Bookmarks/favorites pagination, automatic infinite-scroll harvesting, rankings pagination, ugoira conversion (the original ugoira ZIP is a future target), novels, persistent download history, configurable filename templates, and a full retry/task-management interface.
+1. Install Tampermonkey in Safari and allow it to run on pixiv.net. / 在 Safari 中安装 Tampermonkey，并允许其在 pixiv.net 运行。
+2. Open the userscript: [pixiv-ultimate-downloader.user.js](./pixiv-ultimate-downloader.user.js). / 打开用户脚本文件。
+3. Follow Tampermonkey's installation prompt. / 按照 Tampermonkey 提示安装。
+4. Sign in to Pixiv and open an artwork, search, or profile page. / 登录 Pixiv，打开作品、搜索或用户主页。
+5. The control panel appears at the bottom-right. / 控制面板会出现在页面右下角。
 
-## Install
+**Raw install URL / 脚本安装地址:**  
+https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 
-1. Install Tampermonkey for Safari from its official distribution and enable it for pixiv.net.
-2. Open the raw userscript file in this repository: [pixiv-ultimate-downloader.user.js](./pixiv-ultimate-downloader.user.js).
-3. Use Tampermonkey's install prompt.
-4. Open Pixiv while signed in. The panel appears at the lower-right corner.
+## Usage / 使用方法
 
-Safari support depends on the current Safari and Tampermonkey versions. This project avoids Chrome-only extension APIs, but Safari's download prompts, filename handling, and userscript-manager permissions must be validated on the target machine. If downloads are blocked, check Tampermonkey's website access and download permissions first.
+| English | 简体中文 |
+|---|---|
+| Download current work: queues all pages of the opened artwork. | 下载当前作品：将当前作品的所有页面加入队列。 |
+| Scan loaded works: scans artwork links currently present in the page DOM. | 扫描已加载作品：扫描当前 DOM 中已经出现的作品链接。 |
+| Pause / Resume: stops starting new tasks; active downloads may finish. | 暂停 / 继续：暂停启动新任务，已经开始的下载可能继续完成。 |
+| Language: switches English and Simplified Chinese. | 语言：切换英文和简体中文。 |
+| Hide: removes the panel until the next page load. | 隐藏：移除面板，重新加载页面后恢复。 |
 
-## Usage
+Scroll the page first to load more results before using **Scan loaded works**. This version does not automatically scroll or paginate the site.  
+使用“扫描已加载作品”前，请先滚动页面加载更多内容。本版本不会自动滚动或翻页。
 
-- **Download current work**: on an artwork page, retrieves the page list and queues every available original page.
-- **Scan current page**: finds artwork links already present in the DOM and queues each work's pages. Scroll/load more content first if you want more results.
-- **Pause / resume**: pauses starting new queue items; an already-running download may finish.
-- **Hide**: removes the panel until the page is reloaded.
+## Roadmap / 开发路线
 
-## Privacy and safety
+- [x] 0.1.0: basic artwork and currently-loaded-page download queue. / 基础作品下载与当前页面扫描。
+- [x] 0.2.0: bilingual interface and per-artwork filename metadata. / 双语界面与逐作品文件命名。
+- [ ] 0.3.x: user profile pagination and automatic loading workflow. / 用户主页分页与自动加载流程。
+- [ ] 0.4.x: bookmarks/favorites pagination. / 收藏分页下载。
+- [ ] 0.5.x: rankings and search pagination. / 排行榜与搜索分页。
+- [ ] 0.6.x: ugoira original ZIP support, persistent history, retry controls. / 动图原始 ZIP、持久化历史和重试控制。
 
-- No Pixiv cookies, session tokens, or account data are transmitted to any third-party server.
-- Requests are made directly to Pixiv using the browser's existing signed-in session.
-- Downloads use the original image URLs provided by Pixiv for content visible to the signed-in account.
-- No paywall, access-control, or account-permission bypass is implemented.
-- Keep concurrency low and use the tool in accordance with Pixiv's terms and applicable law.
+## Safari compatibility / Safari 兼容性
 
-## Development
+The script avoids Chrome-only APIs and uses standard browser APIs plus Tampermonkey's `GM_download`. However, actual download prompts, filename handling, permission behavior, and large-file handling vary by Safari and Tampermonkey versions. These must be tested on the target Mac before declaring Safari compatibility complete.
 
-The userscript is intentionally dependency-free. The initial implementation uses browser Fetch, MutationObserver, DOM APIs, and Tampermonkey's `GM_download` grant.
+本脚本避免使用 Chrome 专属 API，使用标准浏览器 API 和 Tampermonkey 的 `GM_download`。但下载提示、文件名处理、权限行为和大文件处理会因 Safari 与 Tampermonkey 版本而异。必须在目标 Mac 上完成实测后，才能确认 Safari 兼容性。
 
-Issues and pull requests are welcome.
+## Privacy / 隐私
+
+- No cookies, access tokens, or account data are sent to a third-party server. / 不会向第三方服务器发送 Cookie、访问令牌或账号数据。
+- Pixiv requests use the browser's existing signed-in session. / Pixiv 请求使用浏览器当前已登录会话。
+- No account, paywall, or access-control restrictions are bypassed. / 不绕过账号、付费墙或访问控制限制。
+- Keep download concurrency conservative and comply with Pixiv's terms. / 请保持较低并发，并遵守 Pixiv 使用条款。
+
+## Known limitations / 已知限制
+
+This is an early MVP. Bookmark pagination, rankings pagination, search pagination, ugoira, novels, persistent download history, automatic infinite-scroll collection, and full retry management are not implemented yet.
+
+当前仍是早期版本。收藏分页、排行榜分页、搜索分页、动图、小说、持久化下载历史、自动无限滚动采集和完整重试管理尚未实现。
