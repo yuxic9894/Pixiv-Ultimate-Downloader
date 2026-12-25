@@ -217,7 +217,7 @@
             return;
           }
           const blob = response.response;
-          if (!(blob instanceof Blob) || blob.size === 0) {
+          if (!blob || typeof blob.size !== 'number' || typeof blob.slice !== 'function' || blob.size === 0) {
             reject(new Error(t('emptyImage')));
             return;
           }
