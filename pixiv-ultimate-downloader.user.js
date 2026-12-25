@@ -289,7 +289,8 @@
       const key = element.dataset.i18n;
       element.textContent = t(key);
     });
-    state.panel.querySelector('[data-role="language"]').textContent = t('language');
+    const languageButton = [...state.panel.querySelectorAll('button')].find((item) => item.textContent === TEXT[state.language === 'zh' ? 'en' : 'zh'].language);
+    if (languageButton) languageButton.textContent = t('language');
     renderStatus();
   }
 
