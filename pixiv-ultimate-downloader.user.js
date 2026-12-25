@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.5.0
+// @version      0.6.0
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.5.0';
+  const VERSION = '0.6.0';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -101,7 +101,7 @@
     seen: new Set(), reading: new Set(), pendingSave: [], reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
     manualSaveButton: null, reviewList: null, autoBookmark: true, bookmarkPrivate: true, panel: null, status: null, progress: null,
     log: null, language: 'en', observer: null, running: false, maxConcurrent: DEFAULT_CONCURRENT,
-    previewRail: null, reviewModal: null, reviewGrid: null, reviewFilter: 'all', logBody: null,
+    previewRail: null, reviewModal: null, reviewGrid: null, reviewFilter: 'all', reviewSort: 'added-desc', logBody: null,
   };
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -260,20 +260,72 @@
     renderReviewList();
   }
 
+  function getFilteredReviewItems() {
+    const items = state.reviewFilter === 'all'
+      ? state.reviewItems
+      : state.reviewItems.filter(item => state.reviewFilter === 'pending' ? item.status !== 'saved' : item.status === 'saved');
+    const indexed = items.map((item, index) => ({ item, index }));
+    const compareText = (a, b) => String(a || '').localeCompare(String(b || ''), 'zh-CN', { numeric: true, sensitivity: 'base' });
+    indexed.sort((a, b) => {
+      const x = a.item, y = b.item;
+      let result = 0;
+      switch (state.reviewSort) {
+        case 'added-asc': result = (x.addedAt || 0) - (y.addedAt || 0); break;
+        case 'artist': result = compareText(x.artist, y.artist); break;
+        case 'id': result = compareText(x.id, y.id); break;
+        case 'page': result = compareText(x.id, y.id) || (Number(x.page) || 0) - (Number(y.page) || 0); break;
+        case 'filename': result = compareText(x.filename, y.filename); break;
+        case 'added-desc':
+        default: result = (y.addedAt || 0) - (x.addedAt || 0); break;
+      }
+      return result || a.index - b.index;
+    });
+    return indexed.map(entry => entry.item);
+  }
+
+  function updateReviewToolbar() {
+    if (!state.reviewToolbar) return;
+    const all = state.reviewItems.length;
+    const pending = state.reviewItems.filter(item => item.status !== 'saved').length;
+    const saved = all - pending;
+    state.reviewFilterButtons?.forEach(({ value, element }) => {
+      const count = value === 'all' ? all : value === 'pending' ? pending : saved;
+      element.textContent = (value === 'all' ? '全部' : value === 'pending' ? '未保存' : '已保存') + '（' + count + '）';
+      element.style.borderColor = state.reviewFilter === value ? '#7bb8ff' : '#777';
+    });
+    const visible = getFilteredReviewItems();
+    const selectable = visible.filter(item => item.status !== 'queued' && item.status !== 'downloading');
+    const selected = selectable.filter(item => item.selected).length;
+    if (state.reviewSelectionCount) state.reviewSelectionCount.textContent = '当前筛选：' + visible.length + ' 张 · 已选 ' + selected + ' 张';
+    if (state.reviewSelectAllButton) state.reviewSelectAllButton.disabled = selectable.length === 0 || selected === selectable.length;
+    if (state.reviewInvertButton) state.reviewInvertButton.disabled = selectable.length === 0;
+    if (state.reviewClearSelectionButton) state.reviewClearSelectionButton.disabled = selected === 0;
+    if (state.reviewDeleteSelectedButton) state.reviewDeleteSelectedButton.disabled = selected === 0;
+  }
+
+  function changeVisibleSelection(mode) {
+    const visible = getFilteredReviewItems().filter(item => item.status !== 'queued' && item.status !== 'downloading');
+    if (mode === 'all') visible.forEach(item => { item.selected = true; });
+    else if (mode === 'invert') visible.forEach(item => { item.selected = !item.selected; });
+    else visible.forEach(item => { item.selected = false; });
+    renderSaveQueue();
+  }
+
+  function deleteSelectedReviewItems() {
+    const selected = getFilteredReviewItems().filter(item => item.selected && item.status !== 'queued' && item.status !== 'downloading');
+    if (!selected.length) return;
+    if (!window.confirm('确定从图片管理器中删除选中的 ' + selected.length + ' 张图片记录吗？此操作不会删除已经保存到磁盘的文件。')) return;
+    selected.forEach(removeReviewItem);
+    log('[审核] 已批量移除 ' + selected.length + ' 张图片记录。');
+    renderSaveQueue();
+  }
+
   function renderReviewList() {
     if (!state.reviewList) return;
     state.reviewList.replaceChildren();
     if (state.reviewGrid) state.reviewGrid.replaceChildren();
-    if (!state.reviewItems.length) {
-      const empty = document.createElement('div');
-      empty.textContent = '暂无图片。加入作品后先读取缩略图；勾选图片并点击“保存所选图片”才会请求原图。';
-      empty.style.cssText = 'padding:14px;color:#aaa;text-align:center;font-size:12px;';
-      state.reviewList.append(empty);
-      return;
-    }
     if (state.previewRail) {
       state.previewRail.replaceChildren();
-      if (!state.reviewItems.length) { state.previewRail.textContent = '暂无图片预览'; }
       for (const item of state.reviewItems.slice(-14)) {
         const thumb = document.createElement('img'); thumb.src = item.previewUrl; thumb.title = item.filename;
         thumb.style.cssText = 'width:54px;height:64px;object-fit:cover;border-radius:5px;cursor:pointer;background:#252525;flex:none;';
@@ -281,10 +333,19 @@
         state.previewRail.append(thumb);
       }
       if (state.reviewItems.length) { const more = button('查看全部', () => { if (state.reviewModal) state.reviewModal.style.display = 'flex'; }); more.style.flex = 'none'; state.previewRail.append(more); }
+      else state.previewRail.textContent = '暂无图片预览';
     }
     if (!state.reviewGrid) return;
     state.reviewGrid.replaceChildren();
-    const filtered = state.reviewFilter === 'all' ? state.reviewItems : state.reviewItems.filter(x => state.reviewFilter === 'pending' ? x.status !== 'saved' : x.status === 'saved');
+    const filtered = getFilteredReviewItems();
+    updateReviewToolbar();
+    if (!filtered.length) {
+      const empty = document.createElement('div');
+      empty.textContent = '当前分类暂无图片。';
+      empty.style.cssText = 'padding:14px;color:#aaa;text-align:center;font-size:12px;grid-column:1/-1;';
+      state.reviewGrid.append(empty);
+      return;
+    }
     for (const item of filtered) {
       const card = document.createElement('div');
       card.style.cssText = 'display:flex;gap:9px;padding:8px;border:1px solid #444;border-radius:8px;align-items:flex-start;min-width:0;';
@@ -318,40 +379,42 @@
         track.append(fill);
         body.append(track);
       }
-      {
-        const actions = document.createElement('div');
-        actions.style.cssText = 'display:flex;gap:10px;align-items:center;';
-        const label = document.createElement('label');
-        label.style.cssText = 'display:flex;gap:4px;align-items:center;';
-        const check = document.createElement('input');
-        check.type = 'checkbox'; check.checked = item.selected;
-        check.disabled = item.status === 'queued' || item.status === 'downloading';
-        check.addEventListener('change', () => { item.selected = check.checked; renderSaveQueue(); });
-        label.append(check, document.createTextNode('保留'));
-        actions.append(label);
-        if (item.status === 'pending') {
-          const remove = document.createElement('button');
-          remove.textContent = '删除';
-          remove.style.cssText = 'border:0;background:none;color:#ff7777;padding:0;cursor:pointer;';
-          remove.addEventListener('click', () => removeReviewItem(item));
-          actions.append(remove);
-        }
-        body.append(actions);
-      }
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;';
+      const label = document.createElement('label');
+      label.style.cssText = 'display:flex;gap:4px;align-items:center;';
+      const check = document.createElement('input');
+      check.type = 'checkbox'; check.checked = item.selected;
+      check.disabled = item.status === 'queued' || item.status === 'downloading';
+      check.addEventListener('change', () => { item.selected = check.checked; renderSaveQueue(); });
+      label.append(check, document.createTextNode('保留'));
+      actions.append(label);
+      const remove = document.createElement('button');
+      remove.textContent = '删除记录';
+      remove.style.cssText = 'border:0;background:none;color:#ff7777;padding:0;cursor:pointer;';
+      remove.disabled = item.status === 'queued' || item.status === 'downloading';
+      remove.title = remove.disabled ? '正在获取原图，暂时不能删除' : '仅从图片管理器移除此记录，不会删除磁盘文件';
+      remove.addEventListener('click', () => removeReviewItem(item));
+      actions.append(remove);
+      body.append(actions);
       image.style.cursor = 'zoom-in'; image.addEventListener('click', () => window.open(item.previewUrl, '_blank', 'noopener'));
       card.append(image, body); state.reviewGrid.append(card);
     }
   }
 
   function removeReviewItem(item) {
-    if (item.status !== 'pending') return;
+    if (!item || item.status === 'queued' || item.status === 'downloading') return;
+    const reviewIndex = state.reviewItems.indexOf(item);
+    if (reviewIndex < 0) return;
+    const wasSaved = item.status === 'saved';
     item.status = 'removed';
+    item.selected = false;
     const index = state.pendingSave.indexOf(item);
     if (index >= 0) state.pendingSave.splice(index, 1);
-    const reviewIndex = state.reviewItems.indexOf(item);
-    if (reviewIndex >= 0) state.reviewItems.splice(reviewIndex, 1);
-    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-    log('[审核] 已移除：' + item.filename);
+    state.reviewItems.splice(reviewIndex, 1);
+    if (item.blob) item.blob = null;
+    if (item.url && !state.reviewItems.some(other => other.url === item.url) && !state.queue.some(task => task.url === item.url)) state.seen.delete(item.url);
+    log((wasSaved ? '[审核] 已从管理器移除已保存记录（磁盘文件不受影响）：' : '[审核] 已移除待保存记录：') + item.filename);
     renderSaveQueue();
   }
 
@@ -714,7 +777,7 @@
     for (const task of tasks) {
       if (!task?.url || state.seen.has(task.url)) { skipped += 1; continue; }
       state.seen.add(task.url);
-      const item = { ...task, previewUrl: task.thumbnailUrl || task.url, blob: null, selected: true, status: 'pending' };
+      const item = { ...task, addedAt: Date.now(), previewUrl: task.thumbnailUrl || task.url, blob: null, selected: true, status: 'pending' };
       state.pendingSave.push(item);
       state.reviewItems.push(item);
       added += 1;
@@ -874,10 +937,35 @@
     const modalBox=document.createElement('div'); modalBox.style.cssText='width:min(1000px,94vw);height:90vh;background:#171717;color:#fff;border:1px solid #666;border-radius:12px;display:flex;flex-direction:column;overflow:hidden;';
     const modalHeader=document.createElement('div'); modalHeader.style.cssText='display:flex;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #444;flex-wrap:wrap;';
     const modalTitle=document.createElement('strong'); modalTitle.textContent='图片管理'; modalHeader.append(modalTitle);
-    for (const [value,label] of [['all','全部'],['pending','未保存'],['saved','已保存']]) { const b=button(label,()=>{state.reviewFilter=value;renderReviewList();}); modalHeader.append(b); }
-    modalHeader.append(button('关闭',()=>{reviewModal.style.display='none';}));
+    const filterButtons=[];
+    for (const [value,label] of [['all','全部'],['pending','未保存'],['saved','已保存']]) {
+      const b=button(label,()=>{state.reviewFilter=value;renderReviewList();});
+      filterButtons.push({value,element:b}); modalHeader.append(b);
+    }
+    const closeButton=button('关闭',()=>{reviewModal.style.display='none';});
+    modalHeader.append(closeButton);
+    const toolbar=document.createElement('div');
+    toolbar.style.cssText='display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid #333;';
+    const sortLabel=document.createElement('label'); sortLabel.textContent='排序';
+    sortLabel.style.cssText='display:flex;gap:5px;align-items:center;font-size:12px;color:#ddd;';
+    const sortSelect=document.createElement('select');
+    sortSelect.style.cssText='max-width:170px;padding:5px;border-radius:5px;background:#252525;color:#fff;border:1px solid #666;font-size:12px;';
+    for (const [value,label] of [['added-desc','加入时间（新→旧）'],['added-asc','加入时间（旧→新）'],['artist','作者名称'],['id','作品 ID'],['page','页码（按作品）'],['filename','文件名']]) {
+      const option=document.createElement('option'); option.value=value; option.textContent=label; sortSelect.append(option);
+    }
+    sortSelect.value=state.reviewSort;
+    sortSelect.addEventListener('change',()=>{state.reviewSort=sortSelect.value;renderReviewList();});
+    sortLabel.append(sortSelect);
+    const selectionCount=document.createElement('span'); selectionCount.style.cssText='font-size:11px;color:#bbb;';
+    const selectAllButton=button('全选',()=>changeVisibleSelection('all'));
+    const invertButton=button('反选',()=>changeVisibleSelection('invert'));
+    const clearSelectionButton=button('清空选择',()=>changeVisibleSelection('clear'));
+    const deleteSelectedButton=button('批量删除',deleteSelectedReviewItems);
+    deleteSelectedButton.style.color='#ff9999';
+    toolbar.append(sortLabel,selectAllButton,invertButton,clearSelectionButton,deleteSelectedButton,selectionCount);
     const reviewGrid=document.createElement('div'); reviewGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:10px;overflow:auto;align-content:start;';
-    modalBox.append(modalHeader,reviewGrid); reviewModal.append(modalBox); document.body.append(reviewModal);
+    modalBox.append(modalHeader,toolbar,reviewGrid); reviewModal.append(modalBox); document.body.append(reviewModal);
+    Object.assign(state,{reviewToolbar:toolbar,reviewFilterButtons:filterButtons,reviewSelectionCount:selectionCount,reviewSelectAllButton:selectAllButton,reviewInvertButton:invertButton,reviewClearSelectionButton:clearSelectionButton,reviewDeleteSelectedButton:deleteSelectedButton});
     // Close only when the backdrop is clicked; clicks inside the manager remain active.
     reviewModal.addEventListener('click', (event) => {
       if (event.target === reviewModal) reviewModal.style.display = 'none';
