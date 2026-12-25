@@ -7,6 +7,7 @@
 // @match        https://www.pixiv.net/*
 // @run-at       document-idle
 // @grant        GM_download
+// @grant        GM_xmlhttpRequest
 // @connect      pximg.net
 // @connect      i.pximg.net
 // @license      MIT
