@@ -7,7 +7,7 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.8.16
+// @version      0.8.17
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.16';
+  const VERSION = '0.8.17';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -1184,7 +1184,7 @@
         });
         collectButton.style.cssText += ';flex:1;min-width:0;';
         const pickerButton = button('⌖', () => setPickerActive(!state.pickerActive));
-        pickerButton.style.cssText += ';width:42px;min-width:42px;flex:none;align-self:stretch;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0;font-size:20px;line-height:1;';
+        pickerButton.style.cssText += ';width:42px;min-width:42px;flex:none;align-self:stretch;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0;padding-bottom:4px;font-size:20px;line-height:1;';
         pickerButton.setAttribute('aria-label', '鼠标拾取作品');
         pickerButton.title = '鼠标拾取作品：左键切换加入/移除，右键退出';
         state.pickerButton = pickerButton;
