@@ -7,7 +7,7 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.8.17
+// @version      0.8.18
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.17';
+  const VERSION = '0.8.18';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -997,29 +997,13 @@
     if (!anchor) return;
     const image = anchor.querySelector('img');
     if (!image) return;
-    if (!state.pickerActive) {
-      const original = state.pickerStyleBackup.get(image);
-      if (original) {
-        image.style.outline = original.outline;
-        image.style.outlineOffset = original.outlineOffset;
-        image.style.borderRadius = original.borderRadius;
-        state.pickerStyleBackup.delete(image);
-      }
-      return;
+    const original = state.pickerStyleBackup.get(image);
+    if (original) {
+      image.style.outline = original.outline;
+      image.style.outlineOffset = original.outlineOffset;
+      image.style.borderRadius = original.borderRadius;
+      state.pickerStyleBackup.delete(image);
     }
-    if (!state.pickerStyleBackup.has(image)) {
-      state.pickerStyleBackup.set(image, {
-        outline: image.style.outline,
-        outlineOffset: image.style.outlineOffset,
-        borderRadius: image.style.borderRadius,
-      });
-    }
-    const id = artworkIdFromUrl(anchor.href);
-    const selected = Boolean(id && artworkIsInReview(id));
-    const hovered = anchor === state.pickerHoverAnchor;
-    image.style.outline = selected ? '3px solid #35c979' : (hovered ? '3px solid #69b7ff' : '');
-    image.style.outlineOffset = selected || hovered ? '2px' : '';
-    image.style.borderRadius = selected || hovered ? '4px' : '';
   }
 
   function refreshPickerArtwork(id) {
