@@ -2,8 +2,14 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.8.12
+- **Version:** 0.8.13
 - **Primary target:** macOS Safari + Tampermonkey
+
+## v0.8.13 picker refinements
+
+The picker icon is vertically and horizontally centered in its button. Picker highlighting now outlines the artwork thumbnail image itself rather than the artwork link containing the title text.
+
+拾取图标现在在按钮内水平、垂直居中。拾取高亮改为直接标记作品缩略图的图片边框，不再框选包含标题文字的整个链接区域。
 
 ## v0.8.12 interface refinements
 
