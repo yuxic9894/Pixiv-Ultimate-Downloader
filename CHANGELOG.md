@@ -1,3 +1,19 @@
+## 0.6.0
+
+### 简体中文
+- 图片管理器为未保存和已触发保存的记录统一保留“删除记录”操作；正在获取原图的项目暂不可删除。删除只移除管理器记录并释放缓存 Blob，不会删除已保存到磁盘的文件。
+- 新增排序：加入时间新/旧、作者名称、作品 ID、作品内页码、文件名；排序只影响显示顺序，不改变下载队列顺序。
+- 新增当前筛选范围内的全选、反选、清空选择；正在获取原图的项目不会被批量选择。
+- 新增分类数量、当前筛选数量和已选数量提示。
+- 新增批量删除，并在执行前确认；明确提示不会删除磁盘文件。
+
+### English
+- Keep a **Delete record** action for both pending and save-triggered items. Items currently fetching originals cannot be removed. Deletion removes the manager record and releases its cached Blob; it does not delete files already saved to disk.
+- Add sorting by added time (newest/oldest), artist, artwork ID, page within artwork, and filename. Sorting changes display order only, not download queue order.
+- Add select all, invert selection, and clear selection for the current filter only. Items currently fetching originals are excluded.
+- Show per-filter totals, visible item count, and selected count.
+- Add confirmed bulk deletion with an explicit notice that disk files are unaffected.
+
 ## 0.5.0
 
 ### 简体中文
