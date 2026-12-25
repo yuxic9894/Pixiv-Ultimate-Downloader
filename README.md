@@ -2,14 +2,14 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.8.15
+- **Version:** 0.8.16
 - **Primary target:** macOS Safari + Tampermonkey
 
-## v0.8.15 picker button sizing
+## v0.8.16 picker button reverted
 
-The picker button is now fixed at 36 × 36 px, matching the standard action-button height. The collection button remains flexible within the same grid cell, so it gains the width freed by the narrower picker button; the 6 px gap is unchanged.
+Restore the previous picker-button dimensions and layout from v0.8.13. No fixed square sizing is applied.
 
-拾取器按钮现在固定为 36 × 36 px，与常规操作按钮高度一致。由于组合控件仍占据原来的网格宽度，「加入下载清单」会获得拾取器缩窄后释放的宽度；两者之间的 6 px 间距保持不变。
+恢复 v0.8.13 的拾取器按钮尺寸和布局，不再强制设置正方形宽高。
 
 ## v0.8.13 picker refinements
 
