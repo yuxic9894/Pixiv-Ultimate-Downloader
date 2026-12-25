@@ -1,3 +1,17 @@
+## 0.8.2
+
+### 简体中文
+- 重排高级筛选面板：采用分组卡片布局，关键词与检索范围独立占满整行，作品类型、图片方向和尺寸区域按可用宽度自适应排列。
+- 优化关键词输入框、下拉框、复选框和尺寸输入框的间距、宽度及视觉层级。
+- 新增「重置筛选」按钮，一键恢复默认筛选条件；现有筛选逻辑与实时生效方式保持不变。
+- 高级筛选区域可独立滚动，图片列表继续使用剩余空间。
+
+### English
+- Redesign the advanced-filter panel with grouped cards and responsive layout. Keyword and search-scope sections span the full width; type, orientation, and dimension sections adapt to available space.
+- Improve spacing and visual hierarchy for keyword inputs, selects, checkboxes, and dimension fields.
+- Add a Reset Filters action that restores default criteria without changing existing matching logic or live filtering.
+- Keep the advanced panel independently scrollable while the image grid uses the remaining modal space.
+
 ## 0.8.1
 
 ### 简体中文
