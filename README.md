@@ -3,7 +3,7 @@
 **A bilingual Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**  
 **面向 Safari、Chrome、Edge 和 Firefox 的双语 Tampermonkey 用户脚本。**
 
-- **Version / 版本:** 0.2.2
+- **Version / 版本:** 0.2.4
 - **Status / 状态:** Early development / 早期开发阶段
 - **Primary target / 首要目标:** macOS Safari + Tampermonkey
 
@@ -35,11 +35,13 @@ https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv
 | Download current work: queues all pages of the opened artwork. | 下载当前作品：将当前作品的所有页面加入队列。 |
 | Scan loaded works: scans artwork links currently present in the page DOM. | 扫描已加载作品：扫描当前 DOM 中已经出现的作品链接。 |
 | Pause / Resume: stops starting new tasks; active downloads may finish. | 暂停 / 继续：暂停启动新任务，已经开始的下载可能继续完成。 |
-| Language: switches English and Simplified Chinese. | 语言：切换英文和简体中文。 |
+| 界面目前仅提供简体中文。 |
 | Hide: removes the panel until the next page load. | 隐藏：移除面板，重新加载页面后恢复。 |
 
 Scroll the page first to load more results before using **Scan loaded works**. This version does not automatically scroll or paginate the site.  
 使用“扫描已加载作品”前，请先滚动页面加载更多内容。本版本不会自动滚动或翻页。
+
+- Pixiv metadata requests have a 20-second timeout and up to two retries, with separate progress logs. / Pixiv 作品信息请求增加 20 秒超时、最多两次重试和分阶段日志。
 
 ## Roadmap / 开发路线
 
@@ -52,9 +54,9 @@ Scroll the page first to load more results before using **Scan loaded works**. T
 
 ## Safari compatibility / Safari 兼容性
 
-The script avoids Chrome-only APIs and uses standard browser APIs plus Tampermonkey's `GM_xmlhttpRequest` and `GM_download`. Version 0.2.2 requires Tampermonkey v5.4.6226 or newer for Blob downloads. However, actual download prompts, filename handling, permission behavior, and large-file handling vary by Safari and Tampermonkey versions. These must be tested on the target Mac before declaring Safari compatibility complete.
+The script avoids Chrome-only APIs and uses standard browser APIs plus Tampermonkey's `GM_xmlhttpRequest` and `GM_download`. Version 0.2.4 requires Tampermonkey v5.4.6226 or newer for Blob downloads. However, actual download prompts, filename handling, permission behavior, and large-file handling vary by Safari and Tampermonkey versions. These must be tested on the target Mac before declaring Safari compatibility complete.
 
-本脚本避免使用 Chrome 专属 API，使用标准浏览器 API 和 Tampermonkey 的 `GM_xmlhttpRequest`、`GM_download`。0.2.2 版本需要 Tampermonkey v5.4.6226 或更新版本以支持 Blob 下载。但下载提示、文件名处理、权限行为和大文件处理会因 Safari 与 Tampermonkey 版本而异。必须在目标 Mac 上完成实测后，才能确认 Safari 兼容性。
+本脚本避免使用 Chrome 专属 API，使用标准浏览器 API 和 Tampermonkey 的 `GM_xmlhttpRequest`、`GM_download`。0.2.4 版本需要 Tampermonkey v5.4.6226 或更新版本以支持 Blob 下载。但下载提示、文件名处理、权限行为和大文件处理会因 Safari 与 Tampermonkey 版本而异。必须在目标 Mac 上完成实测后，才能确认 Safari 兼容性。
 
 ## Privacy / 隐私
 
