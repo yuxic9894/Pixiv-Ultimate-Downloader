@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.8.3
+// @version      0.8.4
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.3';
+  const VERSION = '0.8.4';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -260,6 +260,11 @@
   }
 
   function renderSaveQueue() {
+    if (state.status) {
+      state.status.textContent = t('status', {
+        c: state.reviewItems.length, q: state.queue.length, a: state.active, d: state.done, f: state.failed,
+      }) + (state.paused ? t('paused') : '');
+    }
     const selected = state.pendingSave.filter((item) => item.selected && (item.status === 'pending' || item.status === 'saved')).length;
     if (state.manualSaveButton) {
       state.manualSaveButton.textContent = '保存所选图片（' + selected + '）';
@@ -800,9 +805,6 @@
 
   function renderStatus() {
     if (!state.status) return;
-    state.status.textContent = t('status', {
-      c: state.reviewItems.length, q: state.queue.length, a: state.active, d: state.done, f: state.failed,
-    }) + (state.paused ? t('paused') : '');
     renderSaveQueue();
     const total = state.queue.length + state.active + state.done + state.failed + state.skipped;
     const finished = state.done + state.failed;
@@ -1065,12 +1067,12 @@
     const sizeSection=makeSection('05 · 图片尺寸（px）');
     const sizeGrid=document.createElement('div');sizeGrid.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;';
     for(const [key,label] of [['minWidth','最小宽度'],['maxWidth','最大宽度'],['minHeight','最小高度'],['maxHeight','最大高度']]){const field=document.createElement('label');field.style.cssText='display:flex;flex-direction:column;gap:4px;min-width:0;color:#aaa;font-size:11px;';field.append(document.createTextNode(label));const input=document.createElement('input');input.type='number';input.min='1';input.placeholder='不限';input.value=state.reviewAdvancedFilters[key];input.style.cssText='box-sizing:border-box;width:100%;min-width:0;padding:7px;border-radius:6px;background:#181818;color:#fff;border:1px solid #555;';input.addEventListener('input',()=>{state.reviewAdvancedFilters[key]=input.value;renderReviewList();});field.append(input);sizeGrid.append(field);advancedControls.sizeInputs[key]=input;}sizeSection.append(sizeGrid);
-    const sizeFooter=document.createElement('div');sizeFooter.style.cssText='display:flex;justify-content:flex-end;align-items:center;margin-top:auto;padding-top:10px;';
+    const advancedFooter=document.createElement('div');advancedFooter.style.cssText='display:flex;justify-content:flex-end;align-items:center;padding-top:10px;';
     const resetAdvancedButton=button('重置筛选',()=>{state.reviewAdvancedFilters={keywordMode:'all',keywords:'',scopes:['title','artist','id','tags','filename'],types:['illustration','manga','ugoira'],minWidth:'',maxWidth:'',minHeight:'',maxHeight:'',orientations:['landscape','portrait','square']};keywordModeSelect.value='all';keywordInput.value='';for(const {key,element} of advancedControls.scopeChecks)element.checked=true;for(const {key,element} of advancedControls.typeChecks)element.checked=true;for(const {key,element} of advancedControls.orientationChecks)element.checked=true;for(const input of Object.values(advancedControls.sizeInputs))input.value='';renderReviewList();log('[筛选] 已恢复默认筛选条件。');});
     resetAdvancedButton.style.cssText+=';background:#292929;border-color:#666;';
     sizeSection.style.minHeight='205px';typeSection.style.minHeight='205px';orientationSection.style.minHeight='205px';
-    sizeSection.append(sizeFooter);sizeFooter.append(resetAdvancedButton);
-    advancedPanel.append(filterGrid);
+    advancedFooter.append(resetAdvancedButton);
+    advancedPanel.append(filterGrid,advancedFooter);
     const reviewGrid=document.createElement('div'); reviewGrid.style.cssText='display:grid;flex:1 1 0;min-height:0;min-width:0;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:10px;overflow:auto;align-content:start;';
     modalBox.append(modalHeader,toolbar,advancedPanel,reviewGrid); reviewModal.append(modalBox); document.body.append(reviewModal);
     Object.assign(state,{reviewToolbar:toolbar,reviewFilterButtons:filterButtons,reviewSelectionCount:selectionCount,reviewSelectAllButton:selectAllButton,reviewInvertButton:invertButton,reviewClearSelectionButton:clearSelectionButton,reviewDeleteSelectedButton:deleteSelectedButton});
