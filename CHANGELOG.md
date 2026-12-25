@@ -1,3 +1,21 @@
+## 0.3.0
+
+### 简体中文
+- 移除独立的“开始下载”步骤：加入作品后立即开始读取作品信息并获取原图。
+- Safari 新增可视化图片审核列表，显示缩略图、作者、作品 ID、页码和文件名。
+- 每张待保存图片默认勾选，可取消保留勾选或直接删除；删除会跳过该文件并继续队列。
+- 将“保存下一张”改为“保存下一张所选图片”，每次用户点击只触发一张原生保存，适配 Safari 的用户手势限制。
+- 新增“保存成功后自动收藏作品”开关，默认开启。图片保存触发后，通过 Pixiv 收藏接口收藏作品；多页作品只收藏一次，已收藏作品跳过。
+- 收藏失败会单独记录，不会把图片保存标记为失败。
+
+### English
+- Remove the separate start-download step. Adding works immediately starts metadata retrieval and original-image fetching.
+- Add a Safari visual review list with thumbnails, artist, artwork ID, page number, and filename.
+- Pending images are selected by default; users can unselect or remove individual files. Removed files are skipped while the queue continues.
+- Rename the save action to **保存下一张所选图片**. Each click triggers one native browser save to comply with Safari user-gesture restrictions.
+- Add an enabled-by-default automatic bookmark option. After a save is triggered, the script bookmarks the artwork; multi-page works are bookmarked once and already-bookmarked works are skipped.
+- Bookmark errors are logged separately and do not change the image-save result.
+
 ## 0.2.9
 
 ### 简体中文
