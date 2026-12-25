@@ -16,6 +16,7 @@
 - Queue, pause/resume, duplicate URL suppression, two concurrent downloads, and progress counters. / 下载队列、暂停/继续、重复 URL 过滤、双任务并发和进度统计。
 - Pixiv image requests include the required Pixiv Referer and are downloaded as a Blob. / 图片请求附带 Pixiv 所需 Referer，并通过 Blob 下载。
 - Downloads use Pixiv's original image URLs returned for works accessible to your account. / 使用 Pixiv 为当前账号可访问作品返回的原图地址。
+- Safari uses a native Blob URL save queue: image retrieval is automatic, while each file is saved by clicking **保存下一张**. / Safari 使用原生 Blob URL 保存队列：图片自动获取，每个文件通过点击“保存下一张”触发保存。
 - Adds Safari download diagnostics and a user-click native-save fallback for images whose GM_download callback stalls. / 增加 Safari 下载诊断，以及 GM_download 回调停滞时通过用户点击触发的原生保存备用方式。
 
 ## Install / 安装
