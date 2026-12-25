@@ -1,3 +1,15 @@
+## 0.2.2
+
+### English
+- Fixed the missing `GM_xmlhttpRequest` grant, which caused every image request to fail before reaching Pixiv's CDN.
+- Added compatibility with both `GM_xmlhttpRequest` and `GM.xmlHttpRequest` API forms.
+- Restricted artwork-detail-page scanning to the current artwork ID, avoiding unrelated recommendation links.
+
+### 简体中文
+- 修复遗漏 `GM_xmlhttpRequest` 授权导致图片请求无法启动的问题。
+- 同时兼容 `GM_xmlhttpRequest` 与 `GM.xmlHttpRequest` 两种 API 形式。
+- 作品详情页扫描现在仅处理当前作品 ID，排除无关的推荐作品链接。
+
 # Changelog / 更新日志
 
 ## 0.2.1 - 2026-12-25
