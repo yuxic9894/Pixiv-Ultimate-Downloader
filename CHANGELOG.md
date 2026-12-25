@@ -1,3 +1,13 @@
+## 0.4.3
+
+### 简体中文
+- 将默认文件命名模板改为 `{artist}_{id}_p{page}`。
+- 对仍使用旧内置默认模板的现有安装自动迁移；保留用户自行设置的自定义模板。
+
+### English
+- Change the default filename template to `{artist}_{id}_p{page}`.
+- Migrate existing installations still using the previous built-in default while preserving custom templates.
+
 ## 0.4.2
 
 ### 简体中文
