@@ -1,3 +1,13 @@
+## 0.2.5
+
+### 简体中文
+- 修复 0.2.4 超时覆盖范围不完整的问题：现在 20 秒超时同时覆盖 fetch 响应头和 JSON 响应体读取。
+- 超时触发时会先记录中止日志，再中止请求并进入重试。
+
+### English
+- Extend the 20-second timeout to cover both fetch response headers and JSON body parsing.
+- Log timeout cancellation before aborting and retrying the request.
+
 ## 0.2.4
 
 ### 简体中文
