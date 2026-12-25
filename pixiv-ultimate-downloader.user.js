@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.4.3
+// @version      0.4.4
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.4.3';
+  const VERSION = '0.4.4';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 4;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -123,15 +123,12 @@
   }
 
   function refreshQueuedFilenames() {
-    for (const task of state.queue) task.filename = formatFilename(task, task.extension);
-    // Images may already have finished downloading and be waiting in the review
-    // queue. Refresh those filenames too, otherwise the save action keeps the
-    // filename captured when the Blob was created.
-    for (const item of state.pendingSave) item.filename = formatFilename(item, item.extension);
+    // The template is evaluated at the moment the user triggers a save.
+    // Keep pending review names as a live preview, but never rewrite a filename
+    // that has already been triggered unless the user saves that item again.
     for (const item of state.reviewItems) {
       if (item.status === 'pending') item.filename = formatFilename(item, item.extension);
     }
-    renderStatus();
     renderReviewList();
   }
   const t = (key, values = {}) => {
@@ -251,7 +248,7 @@
   }
 
   function renderSaveQueue() {
-    const selected = state.pendingSave.filter((item) => item.selected).length;
+    const selected = state.pendingSave.filter((item) => item.selected && item.blob).length;
     if (state.manualSaveButton) {
       state.manualSaveButton.textContent = '保存所选图片（' + selected + '）';
       state.manualSaveButton.disabled = selected === 0;
@@ -306,7 +303,7 @@
       status.textContent = item.status === 'saved' ? '已触发保存' : item.status === 'removed' ? '已移除' : '等待审核 / 保存';
       status.style.cssText = 'color:' + (item.status === 'saved' ? '#7bd88f' : '#e6c477') + ';margin-bottom:5px;';
       body.append(title, meta, filename, status);
-      if (item.status === 'pending') {
+      {
         const actions = document.createElement('div');
         actions.style.cssText = 'display:flex;gap:10px;align-items:center;';
         const label = document.createElement('label');
@@ -425,8 +422,8 @@
   }
 
   async function manualSavePending() {
-    const selected = state.pendingSave.filter(entry => entry.selected);
-    if (!selected.length) return log('[保存] 请先勾选至少一张要保留的图片。');
+    const selected = state.pendingSave.filter(entry => entry.selected && entry.blob);
+    if (!selected.length) return log('[保存] 请先勾选至少一张要保存的图片。');
     const triggeredItems = [];
     // Trigger every anchor synchronously inside the original user gesture.
     for (const item of selected) {
@@ -439,11 +436,15 @@
         const anchor = document.createElement('a');
         anchor.href = objectUrl; anchor.download = item.filename; anchor.style.display = 'none';
         document.body.appendChild(anchor); anchor.click(); anchor.remove();
-        state.pendingSave.splice(state.pendingSave.indexOf(item), 1);
-        item.status = 'saved'; triggeredItems.push(item);
-        log('[保存] 已触发浏览器保存：' + item.filename);
+        const wasSaved = item.status === 'saved';
+        item.status = 'saved';
+        triggeredItems.push(item);
+        log(wasSaved
+          ? '[保存] 该图片之前已触发过保存，本次再次触发：' + item.filename
+          : '[保存] 已触发浏览器保存：' + item.filename);
         setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
-        item.blob = null;
+        // Retain the original Blob and preview so this item can be saved again.
+        // The temporary download URL is revoked, but the source Blob stays available.
       } catch (error) {
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         log('[保存] 触发失败，图片仍保留在审核列表：' + (error?.message || String(error)));
@@ -461,7 +462,7 @@
   function saveBlob(blob, filename, task) {
     if (isSafariBrowser()) {
       return new Promise((resolve) => {
-        const item = { ...task, blob, filename, resolve, previewUrl: URL.createObjectURL(blob), selected: true, status: 'pending' };
+        const item = { ...task, blob, filename: formatFilename(task, task.extension), resolve, previewUrl: URL.createObjectURL(blob), selected: true, status: 'pending' };
         state.pendingSave.push(item); state.reviewItems.push(item);
         log('[审核] 原图已获取并加入可视化审核列表：' + filename);
         renderSaveQueue();
@@ -750,7 +751,7 @@
     filenameInput.placeholder = '{artist}_{id}_p{page}';
     filenameInput.style.cssText = 'display:block;box-sizing:border-box;width:calc(100% - 24px);margin:3px 12px 8px;padding:6px;border-radius:5px;border:1px solid #666;background:#252525;color:#fff;font-size:11px;';
     const updateFilenameTemplate = () => {
-      state.filenameTemplate = filenameInput.value.trim() || '{artist} - {title} - {id}{pageSuffix}';
+      state.filenameTemplate = filenameInput.value.trim() || '{artist}_{id}_p{page}';
       persistSettings(); refreshQueuedFilenames();
     };
     filenameInput.addEventListener('input', updateFilenameTemplate);
