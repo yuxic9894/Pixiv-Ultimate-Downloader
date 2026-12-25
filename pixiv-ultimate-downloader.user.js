@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.8.0
+// @version      0.8.1
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.0';
+  const VERSION = '0.8.1';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -1014,7 +1014,7 @@
     const previewRail = document.createElement('div'); previewRail.style.cssText='display:flex;gap:6px;overflow-x:auto;padding:6px 10px;align-items:center;';
     const reviewModal = document.createElement('div'); reviewModal.style.cssText='display:none;position:fixed;inset:0;z-index:2147483647;background:#000d;align-items:center;justify-content:center;padding:3vh 3vw;';
     const modalBox=document.createElement('div'); modalBox.style.cssText='width:min(1000px,94vw);height:90vh;background:#171717;color:#fff;border:1px solid #666;border-radius:12px;display:flex;flex-direction:column;overflow:hidden;';
-    const modalHeader=document.createElement('div'); modalHeader.style.cssText='display:flex;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #444;flex-wrap:wrap;';
+    const modalHeader=document.createElement('div'); modalHeader.style.cssText='display:flex;flex:0 0 auto;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #444;flex-wrap:wrap;';
     const modalTitle=document.createElement('strong'); modalTitle.textContent='图片管理'; modalHeader.append(modalTitle);
     const filterButtons=[];
     for (const [value,label] of [['all','全部'],['pending','未保存'],['saved','已保存']]) {
@@ -1026,7 +1026,7 @@
     const closeButton=button('关闭',()=>{reviewModal.style.display='none';});
     modalHeader.append(closeButton);
     const toolbar=document.createElement('div');
-    toolbar.style.cssText='display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid #333;';
+    toolbar.style.cssText='display:flex;flex:0 0 auto;gap:7px;align-items:center;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid #333;';
     const sortLabel=document.createElement('label'); sortLabel.textContent='排序';
     sortLabel.style.cssText='display:flex;gap:5px;align-items:center;font-size:12px;color:#ddd;';
     const sortSelect=document.createElement('select');
@@ -1044,7 +1044,7 @@
     const deleteSelectedButton=button('批量删除',deleteSelectedReviewItems);
     deleteSelectedButton.style.color='#ff9999';
     toolbar.append(sortLabel,selectAllButton,invertButton,clearSelectionButton,deleteSelectedButton,selectionCount);
-    const advancedPanel=document.createElement('div'); advancedPanel.style.cssText='display:none;padding:10px;border-bottom:1px solid #333;background:#202020;max-height:36vh;overflow:auto;font-size:12px;';
+    const advancedPanel=document.createElement('div'); advancedPanel.style.cssText='display:none;flex:0 0 auto;box-sizing:border-box;width:100%;position:relative;z-index:2;padding:10px;border-bottom:1px solid #333;background:#202020;max-height:36vh;overflow:auto;font-size:12px;';
     const filterGrid=document.createElement('div'); filterGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;';
     const makeSection=(heading)=>{const box=document.createElement('section');box.style.cssText='display:flex;flex-direction:column;gap:6px;min-width:0;';const title=document.createElement('strong');title.textContent=heading;box.append(title);filterGrid.append(box);return box;};
     const makeSelect=(parent,options,value,onChange)=>{const el=document.createElement('select');el.style.cssText='padding:6px;border-radius:5px;background:#252525;color:#fff;border:1px solid #666;';for(const [v,label] of options){const opt=document.createElement('option');opt.value=v;opt.textContent=label;el.append(opt);}el.value=value;el.addEventListener('change',()=>{onChange(el.value);renderReviewList();});parent.append(el);return el;};
@@ -1062,7 +1062,7 @@
     const orientationSection=makeSection('图片方向');
     for(const [key,label] of [['landscape','横版'],['portrait','竖版'],['square','正方形']]) makeCheck(orientationSection,label,state.reviewAdvancedFilters.orientations.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.orientations);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.orientations=[...set];});
     advancedPanel.append(filterGrid);
-    const reviewGrid=document.createElement('div'); reviewGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:10px;overflow:auto;align-content:start;';
+    const reviewGrid=document.createElement('div'); reviewGrid.style.cssText='display:grid;flex:1 1 0;min-height:0;min-width:0;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:10px;overflow:auto;align-content:start;';
     modalBox.append(modalHeader,toolbar,advancedPanel,reviewGrid); reviewModal.append(modalBox); document.body.append(reviewModal);
     Object.assign(state,{reviewToolbar:toolbar,reviewFilterButtons:filterButtons,reviewSelectionCount:selectionCount,reviewSelectAllButton:selectAllButton,reviewInvertButton:invertButton,reviewClearSelectionButton:clearSelectionButton,reviewDeleteSelectedButton:deleteSelectedButton});
     // Close only when the backdrop is clicked; clicks inside the manager remain active.
