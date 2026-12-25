@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.8.6
+// @version      0.8.7
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
-// @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
+// @description  Multilingual Pixiv original artwork and manga downloader for Tampermonkey.
 // @author       yuxic9894
 // @match        https://www.pixiv.net/*
 // @run-at       document-idle
@@ -20,12 +20,15 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.6';
+  const VERSION = '0.8.7';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
   const SETTINGS_KEY = 'pud-settings-v1';
   const LANG_KEY = 'pud-language';
+  function detectLanguage(){const prefs=Array.isArray(navigator.languages)&&navigator.languages.length?navigator.languages:[navigator.language||'en'];for(const raw of prefs){const tag=String(raw||'').replace(/_/g,'-').toLowerCase();if(tag==='ja'||tag.startsWith('ja-'))return 'ja';if(tag==='zh'||tag.startsWith('zh-')){const p=tag.split('-'),script=p.find(x=>x==='hans'||x==='hant'),region=p.find(x=>['cn','sg','tw','hk','mo'].includes(x));if(script==='hant'||['tw','hk','mo'].includes(region))return 'zh-TW';return 'zh-CN';}if(/^[a-z]{2,3}($|-)/.test(tag))return 'en';}return 'en';}
+  const LANGUAGE=detectLanguage();
+
   const TEXT = {
     en: {
       title: 'Pixiv Ultimate Downloader',
@@ -62,7 +65,7 @@
       progress: 'Progress {p}%',
       manualSave: 'Manual save test image',
     },
-    zh: {
+    'zh-CN': {
       title: 'Pixiv 原图下载器',
       collect: '加入下载清单',
       saveNext: '保存下一张所选图片（{n}）',
@@ -95,6 +98,8 @@
       progress: '进度 {p}%',
       manualSave: '手动保存待测图片',
     },
+    'zh-TW': {title:'Pixiv 原圖下載器',collect:'加入下載清單',saveNext:'儲存所選圖片（{n}）',pause:'暫停 / 繼續',clear:'清空',hide:'隱藏',ready:'就緒。下載前請先登入 Pixiv。',notArtwork:'目前頁面不是作品詳情頁。',noWorks:'目前頁面找不到作品連結。',scanning:'找到 {n} 個作品，正在讀取資訊……',added:'已將 {n} 個檔案加入佇列。',status:'清單 {c} · 待下載 {q} · 下載中 {a} · 成功 {d} · 失敗 {f}',paused:' · 已暫停',downloaded:'已下載：{name}',failed:'下載失敗：{name}（{reason}）',apiError:'Pixiv 請求失敗：HTTP {status}',apiBodyError:'Pixiv 傳回錯誤。',noPages:'作品 {id} 沒有頁面資料。',noImage:'第 {page} 頁沒有可用圖片網址。',noGM:'GM_download 無法使用，請檢查 Tampermonkey 權限。',noXHR:'GM_xmlhttpRequest 無法使用，請更新 Tampermonkey 並檢查腳本權限。',emptyImage:'Pixiv 傳回空圖片檔案。',noAccess:'原圖下載失敗，請檢查 Pixiv 與 Tampermonkey 權限。',readFailed:'讀取作品 {id} 失敗：{reason}',nav:'偵測到頁面導覽：{path}',started:'腳本已啟動。',pausedLog:'下載佇列已暫停。',resumedLog:'下載佇列已繼續。',safari:'Safari 下載行為需要在目前安裝的 Tampermonkey 版本中實測。',progress:'進度 {p}%',manualSave:'手動儲存測試圖片'},
+    ja: {title:'Pixiv オリジナル画像ダウンローダー',collect:'ダウンロードリストに追加',saveNext:'選択した画像を保存（{n}）',pause:'一時停止 / 再開',clear:'ログを消去',hide:'非表示',ready:'準備完了。ダウンロード前にPixivへログインしてください。',notArtwork:'現在のページは作品詳細ページではありません。',noWorks:'現在のページに作品リンクがありません。',scanning:'{n} 件の作品が見つかりました。情報を読み込んでいます…',added:'{n} 件のファイルをキューに追加しました。',status:'リスト {c} · 待機中 {q} · 取得中 {a} · 保存済み {d} · 失敗 {f}',paused:' · 一時停止中',downloaded:'ダウンロード済み：{name}',failed:'失敗：{name}（{reason}）',apiError:'Pixivリクエスト失敗：HTTP {status}',apiBodyError:'Pixivからエラーが返されました。',noPages:'作品 {id} のページデータがありません。',noImage:'{page} ページ目に有効な画像URLがありません。',noGM:'GM_downloadを利用できません。Tampermonkeyの権限を確認してください。',noXHR:'GM_xmlhttpRequestを利用できません。Tampermonkeyを更新し、権限を確認してください。',emptyImage:'Pixivから空の画像ファイルが返されました。',noAccess:'オリジナル画像を取得できません。PixivとTampermonkeyの権限を確認してください。',readFailed:'作品 {id} の読み込みに失敗：{reason}',nav:'ページ遷移を検出：{path}',started:'ユーザースクリプトを開始しました。',pausedLog:'キューを一時停止しました。',resumedLog:'キューを再開しました。',safari:'Safariのダウンロード動作は、インストール済みのTampermonkeyで確認してください。',progress:'進捗 {p}%',manualSave:'手動保存テスト画像'},
   };
 
   const state = {
@@ -106,6 +111,8 @@
     reviewAdvancedFilters: { keywordMode: 'all', keywords: '', scopes: ['title', 'artist', 'id', 'tags', 'filename'], types: ['illustration', 'manga', 'ugoira'], minWidth: '', maxWidth: '', minHeight: '', maxHeight: '', orientations: ['landscape', 'portrait', 'square'] },
   };
 
+  const EXTRA_TEXT={"en":{"查看全部":"View all","暂无图片预览":"No image previews yet","当前分类暂无图片。":"No images in this category.","未知作者":"Unknown artist","原图：":"Original: ","尺寸待获取":"Dimensions pending","大小：":"Size: ","已触发保存":"Save triggered","等待获取原图":"Waiting for original","等待选择保存":"Waiting for selection","保留":"Keep","删除记录":"Remove record","全部":"All","未保存":"Pending","已保存":"Saved","当前筛选：":"Filtered: ","保存所选图片（":"Save selected images (","尚未获取":"Not fetched yet","作品详情":"Artwork details","图片分页":"Artwork pages","保存成功后自动收藏作品":"Automatically bookmark after saving","使用私密收藏（推荐）":"Use private bookmarks (recommended)","打开下载器":"Open downloader","文件命名模板":"Filename template","下载并发数：":"Download concurrency: ","图片预览":"Image preview","图片管理":"Image manager","高级筛选":"Advanced filters","收起筛选":"Hide filters","排序":"Sort","加入时间（新→旧）":"Added (newest first)","加入时间（旧→新）":"Added (oldest first)","作者名称":"Artist","作品 ID":"Artwork ID","页码（按作品）":"Page (by artwork)","文件名":"Filename","全选":"Select all","反选":"Invert selection","清空选择":"Clear selection","批量删除":"Delete selected","01 · 关键词筛选":"01 · Keyword filters","匹配方式":"Match mode","包含全部关键词（AND）":"Contains all keywords (AND)","包含任意关键词（OR）":"Contains any keyword (OR)","排除包含关键词的图片（NOT）":"Exclude matching keywords (NOT)","输入关键词，多个关键词用空格分隔":"Enter keywords separated by spaces","02 · 检索范围":"02 · Search fields","作品标题":"Artwork title","作品标签":"Artwork tags","03 · 作品类型":"03 · Artwork type","插画":"Illustration","漫画":"Manga","动图（Ugoira）":"Ugoira","04 · 图片方向":"04 · Orientation","横版":"Landscape","竖版":"Portrait","正方形":"Square","05 · 图片尺寸（px）":"05 · Image dimensions (px)","最小宽度":"Minimum width","最大宽度":"Maximum width","最小高度":"Minimum height","最大高度":"Maximum height","不限":"Any","重置筛选":"Reset filters","运行日志":"Runtime log","收起":"Collapse","展开":"Expand"},"zh-TW":{"查看全部":"全部查看","暂无图片预览":"暫無圖片預覽","当前分类暂无图片。":"目前分類沒有圖片。","未知作者":"未知作者","原图：":"原圖：","尺寸待获取":"尺寸待取得","大小：":"大小：","已触发保存":"已觸發儲存","等待获取原图":"等待取得原圖","等待选择保存":"等待選擇儲存","保留":"保留","删除记录":"刪除記錄","全部":"全部","未保存":"未儲存","已保存":"已儲存","当前筛选：":"目前篩選：","保存所选图片（":"儲存所選圖片（","尚未获取":"尚未取得","作品详情":"作品詳情","图片分页":"圖片分頁","保存成功后自动收藏作品":"儲存成功後自動收藏作品","使用私密收藏（推荐）":"使用私人收藏（推薦）","打开下载器":"開啟下載器","文件命名模板":"檔案命名範本","下载并发数：":"下載並發數：","图片预览":"圖片預覽","图片管理":"圖片管理","高级筛选":"進階篩選","收起筛选":"收起篩選","排序":"排序","加入时间（新→旧）":"加入時間（新→舊）","加入时间（旧→新）":"加入時間（舊→新）","作者名称":"作者名稱","作品 ID":"作品 ID","页码（按作品）":"頁碼（按作品）","文件名":"檔案名稱","全选":"全選","反选":"反選","清空选择":"清空選取","批量删除":"批次刪除","01 · 关键词筛选":"01 · 關鍵字篩選","匹配方式":"符合方式","包含全部关键词（AND）":"包含所有關鍵字（AND）","包含任意关键词（OR）":"包含任一關鍵字（OR）","排除包含关键词的图片（NOT）":"排除包含關鍵字的圖片（NOT）","输入关键词，多个关键词用空格分隔":"輸入關鍵字，多個關鍵字以空格分隔","02 · 检索范围":"02 · 搜尋範圍","作品标题":"作品標題","作品标签":"作品標籤","03 · 作品类型":"03 · 作品類型","插画":"插畫","漫画":"漫畫","动图（Ugoira）":"動圖（Ugoira）","04 · 图片方向":"04 · 圖片方向","横版":"橫向","竖版":"直向","正方形":"正方形","05 · 图片尺寸（px）":"05 · 圖片尺寸（px）","最小宽度":"最小寬度","最大宽度":"最大寬度","最小高度":"最小高度","最大高度":"最大高度","不限":"不限","重置筛选":"重設篩選","运行日志":"執行日誌","收起":"收起","展开":"展開"},"ja":{"查看全部":"すべて表示","暂无图片预览":"画像プレビューはありません","当前分类暂无图片。":"このカテゴリに画像はありません。","未知作者":"不明な作者","原图：":"オリジナル：","尺寸待获取":"サイズ未取得","大小：":"サイズ：","已触发保存":"保存を開始しました","等待获取原图":"オリジナル画像の取得待ち","等待选择保存":"保存する画像の選択待ち","保留":"保持","删除记录":"記録を削除","全部":"すべて","未保存":"未保存","已保存":"保存済み","当前筛选：":"絞り込み：","保存所选图片（":"選択した画像を保存（","尚未获取":"未取得","作品详情":"作品詳細","图片分页":"作品ページ","保存成功后自动收藏作品":"保存後に作品を自動ブックマーク","使用私密收藏（推荐）":"非公開ブックマークを使用（推奨）","打开下载器":"ダウンローダーを開く","文件命名模板":"ファイル名テンプレート","下载并发数：":"ダウンロード同時実行数：","图片预览":"画像プレビュー","图片管理":"画像管理","高级筛选":"詳細フィルター","收起筛选":"フィルターを閉じる","排序":"並べ替え","加入时间（新→旧）":"追加日時（新しい順）","加入时间（旧→新）":"追加日時（古い順）","作者名称":"作者名","作品 ID":"作品ID","页码（按作品）":"ページ（作品ごと）","文件名":"ファイル名","全选":"すべて選択","反选":"選択を反転","清空选择":"選択を解除","批量删除":"選択項目を削除","01 · 关键词筛选":"01 · キーワードフィルター","匹配方式":"一致方法","包含全部关键词（AND）":"すべてのキーワードを含む（AND）","包含任意关键词（OR）":"いずれかのキーワードを含む（OR）","排除包含关键词的图片（NOT）":"キーワードを含む画像を除外（NOT）","输入关键词，多个关键词用空格分隔":"キーワードを入力（複数はスペース区切り）","02 · 检索范围":"02 · 検索対象","作品标题":"作品タイトル","作品标签":"作品タグ","03 · 作品类型":"03 · 作品タイプ","插画":"イラスト","漫画":"マンガ","动图（Ugoira）":"うごイラ","04 · 图片方向":"04 · 画像の向き","横版":"横長","竖版":"縦長","正方形":"正方形","05 · 图片尺寸（px）":"05 · 画像サイズ（px）","最小宽度":"最小幅","最大宽度":"最大幅","最小高度":"最小高さ","最大高度":"最大高さ","不限":"指定なし","重置筛选":"フィルターをリセット","运行日志":"実行ログ","收起":"折りたたむ","展开":"展開"}};
+  const L=source=>EXTRA_TEXT[state.language]?.[source]||source;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let savedSettings = {};
   try { savedSettings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch { savedSettings = {}; }
@@ -205,8 +212,8 @@
   }
   async function getArtworkTasks(id) {
     const [detail, pages] = await Promise.all([
-      pixivJson('/ajax/illust/' + encodeURIComponent(id), '作品详情'),
-      pixivJson('/ajax/illust/' + encodeURIComponent(id) + '/pages', '图片分页'),
+      pixivJson('/ajax/illust/' + encodeURIComponent(id), L("作品详情")),
+      pixivJson('/ajax/illust/' + encodeURIComponent(id) + '/pages', L("图片分页")),
     ]);
     if (!Array.isArray(pages) || !pages.length) throw new Error(t('noPages', { id }));
     const title = safeName(detail?.title || 'Pixiv');
@@ -268,7 +275,7 @@
     }
     const selected = state.pendingSave.filter((item) => item.selected && (item.status === 'pending' || item.status === 'saved')).length;
     if (state.manualSaveButton) {
-      state.manualSaveButton.textContent = '保存所选图片（' + selected + '）';
+      state.manualSaveButton.textContent = L("保存所选图片（") + selected + '）';
       state.manualSaveButton.disabled = selected === 0;
       state.manualSaveButton.style.opacity = selected ? '1' : '0.55';
     }
@@ -277,7 +284,7 @@
 
   function formatFileSize(bytes) {
     const size = Number(bytes);
-    if (!Number.isFinite(size) || size <= 0) return '尚未获取';
+    if (!Number.isFinite(size) || size <= 0) return L("尚未获取");
     if (size < 1024) return size + ' B';
     if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB';
     if (size < 1024 * 1024 * 1024) return (size / (1024 * 1024)).toFixed(2) + ' MB';
@@ -366,13 +373,13 @@
     const saved = all - pending;
     state.reviewFilterButtons?.forEach(({ value, element }) => {
       const count = value === 'all' ? all : value === 'pending' ? pending : saved;
-      element.textContent = (value === 'all' ? '全部' : value === 'pending' ? '未保存' : '已保存') + '（' + count + '）';
+      element.textContent = (value === 'all' ? L("全部") : value === 'pending' ? L("未保存") : L("已保存")) + '（' + count + '）';
       element.style.borderColor = state.reviewFilter === value ? '#7bb8ff' : '#777';
     });
     const visible = getFilteredReviewItems();
     const selectable = visible.filter(item => item.status !== 'queued' && item.status !== 'downloading');
     const selected = selectable.filter(item => item.selected).length;
-    if (state.reviewSelectionCount) state.reviewSelectionCount.textContent = '当前筛选：' + visible.length + ' 张 · 已选 ' + selected + ' 张';
+    if (state.reviewSelectionCount) state.reviewSelectionCount.textContent = L("当前筛选：") + visible.length + ' 张 · 已选 ' + selected + ' 张';
     if (state.reviewSelectAllButton) state.reviewSelectAllButton.disabled = selectable.length === 0 || selected === selectable.length;
     if (state.reviewInvertButton) state.reviewInvertButton.disabled = selectable.length === 0;
     if (state.reviewClearSelectionButton) state.reviewClearSelectionButton.disabled = selected === 0;
@@ -408,8 +415,8 @@
         thumb.addEventListener('click', () => { if (state.reviewModal) state.reviewModal.style.display = 'flex'; });
         state.previewRail.append(thumb);
       }
-      if (state.reviewItems.length) { const more = button('查看全部', () => { if (state.reviewModal) state.reviewModal.style.display = 'flex'; }); more.style.flex = 'none'; state.previewRail.append(more); }
-      else state.previewRail.textContent = '暂无图片预览';
+      if (state.reviewItems.length) { const more = button(L("查看全部"), () => { if (state.reviewModal) state.reviewModal.style.display = 'flex'; }); more.style.flex = 'none'; state.previewRail.append(more); }
+      else state.previewRail.textContent = L("暂无图片预览");
     }
     if (!state.reviewGrid) return;
     state.reviewGrid.replaceChildren();
@@ -417,7 +424,7 @@
     updateReviewToolbar();
     if (!filtered.length) {
       const empty = document.createElement('div');
-      empty.textContent = '当前分类暂无图片。';
+      empty.textContent = L("当前分类暂无图片。");
       empty.style.cssText = 'padding:14px;color:#aaa;text-align:center;font-size:12px;grid-column:1/-1;';
       state.reviewGrid.append(empty);
       return;
@@ -434,16 +441,16 @@
       title.textContent = item.title || item.filename;
       title.style.cssText = 'font-weight:600;overflow-wrap:anywhere;margin-bottom:3px;';
       const meta = document.createElement('div');
-      meta.textContent = (item.artist || '未知作者') + ' · ' + item.id + ' · ' + item.page + '/' + item.pageCount;
+      meta.textContent = (item.artist || L("未知作者")) + ' · ' + item.id + ' · ' + item.page + '/' + item.pageCount;
       meta.style.cssText = 'color:#aaa;margin-bottom:5px;';
       const imageDetails = document.createElement('div');
-      imageDetails.textContent = '原图：' + (item.width > 0 && item.height > 0 ? item.width + ' × ' + item.height + ' px' : '尺寸待获取') + ' · ' + '大小：' + formatFileSize(item.originalSize);
+      imageDetails.textContent = L("原图：") + (item.width > 0 && item.height > 0 ? item.width + ' × ' + item.height + ' px' : L("尺寸待获取")) + ' · ' + L("大小：") + formatFileSize(item.originalSize);
       imageDetails.style.cssText = 'color:#9eb6ca;margin-bottom:5px;overflow-wrap:anywhere;';
       const filename = document.createElement('div');
       filename.textContent = item.filename;
       filename.style.cssText = 'color:#aaa;overflow-wrap:anywhere;margin-bottom:6px;';
       const status = document.createElement('div');
-      const statusText = item.status === 'saved' ? '已触发保存' : item.status === 'queued' ? '等待获取原图' : item.status === 'downloading' ? (item.progressTotal > 0 ? '正在获取原图 · ' + Math.round(item.progressLoaded / item.progressTotal * 100) + '%' : '正在获取原图 · 等待数据') : '等待选择保存';
+      const statusText = item.status === 'saved' ? L("已触发保存") : item.status === 'queued' ? L("等待获取原图") : item.status === 'downloading' ? (item.progressTotal > 0 ? '正在获取原图 · ' + Math.round(item.progressLoaded / item.progressTotal * 100) + '%' : '正在获取原图 · 等待数据') : L("等待选择保存");
       status.textContent = statusText;
       item.progressStatusElement = status;
       status.style.cssText = 'color:' + (item.status === 'saved' ? '#7bd88f' : '#e6c477') + ';margin-bottom:5px;';
@@ -466,10 +473,10 @@
       check.type = 'checkbox'; check.checked = item.selected;
       check.disabled = item.status === 'queued' || item.status === 'downloading';
       check.addEventListener('change', () => { item.selected = check.checked; renderSaveQueue(); });
-      label.append(check, document.createTextNode('保留'));
+      label.append(check, document.createTextNode(L("保留")));
       actions.append(label);
       const remove = document.createElement('button');
-      remove.textContent = '删除记录';
+      remove.textContent = L("删除记录");
       remove.style.cssText = 'border:0;background:none;color:#ff7777;padding:0;cursor:pointer;';
       remove.disabled = item.status === 'queued' || item.status === 'downloading';
       remove.title = remove.disabled ? '正在获取原图，暂时不能删除' : '仅从图片管理器移除此记录，不会删除磁盘文件';
@@ -956,13 +963,13 @@
     const autoBookmarkCheck = document.createElement('input');
     autoBookmarkCheck.type = 'checkbox'; autoBookmarkCheck.checked = state.autoBookmark;
     autoBookmarkCheck.addEventListener('change', () => { state.autoBookmark = autoBookmarkCheck.checked; log('[设置] 自动收藏已' + (state.autoBookmark ? '开启' : '关闭') + '。'); });
-    autoBookmarkLabel.append(autoBookmarkCheck, document.createTextNode('保存成功后自动收藏作品'));
+    autoBookmarkLabel.append(autoBookmarkCheck, document.createTextNode(L("保存成功后自动收藏作品")));
     const privateBookmarkLabel = document.createElement('label');
     privateBookmarkLabel.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:12px;color:#ddd;';
     const privateBookmarkCheck = document.createElement('input');
     privateBookmarkCheck.type = 'checkbox'; privateBookmarkCheck.checked = state.bookmarkPrivate;
     privateBookmarkCheck.addEventListener('change', () => { state.bookmarkPrivate = privateBookmarkCheck.checked; log('[设置] 收藏可见性：' + (state.bookmarkPrivate ? '私密' : '公开') + '。'); });
-    privateBookmarkLabel.append(privateBookmarkCheck, document.createTextNode('使用私密收藏（推荐）'));
+    privateBookmarkLabel.append(privateBookmarkCheck, document.createTextNode(L("使用私密收藏（推荐）")));
     controls.append(
       saveNextButton,
       button(t('collect'), async () => {
@@ -978,7 +985,7 @@
       button(t('hide'), () => {
         panel.style.display = 'none';
         if (!reopenButton) {
-          reopenButton = button('打开下载器', () => {
+          reopenButton = button(L("打开下载器"), () => {
             panel.style.display = 'block';
             reopenButton.remove();
             reopenButton = null;
@@ -992,7 +999,7 @@
         }
       }),
     );
-    const filenameLabel = document.createElement('label'); filenameLabel.textContent = '文件命名模板';
+    const filenameLabel = document.createElement('label'); filenameLabel.textContent = L("文件命名模板");
     filenameLabel.style.cssText = 'display:block;padding:4px 12px;font-size:12px;color:#ddd;';
     const filenameInput = document.createElement('input'); filenameInput.type = 'text'; filenameInput.value = state.filenameTemplate;
     filenameInput.placeholder = '{artist}_{id}_p{page}';
@@ -1005,45 +1012,45 @@
     filenameInput.addEventListener('change', updateFilenameTemplate);
     const namingHelp = document.createElement('div'); namingHelp.textContent = '变量：{artist} 作者 · {title} 标题 · {id} 作品ID · {page} 页码 · {pageCount} 总页数 · {pageSuffix} 多页后缀';
     namingHelp.style.cssText = 'padding:0 12px 8px;color:#999;font-size:10px;overflow-wrap:anywhere;';
-    const concurrencyLabel = document.createElement('label'); concurrencyLabel.textContent = '下载并发数：';
+    const concurrencyLabel = document.createElement('label'); concurrencyLabel.textContent = L("下载并发数：");
     concurrencyLabel.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:12px;';
     const concurrency = document.createElement('select');
     for (let n=1;n<=MAX_CONCURRENT_LIMIT;n+=1) { const option=document.createElement('option'); option.value=String(n); option.textContent=n+' 路'; concurrency.append(option); }
     concurrency.value=String(state.maxConcurrent); concurrency.addEventListener('change',()=>{state.maxConcurrent=Number(concurrency.value);persistSettings();pump();});
     concurrencyLabel.append(concurrency);
-    const reviewTitle = document.createElement('div'); reviewTitle.textContent = '图片预览';
+    const reviewTitle = document.createElement('div'); reviewTitle.textContent = L("图片预览");
     reviewTitle.style.cssText = 'padding:8px 10px 4px;font-weight:700;border-top:1px solid #444;';
     const previewRail = document.createElement('div'); previewRail.style.cssText='display:flex;gap:6px;overflow-x:auto;padding:6px 10px;align-items:center;';
     const reviewModal = document.createElement('div'); reviewModal.style.cssText='display:none;position:fixed;inset:0;z-index:2147483647;background:#000d;align-items:center;justify-content:center;padding:3vh 3vw;';
     const modalBox=document.createElement('div'); modalBox.style.cssText='width:min(1000px,94vw);height:90vh;background:#171717;color:#fff;border:1px solid #666;border-radius:12px;display:flex;flex-direction:column;overflow:hidden;';
     const modalHeader=document.createElement('div'); modalHeader.style.cssText='display:flex;flex:0 0 auto;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #444;flex-wrap:wrap;';
-    const modalTitle=document.createElement('strong'); modalTitle.textContent='图片管理'; modalHeader.append(modalTitle);
+    const modalTitle=document.createElement('strong'); modalTitle.textContent=L("图片管理"); modalHeader.append(modalTitle);
     const filterButtons=[];
-    for (const [value,label] of [['all','全部'],['pending','未保存'],['saved','已保存']]) {
+    for (const [value,label] of [['all',L("全部")],['pending',L("未保存")],['saved',L("已保存")]]) {
       const b=button(label,()=>{state.reviewFilter=value;renderReviewList();});
       filterButtons.push({value,element:b}); modalHeader.append(b);
     }
-    const advancedToggle=button('高级筛选',()=>{const hidden=advancedPanel.style.display==='none';advancedPanel.style.display=hidden?'block':'none';advancedToggle.textContent=hidden?'收起筛选':'高级筛选';});
+    const advancedToggle=button(L("高级筛选"),()=>{const hidden=advancedPanel.style.display==='none';advancedPanel.style.display=hidden?'block':'none';advancedToggle.textContent=hidden?L("收起筛选"):L("高级筛选");});
     modalHeader.append(advancedToggle);
     const closeButton=button('关闭',()=>{reviewModal.style.display='none';});
     modalHeader.append(closeButton);
     const toolbar=document.createElement('div');
     toolbar.style.cssText='display:flex;flex:0 0 auto;gap:7px;align-items:center;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid #333;';
-    const sortLabel=document.createElement('label'); sortLabel.textContent='排序';
+    const sortLabel=document.createElement('label'); sortLabel.textContent=L("排序");
     sortLabel.style.cssText='display:flex;gap:5px;align-items:center;font-size:12px;color:#ddd;';
     const sortSelect=document.createElement('select');
     sortSelect.style.cssText='max-width:170px;padding:5px;border-radius:5px;background:#252525;color:#fff;border:1px solid #666;font-size:12px;';
-    for (const [value,label] of [['added-desc','加入时间（新→旧）'],['added-asc','加入时间（旧→新）'],['artist','作者名称'],['id','作品 ID'],['page','页码（按作品）'],['filename','文件名']]) {
+    for (const [value,label] of [['added-desc',L("加入时间（新→旧）")],['added-asc',L("加入时间（旧→新）")],['artist',L("作者名称")],['id',L("作品 ID")],['page',L("页码（按作品）")],['filename',L("文件名")]]) {
       const option=document.createElement('option'); option.value=value; option.textContent=label; sortSelect.append(option);
     }
     sortSelect.value=state.reviewSort;
     sortSelect.addEventListener('change',()=>{state.reviewSort=sortSelect.value;renderReviewList();});
     sortLabel.append(sortSelect);
     const selectionCount=document.createElement('span'); selectionCount.style.cssText='font-size:11px;color:#bbb;';
-    const selectAllButton=button('全选',()=>changeVisibleSelection('all'));
-    const invertButton=button('反选',()=>changeVisibleSelection('invert'));
-    const clearSelectionButton=button('清空选择',()=>changeVisibleSelection('clear'));
-    const deleteSelectedButton=button('批量删除',deleteSelectedReviewItems);
+    const selectAllButton=button(L("全选"),()=>changeVisibleSelection('all'));
+    const invertButton=button(L("反选"),()=>changeVisibleSelection('invert'));
+    const clearSelectionButton=button(L("清空选择"),()=>changeVisibleSelection('clear'));
+    const deleteSelectedButton=button(L("批量删除"),deleteSelectedReviewItems);
     deleteSelectedButton.style.color='#ff9999';
     toolbar.append(sortLabel,selectAllButton,invertButton,clearSelectionButton,deleteSelectedButton,selectionCount);
     const advancedPanel=document.createElement('div'); advancedPanel.style.cssText='display:none;flex:0 0 auto;box-sizing:border-box;width:100%;position:relative;z-index:2;padding:12px;border-bottom:1px solid #333;background:#1d1d1d;max-height:42vh;overflow:auto;font-size:12px;';
@@ -1052,23 +1059,23 @@
     const makeSection=(heading,wide=false)=>{const box=document.createElement('section');box.style.cssText='display:flex;flex-direction:column;gap:9px;min-width:0;box-sizing:border-box;padding:11px;border:1px solid #3d3d3d;border-radius:9px;background:#262626;';if(wide)box.style.gridColumn='1 / -1';const title=document.createElement('strong');title.textContent=heading;title.style.cssText='font-size:12px;color:#f2f2f2;';box.append(title);filterGrid.append(box);return box;};
     const makeSelect=(parent,options,value,onChange)=>{const el=document.createElement('select');el.style.cssText='box-sizing:border-box;width:100%;max-width:100%;padding:7px;border-radius:6px;background:#181818;color:#fff;border:1px solid #555;';for(const [v,label] of options){const opt=document.createElement('option');opt.value=v;opt.textContent=label;el.append(opt);}el.value=value;el.addEventListener('change',()=>{onChange(el.value);renderReviewList();});parent.append(el);return el;};
     const makeCheck=(parent,label,checked,onChange,collection)=>{const wrap=document.createElement('label');wrap.style.cssText='display:flex;gap:7px;align-items:center;color:#ddd;min-height:25px;cursor:pointer;';const el=document.createElement('input');el.type='checkbox';el.checked=checked;el.style.cssText='accent-color:#79b8ff;margin:0;';el.addEventListener('change',()=>{onChange(el.checked);renderReviewList();});wrap.append(el,document.createTextNode(label));parent.append(wrap);if(collection)collection.push({key:label,element:el});return el;};
-    const keywordSection=makeSection('01 · 关键词筛选',true);
-    const keywordModeLabel=document.createElement('label');keywordModeLabel.textContent='匹配方式';keywordModeLabel.style.cssText='color:#aaa;font-size:11px;';
-    const keywordModeSelect=makeSelect(keywordSection,[['all','包含全部关键词（AND）'],['any','包含任意关键词（OR）'],['not','排除包含关键词的图片（NOT）']],state.reviewAdvancedFilters.keywordMode,value=>{state.reviewAdvancedFilters.keywordMode=value;});
+    const keywordSection=makeSection(L("01 · 关键词筛选"),true);
+    const keywordModeLabel=document.createElement('label');keywordModeLabel.textContent=L("匹配方式");keywordModeLabel.style.cssText='color:#aaa;font-size:11px;';
+    const keywordModeSelect=makeSelect(keywordSection,[['all',L("包含全部关键词（AND）")],['any',L("包含任意关键词（OR）")],['not',L("排除包含关键词的图片（NOT）")]],state.reviewAdvancedFilters.keywordMode,value=>{state.reviewAdvancedFilters.keywordMode=value;});
     keywordSection.insertBefore(keywordModeLabel,keywordModeSelect);
-    const keywordInput=document.createElement('input');keywordInput.type='search';keywordInput.placeholder='输入关键词，多个关键词用空格分隔';keywordInput.value=state.reviewAdvancedFilters.keywords;keywordInput.style.cssText='box-sizing:border-box;width:100%;padding:8px;border-radius:6px;background:#181818;color:#fff;border:1px solid #555;min-width:0;';keywordInput.addEventListener('input',()=>{state.reviewAdvancedFilters.keywords=keywordInput.value;renderReviewList();});keywordSection.append(keywordInput);advancedControls.keywordInput=keywordInput;advancedControls.keywordModeSelect=keywordModeSelect;
-    const scopeSection=makeSection('02 · 检索范围',true);
+    const keywordInput=document.createElement('input');keywordInput.type='search';keywordInput.placeholder=L("输入关键词，多个关键词用空格分隔");keywordInput.value=state.reviewAdvancedFilters.keywords;keywordInput.style.cssText='box-sizing:border-box;width:100%;padding:8px;border-radius:6px;background:#181818;color:#fff;border:1px solid #555;min-width:0;';keywordInput.addEventListener('input',()=>{state.reviewAdvancedFilters.keywords=keywordInput.value;renderReviewList();});keywordSection.append(keywordInput);advancedControls.keywordInput=keywordInput;advancedControls.keywordModeSelect=keywordModeSelect;
+    const scopeSection=makeSection(L("02 · 检索范围"),true);
     const scopeGrid=document.createElement('div');scopeGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:3px 12px;';scopeSection.append(scopeGrid);
-    for(const [key,label] of [['title','作品标题'],['artist','作者名称'],['id','作品 ID'],['tags','作品标签'],['filename','文件名']]){const el=makeCheck(scopeGrid,label,state.reviewAdvancedFilters.scopes.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.scopes);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.scopes=[...set];});advancedControls.scopeChecks.push({key,element:el});}
-    const typeSection=makeSection('03 · 作品类型');
-    for(const [key,label] of [['illustration','插画'],['manga','漫画'],['ugoira','动图（Ugoira）']]){const el=makeCheck(typeSection,label,state.reviewAdvancedFilters.types.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.types);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.types=[...set];});advancedControls.typeChecks.push({key,element:el});}
-    const orientationSection=makeSection('04 · 图片方向');
-    for(const [key,label] of [['landscape','横版'],['portrait','竖版'],['square','正方形']]){const el=makeCheck(orientationSection,label,state.reviewAdvancedFilters.orientations.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.orientations);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.orientations=[...set];});advancedControls.orientationChecks.push({key,element:el});}
-    const sizeSection=makeSection('05 · 图片尺寸（px）');
+    for(const [key,label] of [['title',L("作品标题")],['artist',L("作者名称")],['id',L("作品 ID")],['tags',L("作品标签")],['filename',L("文件名")]]){const el=makeCheck(scopeGrid,label,state.reviewAdvancedFilters.scopes.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.scopes);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.scopes=[...set];});advancedControls.scopeChecks.push({key,element:el});}
+    const typeSection=makeSection(L("03 · 作品类型"));
+    for(const [key,label] of [['illustration',L("插画")],['manga',L("漫画")],['ugoira',L("动图（Ugoira）")]]){const el=makeCheck(typeSection,label,state.reviewAdvancedFilters.types.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.types);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.types=[...set];});advancedControls.typeChecks.push({key,element:el});}
+    const orientationSection=makeSection(L("04 · 图片方向"));
+    for(const [key,label] of [['landscape',L("横版")],['portrait',L("竖版")],['square',L("正方形")]]){const el=makeCheck(orientationSection,label,state.reviewAdvancedFilters.orientations.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.orientations);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.orientations=[...set];});advancedControls.orientationChecks.push({key,element:el});}
+    const sizeSection=makeSection(L("05 · 图片尺寸（px）"));
     const sizeGrid=document.createElement('div');sizeGrid.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;';
-    for(const [key,label] of [['minWidth','最小宽度'],['maxWidth','最大宽度'],['minHeight','最小高度'],['maxHeight','最大高度']]){const field=document.createElement('label');field.style.cssText='display:flex;flex-direction:column;gap:4px;min-width:0;color:#aaa;font-size:11px;';field.append(document.createTextNode(label));const input=document.createElement('input');input.type='number';input.min='1';input.placeholder='不限';input.value=state.reviewAdvancedFilters[key];input.style.cssText='box-sizing:border-box;width:100%;min-width:0;padding:7px;border-radius:6px;background:#181818;color:#fff;border:1px solid #555;';input.addEventListener('input',()=>{state.reviewAdvancedFilters[key]=input.value;renderReviewList();});field.append(input);sizeGrid.append(field);advancedControls.sizeInputs[key]=input;}sizeSection.append(sizeGrid);
+    for(const [key,label] of [['minWidth',L("最小宽度")],['maxWidth',L("最大宽度")],['minHeight',L("最小高度")],['maxHeight',L("最大高度")]]){const field=document.createElement('label');field.style.cssText='display:flex;flex-direction:column;gap:4px;min-width:0;color:#aaa;font-size:11px;';field.append(document.createTextNode(label));const input=document.createElement('input');input.type='number';input.min='1';input.placeholder=L("不限");input.value=state.reviewAdvancedFilters[key];input.style.cssText='box-sizing:border-box;width:100%;min-width:0;padding:7px;border-radius:6px;background:#181818;color:#fff;border:1px solid #555;';input.addEventListener('input',()=>{state.reviewAdvancedFilters[key]=input.value;renderReviewList();});field.append(input);sizeGrid.append(field);advancedControls.sizeInputs[key]=input;}sizeSection.append(sizeGrid);
     const advancedFooter=document.createElement('div');advancedFooter.style.cssText='display:flex;justify-content:flex-end;align-items:center;padding-top:10px;';
-    const resetAdvancedButton=button('重置筛选',()=>{state.reviewAdvancedFilters={keywordMode:'all',keywords:'',scopes:['title','artist','id','tags','filename'],types:['illustration','manga','ugoira'],minWidth:'',maxWidth:'',minHeight:'',maxHeight:'',orientations:['landscape','portrait','square']};keywordModeSelect.value='all';keywordInput.value='';for(const {key,element} of advancedControls.scopeChecks)element.checked=true;for(const {key,element} of advancedControls.typeChecks)element.checked=true;for(const {key,element} of advancedControls.orientationChecks)element.checked=true;for(const input of Object.values(advancedControls.sizeInputs))input.value='';renderReviewList();log('[筛选] 已恢复默认筛选条件。');});
+    const resetAdvancedButton=button(L("重置筛选"),()=>{state.reviewAdvancedFilters={keywordMode:'all',keywords:'',scopes:['title','artist','id','tags','filename'],types:['illustration','manga','ugoira'],minWidth:'',maxWidth:'',minHeight:'',maxHeight:'',orientations:['landscape','portrait','square']};keywordModeSelect.value='all';keywordInput.value='';for(const {key,element} of advancedControls.scopeChecks)element.checked=true;for(const {key,element} of advancedControls.typeChecks)element.checked=true;for(const {key,element} of advancedControls.orientationChecks)element.checked=true;for(const input of Object.values(advancedControls.sizeInputs))input.value='';renderReviewList();log('[筛选] 已恢复默认筛选条件。');});
     resetAdvancedButton.style.cssText+=';background:#292929;border-color:#666;';
     sizeSection.style.minHeight='205px';typeSection.style.minHeight='205px';orientationSection.style.minHeight='205px';
     advancedFooter.append(resetAdvancedButton);
@@ -1081,10 +1088,10 @@
       if (event.target === reviewModal) reviewModal.style.display = 'none';
     });
     const logHeader=document.createElement('div'); logHeader.style.cssText='display:flex;justify-content:space-between;align-items:center;padding:5px 12px;border-top:1px solid #444;';
-    const logTitle=document.createElement('span'); logTitle.textContent='运行日志';
+    const logTitle=document.createElement('span'); logTitle.textContent=L("运行日志");
     const logActions=document.createElement('div');logActions.style.cssText='display:flex;align-items:center;gap:6px;';
     const clearLogButton=button(t('clear'),()=>logBox.replaceChildren());
-    const logToggle=button('收起',()=>{const hidden=logBox.style.display==='none';logBox.style.display=hidden?'block':'none';logToggle.textContent=hidden?'收起':'展开';});
+    const logToggle=button(L("收起"),()=>{const hidden=logBox.style.display==='none';logBox.style.display=hidden?'block':'none';logToggle.textContent=hidden?L("收起"):L("展开");});
     logActions.append(clearLogButton,logToggle);
     logHeader.append(logTitle,logActions);
     panel.append(header, controls, autoBookmarkLabel, privateBookmarkLabel, concurrencyLabel, filenameLabel, filenameInput, namingHelp, status, reviewTitle, previewRail, logHeader, logBox);
