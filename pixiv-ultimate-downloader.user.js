@@ -7,7 +7,7 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.8.9
+// @version      0.8.10
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.9';
+  const VERSION = '0.8.10';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -495,9 +495,19 @@
       image.style.cssText = 'width:76px;height:92px;object-fit:contain;background:#252525;border-radius:5px;flex:none;';
       const body = document.createElement('div');
       body.style.cssText = 'min-width:0;flex:1;font-size:11px;';
+      const titleRow = document.createElement('div');
+      titleRow.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;';
       const title = document.createElement('div');
       title.textContent = item.title || item.filename;
-      title.style.cssText = 'font-weight:600;overflow-wrap:anywhere;margin-bottom:3px;';
+      title.style.cssText = 'font-weight:600;overflow-wrap:anywhere;min-width:0;flex:1;';
+      titleRow.append(title);
+      if (item.contentRating === 1 || item.contentRating === 2) {
+        const ratingBadge = document.createElement('span');
+        ratingBadge.textContent = item.contentRating === 2 ? 'R-18G' : 'R-18';
+        ratingBadge.title = item.contentRating === 2 ? 'Pixiv R-18G' : 'Pixiv R-18';
+        ratingBadge.style.cssText = 'display:inline-block;flex:none;padding:2px 6px;border:1px solid ' + (item.contentRating === 2 ? '#d66b75' : '#c58b48') + ';border-radius:5px;background:' + (item.contentRating === 2 ? '#54272d' : '#49351f') + ';color:' + (item.contentRating === 2 ? '#ffb5bd' : '#ffd49a') + ';font-size:10px;font-weight:700;line-height:1.4;';
+        titleRow.append(ratingBadge);
+      }
       const meta = document.createElement('div');
       meta.textContent = (item.artist || L("未知作者")) + ' · ' + item.id + ' · ' + item.page + '/' + item.pageCount;
       meta.style.cssText = 'color:#aaa;margin-bottom:5px;';
@@ -512,7 +522,7 @@
       status.textContent = statusText;
       item.progressStatusElement = status;
       status.style.cssText = 'color:' + (item.status === 'saved' ? '#7bd88f' : '#e6c477') + ';margin-bottom:5px;';
-      body.append(title, meta, imageDetails, filename, status);
+      body.append(titleRow, meta, imageDetails, filename, status);
       if (item.status === 'queued' || item.status === 'downloading') {
         const track = document.createElement('div');
         track.style.cssText = 'height:6px;width:100%;overflow:hidden;border-radius:6px;background:#3b3b3b;margin:0 0 8px;';
