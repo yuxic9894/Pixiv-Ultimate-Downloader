@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.4.5
+// @version      0.4.6
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.4.5';
+  const VERSION = '0.4.6';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 4;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -707,6 +707,7 @@
     const header = document.createElement('div');
     header.textContent = t('title') + ' · v' + VERSION;
     Object.assign(header.style, { padding: '10px 12px', fontWeight: '700', borderBottom: '1px solid #444' });
+    let reopenButton = null;
     const controls = document.createElement('div');
     Object.assign(controls.style, { display: 'flex', flexWrap: 'wrap', gap: '6px', padding: '10px 12px' });
     const status = document.createElement('div');
@@ -748,7 +749,22 @@
         if (!state.paused) pump();
       }),
       button(t('clear'), () => logBox.replaceChildren()),
-      button(t('hide'), () => { panel.remove(); state.panel = null; }),
+      button(t('hide'), () => {
+        panel.style.display = 'none';
+        if (!reopenButton) {
+          reopenButton = button('打开下载器', () => {
+            panel.style.display = 'block';
+            reopenButton.remove();
+            reopenButton = null;
+          });
+          Object.assign(reopenButton.style, {
+            position: 'fixed', right: '18px', bottom: '18px', zIndex: '2147483647',
+            background: '#171717', color: '#fff', border: '1px solid #777',
+            borderRadius: '999px', padding: '9px 14px', boxShadow: '0 4px 18px #0008',
+          });
+          document.body.append(reopenButton);
+        }
+      }),
     );
     const filenameLabel = document.createElement('label'); filenameLabel.textContent = '文件命名模板';
     filenameLabel.style.cssText = 'display:block;padding:4px 12px;font-size:12px;color:#ddd;';
