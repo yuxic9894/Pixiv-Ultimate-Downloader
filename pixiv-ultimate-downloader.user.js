@@ -7,7 +7,7 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.8.10
+// @version      0.8.11
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.10';
+  const VERSION = '0.8.11';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -119,6 +119,7 @@
     manualSaveButton: null, reviewList: null, autoBookmark: true, bookmarkPrivate: true, panel: null, status: null, progress: null,
     log: null, language: LANGUAGE, observer: null, running: false, maxConcurrent: DEFAULT_CONCURRENT,
     previewRail: null, reviewModal: null, reviewGrid: null, reviewFilter: 'all', reviewSort: 'added-desc', logBody: null,
+    pickerActive: false, pickerHoverAnchor: null, pickerReading: new Set(), pickerButton: null,
     reviewAdvancedFilters: { keywordMode: 'all', keywords: '', scopes: ['title', 'artist', 'id', 'tags', 'filename'], types: ['illustration', 'manga', 'ugoira'], contentRatings: [0, 1, 2], minWidth: '', maxWidth: '', minHeight: '', maxHeight: '', orientations: ['landscape', 'portrait', 'square'] },
   };
 
@@ -977,6 +978,120 @@
     }
   }
 
+  function artworkAnchorFromTarget(target) {
+    const element = target instanceof Element ? target : target?.parentElement;
+    const anchor = element?.closest?.('a[href*="/artworks/"]');
+    if (!anchor || !anchor.href) return null;
+    try {
+      const url = new URL(anchor.href, location.href);
+      if (url.hostname !== 'www.pixiv.net' && url.hostname !== 'pixiv.net') return null;
+    } catch { return null; }
+    return anchor;
+  }
+
+  function artworkIsInReview(id) {
+    return state.reviewItems.some(item => String(item.id) === String(id));
+  }
+
+  function updatePickerAnchor(anchor) {
+    if (!anchor) return;
+    const id = artworkIdFromUrl(anchor.href);
+    const selected = Boolean(id && artworkIsInReview(id));
+    anchor.style.outline = selected ? '3px solid #35c979' : (state.pickerActive && anchor === state.pickerHoverAnchor ? '3px solid #69b7ff' : '');
+    anchor.style.outlineOffset = selected || (state.pickerActive && anchor === state.pickerHoverAnchor) ? '2px' : '';
+    anchor.style.borderRadius = selected || (state.pickerActive && anchor === state.pickerHoverAnchor) ? '4px' : '';
+  }
+
+  function refreshPickerArtwork(id) {
+    document.querySelectorAll('a[href*="/artworks/"]').forEach(anchor => {
+      if (!id || artworkIdFromUrl(anchor.href) === String(id)) updatePickerAnchor(anchor);
+    });
+  }
+
+  function setPickerActive(active) {
+    state.pickerActive = Boolean(active);
+    if (!state.pickerActive && state.pickerHoverAnchor) {
+      updatePickerAnchor(state.pickerHoverAnchor);
+      state.pickerHoverAnchor = null;
+    }
+    if (state.pickerButton) {
+      state.pickerButton.style.background = state.pickerActive ? '#176b43' : '#303030';
+      state.pickerButton.style.borderColor = state.pickerActive ? '#35c979' : '#666';
+      state.pickerButton.style.boxShadow = state.pickerActive ? '0 0 0 2px #35c97955' : 'none';
+      state.pickerButton.setAttribute('aria-pressed', state.pickerActive ? 'true' : 'false');
+      state.pickerButton.title = state.pickerActive
+        ? '拾取模式已开启：左键切换作品，右键退出'
+        : '鼠标拾取作品：左键切换加入/移除，右键退出';
+    }
+    document.documentElement.style.cursor = state.pickerActive ? 'crosshair' : '';
+    if (state.pickerActive) log('鼠标拾取模式已开启：左键添加/取消作品，右键退出。');
+    else log('鼠标拾取模式已关闭。');
+  }
+
+  async function togglePickedArtwork(id) {
+    if (!id || state.pickerReading.has(id)) return;
+    const existing = state.reviewItems.filter(item => String(item.id) === String(id));
+    if (existing.length) {
+      const locked = existing.filter(item => item.status === 'queued' || item.status === 'downloading');
+      if (locked.length) {
+        log('作品 ' + id + ' 正在获取原图，当前无法从清单取消。');
+        return;
+      }
+      existing.forEach(removeReviewItem);
+      log('已从下载清单取消作品 ' + id + '（' + existing.length + ' 张图片）。');
+      refreshPickerArtwork(id);
+      return;
+    }
+    state.pickerReading.add(id);
+    try {
+      await readAndEnqueue(id);
+      refreshPickerArtwork(id);
+      if (artworkIsInReview(id)) log('已通过鼠标拾取加入作品 ' + id + '。');
+    } finally {
+      state.pickerReading.delete(id);
+    }
+  }
+
+  function installArtworkPicker() {
+    document.addEventListener('pointerover', event => {
+      if (!state.pickerActive) return;
+      const anchor = artworkAnchorFromTarget(event.target);
+      if (!anchor || anchor === state.pickerHoverAnchor) return;
+      if (state.pickerHoverAnchor) updatePickerAnchor(state.pickerHoverAnchor);
+      state.pickerHoverAnchor = anchor;
+      updatePickerAnchor(anchor);
+    }, true);
+
+    document.addEventListener('pointerout', event => {
+      if (!state.pickerActive || !state.pickerHoverAnchor) return;
+      const next = event.relatedTarget;
+      if (next instanceof Node && state.pickerHoverAnchor.contains(next)) return;
+      const previous = state.pickerHoverAnchor;
+      state.pickerHoverAnchor = null;
+      updatePickerAnchor(previous);
+    }, true);
+
+    document.addEventListener('click', event => {
+      if (!state.pickerActive || event.button !== 0) return;
+      if (event.target instanceof Element && (event.target.closest('#pud-panel, #pud-review-modal') || event.target.closest('input,button,textarea,select'))) return;
+      const anchor = artworkAnchorFromTarget(event.target);
+      const id = anchor && artworkIdFromUrl(anchor.href);
+      if (!id) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      togglePickedArtwork(id);
+    }, true);
+
+    document.addEventListener('contextmenu', event => {
+      if (!state.pickerActive) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      setPickerActive(false);
+    }, true);
+  }
+
   function button(label, action) {
     const element = document.createElement('button');
     element.type = 'button';
@@ -1040,10 +1155,22 @@
     privateBookmarkLabel.append(privateBookmarkCheck, document.createTextNode(L("使用私密收藏（推荐）")));
     controls.append(
       saveNextButton,
-      button(t('collect'), async () => {
-        const id = artworkIdFromUrl(location.href);
-        if (id) await addCurrentArtwork(); else await addVisibleWorks();
-      }),
+      (() => {
+        const group = document.createElement('div');
+        group.style.cssText = 'display:flex;gap:6px;grid-column:1/-1;min-width:0;';
+        const collectButton = button(t('collect'), async () => {
+          const id = artworkIdFromUrl(location.href);
+          if (id) await addCurrentArtwork(); else await addVisibleWorks();
+        });
+        collectButton.style.flex = '1';
+        const pickerButton = button('⌖', () => setPickerActive(!state.pickerActive));
+        pickerButton.style.cssText += ';width:42px;min-width:42px;padding:6px;font-size:22px;line-height:1;';
+        pickerButton.setAttribute('aria-label', '鼠标拾取作品');
+        pickerButton.title = '鼠标拾取作品：左键切换加入/移除，右键退出';
+        state.pickerButton = pickerButton;
+        group.append(collectButton, pickerButton);
+        return group;
+      })(),
       button(t('pause'), () => {
         state.paused = !state.paused;
         log(t(state.paused ? 'pausedLog' : 'resumedLog'));
@@ -1177,6 +1304,7 @@
 
   function boot() {
     mountPanel();
+    installArtworkPicker();
     if (!state.observer && document.body) {
       state.observer = new MutationObserver(() => {
         if (!state.panel && document.body) mountPanel();
