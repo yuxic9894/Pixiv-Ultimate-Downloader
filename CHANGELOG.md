@@ -1,3 +1,19 @@
+## 0.2.8
+
+### 简体中文
+- Safari 浏览器自动使用原生 Blob URL 保存队列，不再调用已确认会持续无回调的 GM_download Blob 路径。
+- 原图请求和 Blob 获取仍自动进行；每张图片进入待保存队列后，由用户点击“保存下一张”触发 Safari 原生下载。
+- 保存按钮显示待保存数量；触发保存后自动处理下一张，避免批量下载时连续弹出多个未经用户手势授权的下载。
+- 非 Safari 浏览器继续使用 GM_download。
+- 注意：按钮反馈表示已触发浏览器下载，不代表已确认文件写入磁盘。
+
+### English
+- Detect Safari and use a native Blob URL save queue instead of the GM_download Blob path that stalled without callbacks.
+- Image retrieval remains automatic; each received Blob waits in the queue until the user clicks “保存下一张”.
+- The save button displays the pending count and processes one file per user gesture.
+- Non-Safari browsers continue to use GM_download.
+- The UI confirms that a browser download was triggered, not that the file was written to disk.
+
 ## 0.2.7
 
 ### 简体中文
