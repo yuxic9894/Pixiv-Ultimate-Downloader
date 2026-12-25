@@ -211,7 +211,7 @@
 
   function isSafariBrowser() {
     const ua = navigator.userAgent || '';
-    return /Safari\\//.test(ua) && !/(Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS)/.test(ua);
+    return /Safari\//.test(ua) && !/(Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS)/.test(ua);
   }
 
   function renderSaveQueue() {
@@ -267,7 +267,7 @@
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        state.pendingSave.push({ blob, filename });
+        state.pendingSave.push({ blob, filename, resolve: () => {} });
         log('[保存] GM_download 60 秒内没有返回回调；原图已暂存，可点击“手动保存待测图片”测试 Safari 原生下载。');
         reject(new Error('GM_download 回调超时（60 秒）；原图已暂存等待手动保存测试'));
       }, 60000);
