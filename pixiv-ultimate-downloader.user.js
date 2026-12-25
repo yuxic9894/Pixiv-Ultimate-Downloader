@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.4.2
+// @version      0.4.3
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.4.2';
+  const VERSION = '0.4.3';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 4;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -108,14 +108,14 @@
   let savedSettings = {};
   try { savedSettings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch { savedSettings = {}; }
   if (Number.isInteger(savedSettings.maxConcurrent)) state.maxConcurrent = Math.min(MAX_CONCURRENT_LIMIT, Math.max(1, savedSettings.maxConcurrent));
-  if (typeof savedSettings.filenameTemplate === 'string') state.filenameTemplate = savedSettings.filenameTemplate;
-  else state.filenameTemplate = '{artist} - {title} - {id}{pageSuffix}';
+  if (typeof savedSettings.filenameTemplate === 'string' && savedSettings.filenameTemplate !== '{artist} - {title} - {id}{pageSuffix}') state.filenameTemplate = savedSettings.filenameTemplate;
+  else state.filenameTemplate = '{artist}_{id}_p{page}';
   function persistSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ maxConcurrent: state.maxConcurrent, filenameTemplate: state.filenameTemplate })); } catch { /* storage may be unavailable */ }
   }
   function formatFilename(task, ext) {
     const values = { artist: task.artist, title: task.title, id: task.id, page: String(task.page), pageCount: String(task.pageCount), pageSuffix: task.pageCount > 1 ? '_p' + String(task.page).padStart(2, '0') : '' };
-    let base = String(state.filenameTemplate || '{artist} - {title} - {id}{pageSuffix}');
+    let base = String(state.filenameTemplate || '{artist}_{id}_p{page}');
     base = base.replace(/\{(artist|title|id|page|pageCount|pageSuffix)\}/g, (_, key) => values[key] ?? '');
     base = base.replace(/\{[^}]+\}/g, '').replace(/\s+/g, ' ').trim();
     const extension = safeName(ext || task.extension || 'jpg').replace(/^\.+/, '');
@@ -747,7 +747,7 @@
     const filenameLabel = document.createElement('label'); filenameLabel.textContent = '文件命名模板';
     filenameLabel.style.cssText = 'display:block;padding:4px 12px;font-size:12px;color:#ddd;';
     const filenameInput = document.createElement('input'); filenameInput.type = 'text'; filenameInput.value = state.filenameTemplate;
-    filenameInput.placeholder = '{artist} - {title} - {id}{pageSuffix}';
+    filenameInput.placeholder = '{artist}_{id}_p{page}';
     filenameInput.style.cssText = 'display:block;box-sizing:border-box;width:calc(100% - 24px);margin:3px 12px 8px;padding:6px;border-radius:5px;border:1px solid #666;background:#252525;color:#fff;font-size:11px;';
     const updateFilenameTemplate = () => {
       state.filenameTemplate = filenameInput.value.trim() || '{artist} - {title} - {id}{pageSuffix}';
