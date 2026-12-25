@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.8.2
+// @version      0.8.3
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.2';
+  const VERSION = '0.8.3';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -801,7 +801,7 @@
   function renderStatus() {
     if (!state.status) return;
     state.status.textContent = t('status', {
-      q: state.queue.length, a: state.active, d: state.done, f: state.failed,
+      c: state.reviewItems.length, q: state.queue.length, a: state.active, d: state.done, f: state.failed,
     }) + (state.paused ? t('paused') : '');
     renderSaveQueue();
     const total = state.queue.length + state.active + state.done + state.failed + state.skipped;
@@ -905,8 +905,8 @@
     element.textContent = label;
     element.addEventListener('click', action);
     Object.assign(element.style, {
-      border: '1px solid #777', borderRadius: '7px', padding: '7px 9px',
-      background: '#333', color: '#fff', cursor: 'pointer', fontSize: '12px',
+      border: '1px solid #666', borderRadius: '7px', padding: '8px 9px',
+      background: '#303030', color: '#fff', cursor: 'pointer', fontSize: '12px', minWidth: '0',
     });
     return element;
   }
@@ -922,7 +922,7 @@
     panel.id = 'pud-panel';
     Object.assign(panel.style, {
       position: 'fixed', right: '18px', bottom: '18px', zIndex: '2147483647',
-      width: '300px', maxHeight: '78vh', overflowY: 'auto',
+      width: 'min(360px, calc(100vw - 24px))', maxWidth: 'calc(100vw - 24px)', maxHeight: '82vh', overflowY: 'auto',
       background: '#171717', color: '#f5f5f5', border: '1px solid #555',
       borderRadius: '12px', boxShadow: '0 4px 24px #0008',
       font: '13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif',
@@ -933,11 +933,11 @@
     Object.assign(header.style, { padding: '10px 12px', fontWeight: '700', borderBottom: '1px solid #444' });
     let reopenButton = null;
     const controls = document.createElement('div');
-    Object.assign(controls.style, { display: 'flex', flexWrap: 'wrap', gap: '6px', padding: '10px 12px' });
+    Object.assign(controls.style, { display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: '7px', padding: '10px 12px' });
     const status = document.createElement('div');
-    status.style.padding = '0 12px 4px';
+    status.style.cssText = 'margin:0 12px 6px;padding:8px 9px;border:1px solid #3d3d3d;border-radius:8px;background:#222;color:#e6e6e6;font-size:11px;line-height:1.7;overflow-wrap:anywhere;';
     const progress = document.createElement('div');
-    progress.style.padding = '0 12px 8px';
+    progress.style.cssText = 'padding:0 12px 9px;color:#9eb6ca;font-size:11px;';
     const logBox = document.createElement('div');
     Object.assign(logBox.style, {
       padding: '8px 12px', borderTop: '1px solid #444', maxHeight: '145px',
@@ -1065,11 +1065,12 @@
     const sizeSection=makeSection('05 · 图片尺寸（px）');
     const sizeGrid=document.createElement('div');sizeGrid.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;';
     for(const [key,label] of [['minWidth','最小宽度'],['maxWidth','最大宽度'],['minHeight','最小高度'],['maxHeight','最大高度']]){const field=document.createElement('label');field.style.cssText='display:flex;flex-direction:column;gap:4px;min-width:0;color:#aaa;font-size:11px;';field.append(document.createTextNode(label));const input=document.createElement('input');input.type='number';input.min='1';input.placeholder='不限';input.value=state.reviewAdvancedFilters[key];input.style.cssText='box-sizing:border-box;width:100%;min-width:0;padding:7px;border-radius:6px;background:#181818;color:#fff;border:1px solid #555;';input.addEventListener('input',()=>{state.reviewAdvancedFilters[key]=input.value;renderReviewList();});field.append(input);sizeGrid.append(field);advancedControls.sizeInputs[key]=input;}sizeSection.append(sizeGrid);
-    const advancedFooter=document.createElement('div');advancedFooter.style.cssText='display:flex;justify-content:flex-end;align-items:center;gap:8px;padding-top:2px;';
+    const sizeFooter=document.createElement('div');sizeFooter.style.cssText='display:flex;justify-content:flex-end;align-items:center;margin-top:auto;padding-top:10px;';
     const resetAdvancedButton=button('重置筛选',()=>{state.reviewAdvancedFilters={keywordMode:'all',keywords:'',scopes:['title','artist','id','tags','filename'],types:['illustration','manga','ugoira'],minWidth:'',maxWidth:'',minHeight:'',maxHeight:'',orientations:['landscape','portrait','square']};keywordModeSelect.value='all';keywordInput.value='';for(const {key,element} of advancedControls.scopeChecks)element.checked=true;for(const {key,element} of advancedControls.typeChecks)element.checked=true;for(const {key,element} of advancedControls.orientationChecks)element.checked=true;for(const input of Object.values(advancedControls.sizeInputs))input.value='';renderReviewList();log('[筛选] 已恢复默认筛选条件。');});
     resetAdvancedButton.style.cssText+=';background:#292929;border-color:#666;';
-    advancedFooter.append(resetAdvancedButton);
-    advancedPanel.append(filterGrid,advancedFooter);
+    sizeSection.style.minHeight='205px';typeSection.style.minHeight='205px';orientationSection.style.minHeight='205px';
+    sizeSection.append(sizeFooter);sizeFooter.append(resetAdvancedButton);
+    advancedPanel.append(filterGrid);
     const reviewGrid=document.createElement('div'); reviewGrid.style.cssText='display:grid;flex:1 1 0;min-height:0;min-width:0;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:10px;overflow:auto;align-content:start;';
     modalBox.append(modalHeader,toolbar,advancedPanel,reviewGrid); reviewModal.append(modalBox); document.body.append(reviewModal);
     Object.assign(state,{reviewToolbar:toolbar,reviewFilterButtons:filterButtons,reviewSelectionCount:selectionCount,reviewSelectAllButton:selectAllButton,reviewInvertButton:invertButton,reviewClearSelectionButton:clearSelectionButton,reviewDeleteSelectedButton:deleteSelectedButton});
