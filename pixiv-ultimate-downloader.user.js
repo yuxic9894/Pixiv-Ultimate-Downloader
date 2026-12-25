@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.3.0
+// @version      0.4.0
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,9 +19,11 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.3.0';
+  const VERSION = '0.4.0';
   const PREFIX = '[Pixiv Ultimate Downloader]';
-  const MAX_CONCURRENT = 2;
+  const DEFAULT_CONCURRENT = 4;
+  const MAX_CONCURRENT_LIMIT = 12;
+  const SETTINGS_KEY = 'pud-settings-v1';
   const LANG_KEY = 'pud-language';
   const TEXT = {
     en: {
@@ -98,10 +100,26 @@
     queue: [], active: 0, done: 0, failed: 0, skipped: 0, paused: false,
     seen: new Set(), reading: new Set(), pendingSave: [], reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
     manualSaveButton: null, reviewList: null, autoBookmark: true, bookmarkPrivate: true, panel: null, status: null, progress: null,
-    log: null, language: 'en', observer: null, running: false,
+    log: null, language: 'en', observer: null, running: false, maxConcurrent: DEFAULT_CONCURRENT,
+    previewRail: null, reviewModal: null, reviewGrid: null, reviewFilter: 'all', logBody: null,
   };
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  let savedSettings = {};
+  try { savedSettings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch { savedSettings = {}; }
+  if (Number.isInteger(savedSettings.maxConcurrent)) state.maxConcurrent = Math.min(MAX_CONCURRENT_LIMIT, Math.max(1, savedSettings.maxConcurrent));
+  if (typeof savedSettings.filenameTemplate === 'string') state.filenameTemplate = savedSettings.filenameTemplate;
+  else state.filenameTemplate = '{artist} - {title} - {id}{pageSuffix}';
+  function persistSettings() {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ maxConcurrent: state.maxConcurrent, filenameTemplate: state.filenameTemplate })); } catch { /* storage may be unavailable */ }
+  }
+  function formatFilename(task, ext) {
+    const values = { artist: task.artist, title: task.title, id: task.id, page: String(task.page), pageCount: String(task.pageCount), pageSuffix: task.pageCount > 1 ? '_p' + String(task.page).padStart(2, '0') : '' };
+    let base = state.filenameTemplate || '{artist} - {title} - {id}{pageSuffix}';
+    base = base.replace(/\{(artist|title|id|page|pageCount|pageSuffix)\}/g, (_, key) => values[key] ?? '');
+    base = base.replace(/\{[^}]+\}/g, '').replace(/\s+/g, ' ').trim();
+    return safeName(base || task.id) + '.' + safeName(ext || 'jpg');
+  }
   const t = (key, values = {}) => {
     let value = TEXT[state.language][key] || TEXT.en[key] || key;
     for (const [name, replacement] of Object.entries(values)) {
@@ -188,14 +206,15 @@
         const pathname = new URL(original).pathname;
         ext = pathname.match(/\.([a-zA-Z0-9]+)$/)?.[1] || ext;
       } catch { /* retain jpg fallback */ }
-      const suffix = pages.length > 1 ? '_p' + String(index + 1).padStart(2, '0') : '';
-      return {
+      const task = {
         id,
         url: original,
-        filename: safeName(artist + ' - ' + title + ' - ' + id + suffix) + '.' + ext,
+        filename: '',
         title, artist, page: index + 1, pageCount: pages.length,
         alreadyBookmarked: Boolean(detail?.bookmarkData),
       };
+      task.filename = formatFilename(task, ext);
+      return task;
     });
   }
 
@@ -220,7 +239,7 @@
   function renderSaveQueue() {
     const selected = state.pendingSave.filter((item) => item.selected).length;
     if (state.manualSaveButton) {
-      state.manualSaveButton.textContent = '保存下一张所选图片（' + selected + '）';
+      state.manualSaveButton.textContent = '保存所选图片（' + selected + '）';
       state.manualSaveButton.disabled = selected === 0;
       state.manualSaveButton.style.opacity = selected ? '1' : '0.55';
     }
@@ -237,9 +256,23 @@
       state.reviewList.append(empty);
       return;
     }
-    for (const item of state.reviewItems) {
+    if (state.previewRail) {
+      state.previewRail.replaceChildren();
+      if (!state.reviewItems.length) { state.previewRail.textContent = '暂无图片预览'; }
+      for (const item of state.reviewItems.slice(-14)) {
+        const thumb = document.createElement('img'); thumb.src = item.previewUrl; thumb.title = item.filename;
+        thumb.style.cssText = 'width:54px;height:64px;object-fit:cover;border-radius:5px;cursor:pointer;background:#252525;flex:none;';
+        thumb.addEventListener('click', () => { if (state.reviewModal) state.reviewModal.style.display = 'flex'; });
+        state.previewRail.append(thumb);
+      }
+      if (state.reviewItems.length) { const more = button('查看全部', () => { if (state.reviewModal) state.reviewModal.style.display = 'flex'; }); more.style.flex = 'none'; state.previewRail.append(more); }
+    }
+    if (!state.reviewGrid) return;
+    state.reviewGrid.replaceChildren();
+    const filtered = state.reviewFilter === 'all' ? state.reviewItems : state.reviewItems.filter(x => state.reviewFilter === 'pending' ? x.status === 'pending' : x.status === 'saved');
+    for (const item of filtered) {
       const card = document.createElement('div');
-      card.style.cssText = 'display:flex;gap:9px;padding:8px;border-bottom:1px solid #383838;align-items:flex-start;';
+      card.style.cssText = 'display:flex;gap:9px;padding:8px;border:1px solid #444;border-radius:8px;align-items:flex-start;min-width:0;';
       const image = document.createElement('img');
       image.src = item.previewUrl; image.alt = item.filename; image.loading = 'lazy';
       image.style.cssText = 'width:76px;height:92px;object-fit:contain;background:#252525;border-radius:5px;flex:none;';
@@ -273,7 +306,8 @@
         remove.addEventListener('click', () => removeReviewItem(item));
         actions.append(label, remove); body.append(actions);
       }
-      card.append(image, body); state.reviewList.append(card);
+      image.style.cursor = 'zoom-in'; image.addEventListener('click', () => window.open(item.previewUrl, '_blank', 'noopener'));
+      card.append(image, body); state.reviewGrid.append(card);
     }
   }
 
@@ -284,9 +318,7 @@
     if (index >= 0) state.pendingSave.splice(index, 1);
     const reviewIndex = state.reviewItems.indexOf(item);
     if (reviewIndex >= 0) state.reviewItems.splice(reviewIndex, 1);
-    state.seen.delete(item.url);
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-    item.resolve(false);
     log('[审核] 已移除：' + item.filename);
     renderSaveQueue();
   }
@@ -312,25 +344,30 @@
     try { await promise; } finally { state.bookmarkPromises.delete(task.id); }
   }
 
-  function manualSavePending() {
-    const item = state.pendingSave.find((entry) => entry.selected);
-    if (!item) return log('[保存] 请先勾选至少一张要保留的图片。');
-    let objectUrl;
-    try {
-      objectUrl = URL.createObjectURL(item.blob);
-      const anchor = document.createElement('a');
-      anchor.href = objectUrl; anchor.download = item.filename; anchor.style.display = 'none';
-      document.body.appendChild(anchor); anchor.click(); anchor.remove();
-      state.pendingSave.splice(state.pendingSave.indexOf(item), 1);
-      item.status = 'saved';
-      log('[保存] 已触发浏览器保存：' + item.filename);
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
-      renderSaveQueue();
-      item.resolve(true);
-    } catch (error) {
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      log('[保存] 触发失败，图片仍保留在审核列表：' + (error?.message || String(error)));
+  async function manualSavePending() {
+    const selected = state.pendingSave.filter(entry => entry.selected);
+    if (!selected.length) return log('[保存] 请先勾选至少一张要保留的图片。');
+    let triggered = 0;
+    for (const item of selected) {
+      let objectUrl;
+      try {
+        objectUrl = URL.createObjectURL(item.blob);
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl; anchor.download = item.filename; anchor.style.display = 'none';
+        document.body.appendChild(anchor); anchor.click(); anchor.remove();
+        state.pendingSave.splice(state.pendingSave.indexOf(item), 1);
+        item.status = 'saved'; triggered += 1;
+        log('[保存] 已触发浏览器保存：' + item.filename);
+        try { await bookmarkArtwork(item); } catch (error) { log('[收藏失败] 作品 ' + item.id + '：' + (error?.message || String(error))); }
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
+        item.blob = null;
+      } catch (error) {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        log('[保存] 触发失败，图片仍保留在审核列表：' + (error?.message || String(error)));
+      }
     }
+    log('[保存] 本次已触发 ' + triggered + '/' + selected.length + ' 张图片保存。浏览器触发不代表已确认写入磁盘。');
+    renderSaveQueue();
   }
 
   function saveBlob(blob, filename, task) {
@@ -340,6 +377,7 @@
         state.pendingSave.push(item); state.reviewItems.push(item);
         log('[审核] 原图已获取并加入可视化审核列表：' + filename);
         renderSaveQueue();
+        resolve(true);
       });
     }
     return new Promise((resolve, reject) => {
@@ -457,8 +495,10 @@
       if (saved) {
         state.done += 1;
         log(t('downloaded', { name: task.filename }));
-        try { await bookmarkArtwork(task); }
-        catch (error) { log('[收藏失败] 作品 ' + task.id + '：' + (error?.message || String(error))); }
+        if (!isSafariBrowser()) {
+          try { await bookmarkArtwork(task); }
+          catch (error) { log('[收藏失败] 作品 ' + task.id + '：' + (error?.message || String(error))); }
+        }
       } else {
         state.skipped += 1;
         log('[审核] 已跳过：' + task.filename);
@@ -477,7 +517,7 @@
     state.running = true;
     (async () => {
       try {
-        while (!state.paused && state.active < MAX_CONCURRENT && state.queue.length) {
+        while (!state.paused && state.active < state.maxConcurrent && state.queue.length) {
           const task = state.queue.shift();
           state.active += 1;
           renderStatus();
@@ -583,7 +623,7 @@
       overflowY: 'auto', overflowWrap: 'anywhere', color: '#ccc', fontSize: '11px',
     });
 
-    const saveNextButton = button('保存下一张所选图片（0）', manualSavePending);
+    const saveNextButton = button('保存所选图片（0）', manualSavePending);
     saveNextButton.disabled = true;
     saveNextButton.style.opacity = '0.55';
     state.manualSaveButton = saveNextButton;
@@ -614,19 +654,43 @@
       button(t('clear'), () => logBox.replaceChildren()),
       button(t('hide'), () => { panel.remove(); state.panel = null; }),
     );
-    const reviewTitle = document.createElement('div');
-    reviewTitle.textContent = '图片审核 / 保存队列';
+    const filenameLabel = document.createElement('label'); filenameLabel.textContent = '文件命名模板';
+    filenameLabel.style.cssText = 'display:block;padding:4px 12px;font-size:12px;color:#ddd;';
+    const filenameInput = document.createElement('input'); filenameInput.type = 'text'; filenameInput.value = state.filenameTemplate;
+    filenameInput.placeholder = '{artist} - {title} - {id}{pageSuffix}';
+    filenameInput.style.cssText = 'display:block;box-sizing:border-box;width:calc(100% - 24px);margin:3px 12px 8px;padding:6px;border-radius:5px;border:1px solid #666;background:#252525;color:#fff;font-size:11px;';
+    filenameInput.addEventListener('change', () => { state.filenameTemplate = filenameInput.value.trim() || '{artist} - {title} - {id}{pageSuffix}'; persistSettings(); log('[设置] 文件命名模板已更新；仅影响之后加入的作品。'); });
+    const namingHelp = document.createElement('div'); namingHelp.textContent = '变量：{artist} 作者 · {title} 标题 · {id} 作品ID · {page} 页码 · {pageCount} 总页数 · {pageSuffix} 多页后缀';
+    namingHelp.style.cssText = 'padding:0 12px 8px;color:#999;font-size:10px;overflow-wrap:anywhere;';
+    const concurrencyLabel = document.createElement('label'); concurrencyLabel.textContent = '下载并发数：';
+    concurrencyLabel.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:12px;';
+    const concurrency = document.createElement('select');
+    for (let n=1;n<=MAX_CONCURRENT_LIMIT;n+=1) { const option=document.createElement('option'); option.value=String(n); option.textContent=n+' 路'; concurrency.append(option); }
+    concurrency.value=String(state.maxConcurrent); concurrency.addEventListener('change',()=>{state.maxConcurrent=Number(concurrency.value);persistSettings();pump();});
+    concurrencyLabel.append(concurrency);
+    const reviewTitle = document.createElement('div'); reviewTitle.textContent = '图片预览';
     reviewTitle.style.cssText = 'padding:8px 10px 4px;font-weight:700;border-top:1px solid #444;';
-    const reviewList = document.createElement('div');
-    reviewList.style.cssText = 'max-height:34vh;overflow-y:auto;';
-    panel.append(header, controls, autoBookmarkLabel, privateBookmarkLabel, status, reviewTitle, reviewList, logBox);
+    const previewRail = document.createElement('div'); previewRail.style.cssText='display:flex;gap:6px;overflow-x:auto;padding:6px 10px;align-items:center;';
+    const reviewModal = document.createElement('div'); reviewModal.style.cssText='display:none;position:fixed;inset:0;z-index:2147483647;background:#000d;align-items:center;justify-content:center;padding:3vh 3vw;';
+    const modalBox=document.createElement('div'); modalBox.style.cssText='width:min(1000px,94vw);height:90vh;background:#171717;color:#fff;border:1px solid #666;border-radius:12px;display:flex;flex-direction:column;overflow:hidden;';
+    const modalHeader=document.createElement('div'); modalHeader.style.cssText='display:flex;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #444;flex-wrap:wrap;';
+    const modalTitle=document.createElement('strong'); modalTitle.textContent='图片管理'; modalHeader.append(modalTitle);
+    for (const [value,label] of [['all','全部'],['pending','未保存'],['saved','已保存']]) { const b=button(label,()=>{state.reviewFilter=value;renderReviewList();}); modalHeader.append(b); }
+    modalHeader.append(button('关闭',()=>{reviewModal.style.display='none';}));
+    const reviewGrid=document.createElement('div'); reviewGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:10px;overflow:auto;align-content:start;';
+    modalBox.append(modalHeader,reviewGrid); reviewModal.append(modalBox); document.body.append(reviewModal);
+    const logHeader=document.createElement('div'); logHeader.style.cssText='display:flex;justify-content:space-between;align-items:center;padding:5px 12px;border-top:1px solid #444;';
+    const logTitle=document.createElement('span'); logTitle.textContent='运行日志';
+    const logToggle=button('收起',()=>{const hidden=logBox.style.display==='none';logBox.style.display=hidden?'block':'none';logToggle.textContent=hidden?'收起':'展开';});
+    logHeader.append(logTitle,logToggle);
+    panel.append(header, controls, autoBookmarkLabel, privateBookmarkLabel, concurrencyLabel, filenameLabel, filenameInput, namingHelp, status, reviewTitle, previewRail, logHeader, logBox);
     document.body.append(panel);
-    Object.assign(state, { panel, status, progress, log: logBox, reviewList });
+    Object.assign(state, { panel, status, progress, log: logBox, reviewList: previewRail, previewRail, reviewModal, reviewGrid, logBody: logBox });
     renderStatus();
     log('[诊断] 浏览器类型：' + (isSafariBrowser() ? 'Safari 原生保存队列' : 'GM_download') + '。');
     log(t('started'));
     log(t('safari'));
-    log('加入下载清单后自动获取原图；请在下方审核缩略图，勾选保留的图片并逐张保存。');
+    log('加入下载清单后自动获取原图；可在图片管理中筛选、勾选并批量触发保存。');
     log(t('ready'));
   }
 
