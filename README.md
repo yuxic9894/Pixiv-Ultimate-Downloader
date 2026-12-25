@@ -3,7 +3,7 @@
 **A bilingual Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**  
 **面向 Safari、Chrome、Edge 和 Firefox 的双语 Tampermonkey 用户脚本。**
 
-- **Version / 版本:** 0.4.1
+- **Version / 版本:** 0.4.2
 - **Status / 状态:** Early development / 早期开发阶段
 - **Primary target / 首要目标:** macOS Safari + Tampermonkey
 
@@ -14,7 +14,7 @@
 - Safari shows a visual review list with image previews, work metadata, filenames, keep checkboxes, and per-image removal. / Safari 提供可视化审核列表，显示图片预览、作品信息、文件名，并支持勾选保留或逐张删除。
 - Batch-trigger selected image saves from one user click; automatically bookmark each artwork after the browser save is triggered. / 一次点击批量触发已选图片保存；浏览器保存触发后自动收藏对应作品。
 - Retrieve each work's own title and artist name for filenames. / 读取每个作品自己的标题和作者名，用于文件命名。
-- Queue, pause/resume, duplicate URL suppression, four concurrent downloads by default, configurable from 1 to 12, and progress counters. / 下载队列、暂停/继续、重复 URL 过滤、双任务并发和进度统计。
+- Queue, pause/resume, duplicate URL suppression, four concurrent downloads by default, configurable from 1 to 12, and progress counters. / 下载队列、暂停/继续、重复 URL 过滤、默认 4 路并发和进度统计。
 - Pixiv image requests include the required Pixiv Referer and are downloaded as a Blob. / 图片请求附带 Pixiv 所需 Referer，并通过 Blob 下载。
 - Downloads use Pixiv's original image URLs returned for works accessible to your account. / 使用 Pixiv 为当前账号可访问作品返回的原图地址。
 - Safari uses a native Blob URL review queue: image retrieval is automatic, and selected images can be batch-triggered with **保存所选图片**. / Safari 使用原生 Blob URL 保存队列：图片自动获取，每个文件通过点击“保存下一张”触发保存。
@@ -49,7 +49,7 @@ On search/profile pages, scroll first to load more results, then click **加入�
 
 ## Filename template / 文件命名模板
 
-The filename template is editable in the panel and is saved locally in the browser. Supported variables: `{artist}`, `{title}`, `{id}`, `{page}`, `{pageCount}`, and `{pageSuffix}`. The default is `{artist} - {title} - {id}{pageSuffix}`. Changes apply to works added after the setting is changed. / 文件命名模板可在面板中编辑，并保存在当前浏览器本地。支持变量：`{artist}` 作者、`{title}` 标题、`{id}` 作品 ID、`{page}` 页码、`{pageCount}` 总页数、`{pageSuffix}` 多页后缀。默认模板为 `{artist} - {title} - {id}{pageSuffix}`；修改后仅影响之后加入的作品。
+The filename template is editable in the panel and is saved locally in the browser. Supported variables: `{artist}`, `{title}`, `{id}`, `{page}`, `{pageCount}`, and `{pageSuffix}`. The default is `{artist} - {title} - {id}{pageSuffix}`. Changes apply immediately to queued and pending-review images, including images whose original Blob has already been retrieved. / 修改后立即应用于排队任务和待审核图片，包括已经获取完原图的图片。文件命名模板保存在当前浏览器本地。支持变量：`{artist}` 作者、`{title}` 标题、`{id}` 作品 ID、`{page}` 页码、`{pageCount}` 总页数、`{pageSuffix}` 多页后缀。默认模板为 `{artist} - {title} - {id}{pageSuffix}`；修改后仅影响之后加入的作品。
 
 ## Roadmap / 开发路线
 
