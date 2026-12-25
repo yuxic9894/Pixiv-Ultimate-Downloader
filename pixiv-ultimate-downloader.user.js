@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.2.3
+// @version      0.2.4
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
 // @author       yuxic9894
 // @match        https://www.pixiv.net/*
@@ -16,7 +16,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.2.3';
+  const VERSION = '0.2.4';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const MAX_CONCURRENT = 2;
   const LANG_KEY = 'pud-language';
@@ -91,7 +91,7 @@
 
   const state = {
     queue: [], active: 0, done: 0, failed: 0, paused: false,
-    seen: new Set(), panel: null, status: null, progress: null,
+    seen: new Set(), reading: new Set(), panel: null, status: null, progress: null,
     log: null, language: 'en', observer: null, running: false,
   };
 
@@ -127,21 +127,45 @@
     }
   }
 
-  async function pixivJson(path) {
-    const response = await fetch(path, {
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) throw new Error(t('apiError', { status: response.status }));
-    const data = await response.json();
-    if (data.error) throw new Error(data.message || t('apiBodyError'));
-    return data.body;
+  async function pixivJson(path, label) {
+    let lastError;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const controller = new AbortController();
+      let timeoutId;
+      try {
+        log('正在读取' + label + '（第 ' + attempt + '/3 次）……');
+        const response = await Promise.race([
+          fetch(path, {
+            credentials: 'include',
+            headers: { Accept: 'application/json' },
+            signal: controller.signal,
+          }),
+          new Promise((resolve, reject) => {
+            timeoutId = setTimeout(() => {
+              controller.abort();
+              reject(new Error('请求超时（20 秒）'));
+            }, 20000);
+          }),
+        ]);
+        clearTimeout(timeoutId);
+        if (!response.ok) throw new Error(t('apiError', { status: response.status }));
+        const data = await response.json();
+        if (data.error) throw new Error(data.message || t('apiBodyError'));
+        return data.body;
+      } catch (error) {
+        clearTimeout(timeoutId);
+        lastError = error;
+        log(label + '读取失败：' + (error?.message || String(error)));
+        if (attempt < 3) await sleep(attempt * 1000);
+      }
+    }
+    throw lastError || new Error('读取失败');
   }
 
   async function getArtworkTasks(id) {
     const [detail, pages] = await Promise.all([
-      pixivJson('/ajax/illust/' + encodeURIComponent(id)),
-      pixivJson('/ajax/illust/' + encodeURIComponent(id) + '/pages'),
+      pixivJson('/ajax/illust/' + encodeURIComponent(id), '作品详情'),
+      pixivJson('/ajax/illust/' + encodeURIComponent(id) + '/pages', '图片分页'),
     ]);
     if (!Array.isArray(pages) || !pages.length) throw new Error(t('noPages', { id }));
     const title = safeName(detail?.title || 'Pixiv');
@@ -307,14 +331,27 @@
     pump();
   }
 
+  async function readAndEnqueue(id) {
+    if (state.reading.has(id)) {
+      log('作品 ' + id + ' 正在读取，已忽略重复请求。');
+      return;
+    }
+    state.reading.add(id);
+    try {
+      const tasks = await getArtworkTasks(id);
+      log('作品 ' + id + ' 信息读取完成，共 ' + tasks.length + ' 页。');
+      enqueue(tasks);
+    } catch (error) {
+      log(t('readFailed', { id, reason: error.message }));
+    } finally {
+      state.reading.delete(id);
+    }
+  }
+
   async function addCurrentArtwork() {
     const id = artworkIdFromUrl(location.href);
     if (!id) return log(t('notArtwork'));
-    try {
-      enqueue(await getArtworkTasks(id));
-    } catch (error) {
-      log(t('readFailed', { id, reason: error.message }));
-    }
+    await readAndEnqueue(id);
   }
 
   async function addVisibleWorks() {
@@ -322,11 +359,7 @@
     if (!ids.length) return log(t('noWorks'));
     log(t('scanning', { n: ids.length }));
     for (const id of ids) {
-      try {
-        enqueue(await getArtworkTasks(id));
-      } catch (error) {
-        log(t('readFailed', { id, reason: error.message }));
-      }
+      await readAndEnqueue(id);
       await sleep(180);
     }
   }
