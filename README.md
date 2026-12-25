@@ -99,6 +99,22 @@ Bookmark, ranking, and search pagination; ugoira conversion; novels; persistent 
 - The script does not bypass account, paywall, or access-control restrictions.
 - Keep concurrency conservative and comply with Pixiv's terms.
 
-## License
+## License / 授權
 
-MIT
+**PolyForm Noncommercial License 1.0.0**
+
+- Non-commercial use, modification, and redistribution are permitted under the license terms.
+- Commercial use requires separate prior permission from the copyright holder.
+- When sharing copies or modified versions, include the license text and the Required Notice.
+- For commercial licensing inquiries, open an issue in the [GitHub issue tracker](https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues).
+
+本專案自 **v0.8.9** 起採用 PolyForm Noncommercial License 1.0.0：
+
+- 允許非商業用途的使用、修改及重新發布，但須遵守授權條款。
+- 商業用途須事先取得著作權人的另外授權。
+- 分享原始碼或修改版本時，必須一併提供授權全文及 Required Notice。
+- 商業授權請透過 [GitHub Issues](https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues) 聯絡。
+
+**Historical licensing:** Versions published before v0.8.9 were released under MIT. Their original MIT grants remain governed by the MIT terms that accompanied those versions. This change applies prospectively to v0.8.9 and later releases.
+
+**歷史授權：** v0.8.9 之前已發布的版本採用 MIT 授權；這些版本已授予的權利仍依當時附帶的 MIT 條款處理。本次變更僅適用於 v0.8.9 及後續版本。
