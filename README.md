@@ -3,12 +3,13 @@
 **A bilingual Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**  
 **面向 Safari、Chrome、Edge 和 Firefox 的双语 Tampermonkey 用户脚本。**
 
-- **Version / 版本:** 0.7.0
+- **Version / 版本:** 0.8.0
 - **Status / 状态:** Early development / 早期开发阶段
 - **Primary target / 首要目标:** macOS Safari + Tampermonkey
 
 ## Features / 功能
 
+- The image manager includes Pixiv-style advanced filters for AND/OR/NOT keywords, searchable fields (title, artist, artwork ID, tags, filename), artwork type, width/height ranges, and landscape/portrait/square orientation. Filters apply only to items already in the manager and do not trigger Pixiv searches or original-image requests. / 图片管理器新增类似 Pixiv 的高级筛选：支持关键词 AND/OR/NOT、检索范围（标题、作者、作品 ID、标签、文件名）、作品类型、宽高范围及横版/竖版/正方形筛选。筛选仅作用于管理器现有图片，不会触发 Pixiv 搜索或原图请求。
 - Per-image byte progress from Tampermonkey XHR progress events; a 90-second no-progress watchdog and a 5-minute hard timeout abort stalled requests. / 通过 Tampermonkey XHR 进度事件显示每张图片的字节传输进度；连续 90 秒没有新数据或总时长达到 5 分钟时，应用层看门狗会主动中止请求。
 
 - 简体中文界面。 / Simplified Chinese interface.
