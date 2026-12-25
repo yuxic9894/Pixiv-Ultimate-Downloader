@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.2.8
+// @version      0.2.9
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,15 +19,16 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.2.8';
+  const VERSION = '0.2.9';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const MAX_CONCURRENT = 2;
   const LANG_KEY = 'pud-language';
   const TEXT = {
     en: {
       title: 'Pixiv Ultimate Downloader',
-      current: 'Download current work',
-      scan: 'Scan loaded works',
+      collect: 'Add works to download list',
+      start: 'Download list ({n})',
+      clearCart: 'Clear list',
       pause: 'Pause / Resume',
       clear: 'Clear log',
       hide: 'Hide',
@@ -37,7 +38,7 @@
       noWorks: 'No artwork links found in the currently loaded page.',
       scanning: 'Found {n} works. Reading work details…',
       added: 'Added {n} file(s) to queue.',
-      status: 'Queue {q} · Active {a} · Done {d} · Failed {f}',
+      status: '清单 {c} · 待下载 {q} · 下载中 {a} · 成功 {d} · 失败 {f}',
       paused: ' · Paused',
       downloaded: 'Downloaded: {name}',
       failed: 'Failed: {name} ({reason})',
@@ -61,8 +62,9 @@
     },
     zh: {
       title: 'Pixiv 原图下载器',
-      current: '下载当前作品',
-      scan: '扫描已加载作品',
+      collect: '加入下载清单',
+      start: '开始下载（{n}）',
+      clearCart: '清空清单',
       pause: '暂停 / 继续',
       clear: '清空日志',
       hide: '隐藏',
@@ -71,7 +73,7 @@
       noWorks: '当前已加载页面中没有找到作品链接。',
       scanning: '发现 {n} 个作品，正在读取作品信息……',
       added: '已将 {n} 个文件加入队列。',
-      status: '队列 {q} · 下载中 {a} · 成功 {d} · 失败 {f}',
+      status: '清单 {c} · 待下载 {q} · 下载中 {a} · 成功 {d} · 失败 {f}',
       paused: ' · 已暂停',
       downloaded: '已下载：{name}',
       failed: '下载失败：{name}（{reason}）',
@@ -95,8 +97,8 @@
   };
 
   const state = {
-    queue: [], active: 0, done: 0, failed: 0, paused: false,
-    seen: new Set(), reading: new Set(), pendingSave: [], manualSaveButton: null, panel: null, status: null, progress: null,
+    staged: [], queue: [], active: 0, done: 0, failed: 0, paused: false,
+    seen: new Set(), reading: new Set(), pendingSave: [], manualSaveButton: null, collectButton: null, startButton: null, panel: null, status: null, progress: null,
     log: null, language: 'en', observer: null, running: false,
   };
 
@@ -357,8 +359,13 @@
   function renderStatus() {
     if (!state.status) return;
     state.status.textContent = t('status', {
-      q: state.queue.length, a: state.active, d: state.done, f: state.failed,
+      c: state.staged.length, q: state.queue.length, a: state.active, d: state.done, f: state.failed,
     }) + (state.paused ? t('paused') : '');
+    if (state.startButton) {
+      state.startButton.textContent = t('start', { n: state.staged.length });
+      state.startButton.disabled = state.staged.length === 0;
+      state.startButton.style.opacity = state.staged.length ? '1' : '0.55';
+    }
     renderSaveQueue();
     const total = state.queue.length + state.active + state.done + state.failed;
     const finished = state.done + state.failed;
@@ -408,13 +415,31 @@
     for (const task of tasks) {
       if (!task?.url || state.seen.has(task.url)) { skipped += 1; continue; }
       state.seen.add(task.url);
-      state.queue.push(task);
+      state.staged.push(task);
       added += 1;
     }
-    log(t('added', { n: added }) + (skipped ? '（跳过重复或已在队列中的 ' + skipped + ' 项）' : ''));
+    log('已将 ' + added + ' 个文件加入下载清单。' + (skipped ? '（跳过重复或已在清单/队列中的 ' + skipped + ' 项）' : ''));
+    renderStatus();
+  }
+
+  function startCartDownloads() {
+    if (!state.staged.length) return;
+    const count = state.staged.length;
+    state.queue.push(...state.staged);
+    state.staged = [];
+    log('开始下载清单中的 ' + count + ' 个文件。');
     renderStatus();
     pump();
   }
+
+  function clearCart() {
+    const count = state.staged.length;
+    for (const task of state.staged) state.seen.delete(task.url);
+    state.staged = [];
+    log('已从下载清单移除 ' + count + ' 个待下载文件。');
+    renderStatus();
+  }
+
 
   async function readAndEnqueue(id) {
     if (state.reading.has(id)) {
@@ -499,8 +524,23 @@
     state.manualSaveButton = saveNextButton;
     controls.append(
       saveNextButton,
-      button(t('current'), addCurrentArtwork),
-      button(t('scan'), addVisibleWorks),
+      (() => {
+        const collect = button(t('collect'), async () => {
+          const id = artworkIdFromUrl(location.href);
+          if (id) await addCurrentArtwork();
+          else await addVisibleWorks();
+        });
+        state.collectButton = collect;
+        return collect;
+      })(),
+      (() => {
+        const start = button(t('start', { n: state.staged.length }), startCartDownloads);
+        state.startButton = start;
+        start.disabled = true;
+        start.style.opacity = '0.55';
+        return start;
+      })(),
+      button(t('clearCart'), clearCart),
       button(t('pause'), () => {
         state.paused = !state.paused;
         log(t(state.paused ? 'pausedLog' : 'resumedLog'));
