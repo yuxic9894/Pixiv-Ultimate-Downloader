@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.4.8
+// @version      0.4.9
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.4.8';
+  const VERSION = '0.4.9';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -305,6 +305,7 @@
       const status = document.createElement('div');
       const statusText = item.status === 'saved' ? '已触发保存' : item.status === 'queued' ? '等待获取原图' : item.status === 'downloading' ? (item.progressTotal > 0 ? '正在获取原图 · ' + Math.round(item.progressLoaded / item.progressTotal * 100) + '%' : '正在获取原图 · 等待数据') : '等待选择保存';
       status.textContent = statusText;
+      item.progressStatusElement = status;
       status.style.cssText = 'color:' + (item.status === 'saved' ? '#7bd88f' : '#e6c477') + ';margin-bottom:5px;';
       body.append(title, meta, filename, status);
       if (item.status === 'queued' || item.status === 'downloading') {
@@ -313,6 +314,7 @@
         const fill = document.createElement('div');
         const pct = item.progressTotal > 0 ? Math.min(100, item.progressLoaded / item.progressTotal * 100) : 0;
         fill.style.cssText = 'height:100%;width:' + pct + '%;background:#55a6f7;transition:width .2s;';
+        item.progressFillElement = fill;
         track.append(fill);
         body.append(track);
       }
@@ -568,20 +570,29 @@
       let requestHandle = null;
       let settled = false;
       let lastPaint = 0;
+      let stallTimer = null;
+      let hardTimer = null;
+      const clearRequestTimers = () => { clearTimeout(stallTimer); clearTimeout(hardTimer); };
       const finish = (callback, value) => {
         if (settled) return;
         settled = true;
-        clearTimeout(watchdog);
+        clearRequestTimers();
         callback(value);
       };
-      const watchdog = setTimeout(() => {
+      const abortRequest = (reason) => {
         if (settled) return;
-        log('[下载] 原图请求 65 秒无最终响应，主动中止：' + task.filename);
+        log('[下载] ' + reason + '，主动中止：' + task.filename);
         try { requestHandle?.abort?.(); } catch (error) {
           log('[下载] 中止请求时发生异常：' + (error?.message || String(error)));
         }
-        finish(reject, new Error('原图请求超过 65 秒仍未完成（看门狗已中止请求）'));
-      }, 65000);
+        finish(reject, new Error(reason));
+      };
+      const armStallTimer = () => {
+        clearTimeout(stallTimer);
+        stallTimer = setTimeout(() => abortRequest('原图请求连续 90 秒没有收到新数据'), 90000);
+      };
+      armStallTimer();
+      hardTimer = setTimeout(() => abortRequest('原图请求总时长超过 5 分钟'), 300000);
       log('[下载] 开始请求原图：' + task.filename + '；当前并发 ' + state.active + '/' + state.maxConcurrent + '。');
       try {
         requestHandle = gmXhr({
@@ -590,20 +601,25 @@
           responseType: 'blob',
           headers: { Referer: 'https://www.pixiv.net/artworks/' + encodeURIComponent(task.id) },
           fetch: false,
-          timeout: 60000,
+          timeout: 300000,
           onprogress: (event) => {
             if (settled || !item) return;
+            armStallTimer();
             item.progressLoaded = Number(event.loaded) || 0;
             item.progressTotal = event.lengthComputable ? (Number(event.total) || 0) : 0;
             const now = Date.now();
             if (now - lastPaint > 250 || (item.progressTotal > 0 && item.progressLoaded >= item.progressTotal)) {
               lastPaint = now;
-              renderReviewList();
+              const pct = item.progressTotal > 0 ? Math.min(100, item.progressLoaded / item.progressTotal * 100) : 0;
+              if (item.progressFillElement) item.progressFillElement.style.width = pct + '%';
+              if (item.progressStatusElement) item.progressStatusElement.textContent = item.progressTotal > 0
+                ? '正在获取原图 · ' + Math.round(pct) + '%'
+                : '正在获取原图 · 已接收 ' + (item.progressLoaded / 1024).toFixed(0) + ' KB';
             }
           },
           onload: async (response) => {
             if (settled) return;
-            clearTimeout(watchdog); // The transfer is complete; do not time out the subsequent browser-save step.
+            clearRequestTimers(); // The transfer is complete; do not time out the subsequent browser-save step.
             log('[下载] 原图请求返回：HTTP ' + response.status + '。');
             if (response.status < 200 || response.status >= 300) {
               finish(reject, new Error('图片服务器 HTTP ' + response.status + (response.statusText ? ' ' + response.statusText : '')));
@@ -614,7 +630,11 @@
               finish(reject, new Error(t('emptyImage')));
               return;
             }
-            if (item) { item.progressLoaded = blob.size; item.progressTotal = blob.size; }
+            if (item) {
+              item.progressLoaded = blob.size; item.progressTotal = blob.size;
+              if (item.progressFillElement) item.progressFillElement.style.width = '100%';
+              if (item.progressStatusElement) item.progressStatusElement.textContent = '原图获取完成 · 100%';
+            }
             log('[下载] Blob 接收完成：' + (blob.size / 1024).toFixed(1) + ' KB。');
             try {
               const saved = await saveBlob(blob, task.filename, task);
@@ -676,7 +696,8 @@
 
   function pump() {
     if (state.paused) return;
-    while (!state.paused && state.active < state.maxConcurrent && state.queue.length) {
+    const concurrencyLimit = isSafariBrowser() ? Math.min(2, state.maxConcurrent) : state.maxConcurrent;
+    while (!state.paused && state.active < concurrencyLimit && state.queue.length) {
       const task = state.queue.shift();
       state.active += 1;
       renderStatus();
