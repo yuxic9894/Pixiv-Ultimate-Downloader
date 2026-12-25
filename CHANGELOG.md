@@ -1,3 +1,17 @@
+## 0.8.17
+
+### 简体中文
+- 拾取器按钮增加 `padding-bottom: 4px`，微调 ⌖ 图标的视觉垂直位置。
+
+### 繁體中文
+- 拾取器按鈕增加 `padding-bottom: 4px`，微調 ⌖ 圖示的視覺垂直位置。
+
+### 日本語
+- ピッカーボタンに `padding-bottom: 4px` を追加し、⌖ アイコンの視覚的な垂直位置を微調整。
+
+### English
+- Add `padding-bottom: 4px` to the picker button to fine-tune the ⌖ icon's visual vertical alignment.
+
 ## 0.8.16
 
 ### 简体中文
