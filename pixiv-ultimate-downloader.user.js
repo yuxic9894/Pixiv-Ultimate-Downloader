@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.4.7
+// @version      0.4.8
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,9 +19,9 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.4.7';
+  const VERSION = '0.4.8';
   const PREFIX = '[Pixiv Ultimate Downloader]';
-  const DEFAULT_CONCURRENT = 4;
+  const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
   const SETTINGS_KEY = 'pud-settings-v1';
   const LANG_KEY = 'pud-language';
@@ -108,6 +108,7 @@
   let savedSettings = {};
   try { savedSettings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch { savedSettings = {}; }
   if (Number.isInteger(savedSettings.maxConcurrent)) state.maxConcurrent = Math.min(MAX_CONCURRENT_LIMIT, Math.max(1, savedSettings.maxConcurrent));
+  else if (!isSafariBrowser()) state.maxConcurrent = 4;
   if (typeof savedSettings.filenameTemplate === 'string' && savedSettings.filenameTemplate !== '{artist} - {title} - {id}{pageSuffix}') state.filenameTemplate = savedSettings.filenameTemplate;
   else state.filenameTemplate = '{artist}_{id}_p{page}';
   function persistSettings() {
@@ -302,10 +303,19 @@
       filename.textContent = item.filename;
       filename.style.cssText = 'color:#aaa;overflow-wrap:anywhere;margin-bottom:6px;';
       const status = document.createElement('div');
-      const statusText = item.status === 'saved' ? '已触发保存' : item.status === 'queued' ? '等待获取原图' : item.status === 'downloading' ? '正在获取原图' : '等待选择保存';
+      const statusText = item.status === 'saved' ? '已触发保存' : item.status === 'queued' ? '等待获取原图' : item.status === 'downloading' ? (item.progressTotal > 0 ? '正在获取原图 · ' + Math.round(item.progressLoaded / item.progressTotal * 100) + '%' : '正在获取原图 · 等待数据') : '等待选择保存';
       status.textContent = statusText;
       status.style.cssText = 'color:' + (item.status === 'saved' ? '#7bd88f' : '#e6c477') + ';margin-bottom:5px;';
       body.append(title, meta, filename, status);
+      if (item.status === 'queued' || item.status === 'downloading') {
+        const track = document.createElement('div');
+        track.style.cssText = 'height:6px;width:100%;overflow:hidden;border-radius:6px;background:#3b3b3b;margin:0 0 8px;';
+        const fill = document.createElement('div');
+        const pct = item.progressTotal > 0 ? Math.min(100, item.progressLoaded / item.progressTotal * 100) : 0;
+        fill.style.cssText = 'height:100%;width:' + pct + '%;background:#55a6f7;transition:width .2s;';
+        track.append(fill);
+        body.append(track);
+      }
       {
         const actions = document.createElement('div');
         actions.style.cssText = 'display:flex;gap:10px;align-items:center;';
@@ -470,6 +480,7 @@
         continue;
       }
       item.status = 'queued';
+      item.progressLoaded = 0; item.progressTotal = 0;
       item.selected = false;
       state.queue.push({ ...item, reviewItem: item });
       started += 1;
@@ -545,58 +556,82 @@
   }
 
   function download(task) {
-    // Re-apply the latest template at the moment the download actually starts.
     task.filename = formatFilename(task, task.extension);
     return new Promise((resolve, reject) => {
-      // Support both Tampermonkey's legacy and namespaced GM APIs.
       const gmXhr = typeof GM_xmlhttpRequest === 'function'
         ? GM_xmlhttpRequest
         : (typeof GM !== 'undefined' && typeof GM.xmlHttpRequest === 'function'
           ? GM.xmlHttpRequest.bind(GM)
           : null);
-      if (!gmXhr) {
-        reject(new Error(t('noXHR')));
-        return;
+      if (!gmXhr) { reject(new Error(t('noXHR'))); return; }
+      const item = task.reviewItem;
+      let requestHandle = null;
+      let settled = false;
+      let lastPaint = 0;
+      const finish = (callback, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(watchdog);
+        callback(value);
+      };
+      const watchdog = setTimeout(() => {
+        if (settled) return;
+        log('[下载] 原图请求 65 秒无最终响应，主动中止：' + task.filename);
+        try { requestHandle?.abort?.(); } catch (error) {
+          log('[下载] 中止请求时发生异常：' + (error?.message || String(error)));
+        }
+        finish(reject, new Error('原图请求超过 65 秒仍未完成（看门狗已中止请求）'));
+      }, 65000);
+      log('[下载] 开始请求原图：' + task.filename + '；当前并发 ' + state.active + '/' + state.maxConcurrent + '。');
+      try {
+        requestHandle = gmXhr({
+          method: 'GET',
+          url: task.url,
+          responseType: 'blob',
+          headers: { Referer: 'https://www.pixiv.net/artworks/' + encodeURIComponent(task.id) },
+          fetch: false,
+          timeout: 60000,
+          onprogress: (event) => {
+            if (settled || !item) return;
+            item.progressLoaded = Number(event.loaded) || 0;
+            item.progressTotal = event.lengthComputable ? (Number(event.total) || 0) : 0;
+            const now = Date.now();
+            if (now - lastPaint > 250 || (item.progressTotal > 0 && item.progressLoaded >= item.progressTotal)) {
+              lastPaint = now;
+              renderReviewList();
+            }
+          },
+          onload: async (response) => {
+            if (settled) return;
+            log('[下载] 原图请求返回：HTTP ' + response.status + '。');
+            if (response.status < 200 || response.status >= 300) {
+              finish(reject, new Error('图片服务器 HTTP ' + response.status + (response.statusText ? ' ' + response.statusText : '')));
+              return;
+            }
+            const blob = response.response;
+            if (!blob || typeof blob.size !== 'number' || typeof blob.slice !== 'function' || blob.size === 0) {
+              finish(reject, new Error(t('emptyImage')));
+              return;
+            }
+            if (item) { item.progressLoaded = blob.size; item.progressTotal = blob.size; }
+            log('[下载] Blob 接收完成：' + (blob.size / 1024).toFixed(1) + ' KB。');
+            try {
+              const saved = await saveBlob(blob, task.filename, task);
+              finish(resolve, saved !== false);
+            } catch (error) { finish(reject, error); }
+          },
+          onerror: (response) => {
+            log('[下载] 图片请求 onerror：HTTP ' + (response?.status || '未知') + '。');
+            finish(reject, new Error('图片请求失败' + (response?.status ? '（HTTP ' + response.status + '）' : '')));
+          },
+          ontimeout: () => {
+            log('[下载] 图片请求触发 Tampermonkey 60 秒超时。');
+            finish(reject, new Error('图片请求超时（Tampermonkey 60 秒）'));
+          },
+        });
+      } catch (error) {
+        finish(reject, error);
       }
-      // Pixiv's image CDN applies hotlink protection and expects a Pixiv Referer.
-      log('[下载] 开始请求原图：' + task.filename);
-      gmXhr({
-        method: 'GET',
-        url: task.url,
-        responseType: 'blob',
-        headers: { Referer: 'https://www.pixiv.net/artworks/' + encodeURIComponent(task.id) },
-        // Safari Tampermonkey can use its alternate native XHR transport.
-        // This avoids the fetch-based transport's header limitations.
-        fetch: false,
-        timeout: 60000,
-        onload: async (response) => {
-          log('[下载] 原图请求返回：HTTP ' + response.status + '。');
-          if (response.status < 200 || response.status >= 300) {
-            reject(new Error('图片服务器 HTTP ' + response.status + (response.statusText ? ' ' + response.statusText : '')));
-            return;
-          }
-          const blob = response.response;
-          if (!blob || typeof blob.size !== 'number' || typeof blob.slice !== 'function' || blob.size === 0) {
-            reject(new Error(t('emptyImage')));
-            return;
-          }
-          log('[下载] Blob 接收完成：' + (blob.size / 1024).toFixed(1) + ' KB。');
-          try {
-            const saved = await saveBlob(blob, task.filename, task);
-            resolve(saved !== false);
-          } catch (error) {
-            reject(error);
-          }
-        },
-        onerror: (response) => {
-          log('[下载] 图片请求 onerror：HTTP ' + (response?.status || '未知') + '。');
-          reject(new Error('Image request failed' + (response?.status ? ' (HTTP ' + response.status + ')' : '')));
-        },
-        ontimeout: () => {
-          log('[下载] 图片请求达到 60 秒超时。');
-          reject(new Error('Image request timed out'));
-        },
-      });
     });
   }
 
@@ -613,7 +648,7 @@
 
   async function runTask(task) {
     try {
-      if (task.reviewItem) task.reviewItem.status = 'downloading';
+      if (task.reviewItem) { task.reviewItem.status = 'downloading'; task.reviewItem.progressLoaded = 0; task.reviewItem.progressTotal = 0; renderReviewList(); }
       const saved = await download(task);
       if (saved) {
         state.done += 1;
@@ -639,26 +674,17 @@
   }
 
   function pump() {
-    if (state.running || state.paused) return;
-    state.running = true;
-    (async () => {
-      try {
-        while (!state.paused && state.active < state.maxConcurrent && state.queue.length) {
-          const task = state.queue.shift();
-          state.active += 1;
-          renderStatus();
-          runTask(task).finally(() => {
-            state.active -= 1;
-            renderStatus();
-            state.running = false;
-            pump();
-          });
-        }
-      } finally {
-        if (state.active === 0 || state.paused) state.running = false;
+    if (state.paused) return;
+    while (!state.paused && state.active < state.maxConcurrent && state.queue.length) {
+      const task = state.queue.shift();
+      state.active += 1;
+      renderStatus();
+      runTask(task).finally(() => {
+        state.active = Math.max(0, state.active - 1);
         renderStatus();
-      }
-    })();
+        pump();
+      });
+    }
   }
 
   function enqueueReview(tasks) {
