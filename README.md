@@ -14,6 +14,7 @@
 - Scan artwork links already loaded in the current page, such as search results or user profile pages. / 扫描当前页面已加载的作品链接，例如搜索结果或用户主页。
 - Retrieve each work's own title and artist name for filenames. / 读取每个作品自己的标题和作者名，用于文件命名。
 - Queue, pause/resume, duplicate URL suppression, two concurrent downloads, and progress counters. / 下载队列、暂停/继续、重复 URL 过滤、双任务并发和进度统计。
+- Pixiv image requests include the required Pixiv Referer and are downloaded as a Blob. / 图片请求附带 Pixiv 所需 Referer，并通过 Blob 下载。
 - Downloads use Pixiv's original image URLs returned for works accessible to your account. / 使用 Pixiv 为当前账号可访问作品返回的原图地址。
 
 ## Install / 安装
@@ -51,9 +52,9 @@ Scroll the page first to load more results before using **Scan loaded works**. T
 
 ## Safari compatibility / Safari 兼容性
 
-The script avoids Chrome-only APIs and uses standard browser APIs plus Tampermonkey's `GM_download`. However, actual download prompts, filename handling, permission behavior, and large-file handling vary by Safari and Tampermonkey versions. These must be tested on the target Mac before declaring Safari compatibility complete.
+The script avoids Chrome-only APIs and uses standard browser APIs plus Tampermonkey's `GM_xmlhttpRequest` and `GM_download`. Version 0.2.1 requires Tampermonkey v5.4.6226 or newer for Blob downloads. However, actual download prompts, filename handling, permission behavior, and large-file handling vary by Safari and Tampermonkey versions. These must be tested on the target Mac before declaring Safari compatibility complete.
 
-本脚本避免使用 Chrome 专属 API，使用标准浏览器 API 和 Tampermonkey 的 `GM_download`。但下载提示、文件名处理、权限行为和大文件处理会因 Safari 与 Tampermonkey 版本而异。必须在目标 Mac 上完成实测后，才能确认 Safari 兼容性。
+本脚本避免使用 Chrome 专属 API，使用标准浏览器 API 和 Tampermonkey 的 `GM_xmlhttpRequest`、`GM_download`。0.2.1 版本需要 Tampermonkey v5.4.6226 或更新版本以支持 Blob 下载。但下载提示、文件名处理、权限行为和大文件处理会因 Safari 与 Tampermonkey 版本而异。必须在目标 Mac 上完成实测后，才能确认 Safari 兼容性。
 
 ## Privacy / 隐私
 
