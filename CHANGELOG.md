@@ -1,3 +1,19 @@
+## 0.4.9
+
+### 简体中文
+- 修复进度事件反复重建整个图片管理网格的问题；现在只更新对应图片的进度条和状态，避免多图传输时 UI 重绘干扰请求。
+- Safari 实际原图请求并发限制为最多 2 路，避免旧版已保存的较高并发设置造成多路请求长期停滞。
+- 将固定 65 秒超时改为连续 90 秒无新数据超时，并增加 5 分钟总时长上限；收到新进度数据会重置无数据计时。
+- Tampermonkey 请求超时同步放宽至 5 分钟。
+- 明确断点续传限制：GM_xmlhttpRequest 以 Blob 接收完整响应，连接中断时无法从已接收字节继续；完整 Blob 已获取后会保留在内存，可重复触发浏览器保存而无需重新请求原图。
+
+### English
+- Stop rebuilding the entire review grid on every progress event; update only the corresponding image's progress UI.
+- Cap Safari original-image request concurrency at two to reduce stalls from previously saved higher concurrency settings.
+- Replace the fixed 65-second timeout with a 90-second no-progress timeout and a five-minute hard limit; incoming progress resets the inactivity timer.
+- Extend the Tampermonkey request timeout to five minutes.
+- Document resume limitations: GM_xmlhttpRequest receives a complete Blob, so interrupted transfers cannot resume from partial bytes. A fully received Blob remains cached in memory and can be saved again without refetching.
+
 ## 0.4.8
 
 ### 简体中文
