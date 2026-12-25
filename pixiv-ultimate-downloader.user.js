@@ -1,11 +1,22 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
+// @name:zh-CN   Pixiv Ultimate Downloader（Safari 版）
+// @name:zh-TW   Pixiv Ultimate Downloader（Safari 版）
+// @name:ja      Pixiv Ultimate Downloader（Safari向け）
+// @name:en      Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.8.7
+// @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
+// @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
+// @version      0.8.8
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
-// @description  Multilingual Pixiv original artwork and manga downloader for Tampermonkey.
+// @description         Multilingual Pixiv batch downloader, primarily designed for Safari + Tampermonkey.
+// @description:zh-CN   主要面向 Safari + Tampermonkey 的 Pixiv 多语言批量原图下载器，支持可视化审核、高级筛选、并发下载和自动收藏。
+// @description:zh-TW   主要面向 Safari + Tampermonkey 的 Pixiv 多語言批量原圖下載器，支援視覺化審核、進階篩選、並發下載和自動收藏。
+// @description:ja      Safari + Tampermonkey を主な対象とした Pixiv 多言語一括画像ダウンローダー。画像のプレビュー、高度なフィルター、並列ダウンロード、自動ブックマークに対応。
+// @description:en      A multilingual Pixiv batch downloader primarily designed for Safari + Tampermonkey, featuring visual review, advanced filters, concurrent downloads, and automatic bookmarking.
+// @compatible   safari
 // @author       yuxic9894
 // @match        https://www.pixiv.net/*
 // @run-at       document-idle
@@ -20,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.7';
+  const VERSION = '0.8.8';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
