@@ -1,3 +1,15 @@
+## 0.4.6
+
+### 简体中文
+- 修复「隐藏」按钮无效的问题：隐藏时不再移除下载器面板，而是暂时收起整个面板。
+- 收起后在屏幕右下角显示「打开下载器」悬浮入口，点击即可恢复面板。
+- 隐藏期间下载队列、图片获取、审核状态和运行日志继续保留，不会因隐藏而重置。
+
+### English
+- Fix the Hide button by collapsing the downloader panel instead of removing it.
+- Show a floating “打开下载器” control at the bottom-right so the panel can be restored.
+- Keep download queues, image retrieval, review state, and logs running while the panel is hidden.
+
 ## 0.4.5
 
 ### 简体中文
