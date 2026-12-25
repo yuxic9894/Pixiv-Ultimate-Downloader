@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.4.0
+// @version      0.4.1
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.4.0';
+  const VERSION = '0.4.1';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 4;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -115,10 +115,16 @@
   }
   function formatFilename(task, ext) {
     const values = { artist: task.artist, title: task.title, id: task.id, page: String(task.page), pageCount: String(task.pageCount), pageSuffix: task.pageCount > 1 ? '_p' + String(task.page).padStart(2, '0') : '' };
-    let base = state.filenameTemplate || '{artist} - {title} - {id}{pageSuffix}';
+    let base = String(state.filenameTemplate || '{artist} - {title} - {id}{pageSuffix}');
     base = base.replace(/\{(artist|title|id|page|pageCount|pageSuffix)\}/g, (_, key) => values[key] ?? '');
     base = base.replace(/\{[^}]+\}/g, '').replace(/\s+/g, ' ').trim();
-    return safeName(base || task.id) + '.' + safeName(ext || 'jpg');
+    const extension = safeName(ext || task.extension || 'jpg').replace(/^\.+/, '');
+    return safeName(base || task.id) + '.' + extension;
+  }
+
+  function refreshQueuedFilenames() {
+    for (const task of state.queue) task.filename = formatFilename(task, task.extension);
+    renderStatus();
   }
   const t = (key, values = {}) => {
     let value = TEXT[state.language][key] || TEXT.en[key] || key;
@@ -209,7 +215,7 @@
       const task = {
         id,
         url: original,
-        filename: '',
+        filename: '', extension: ext,
         title, artist, page: index + 1, pageCount: pages.length,
         alreadyBookmarked: Boolean(detail?.bookmarkData),
       };
@@ -324,22 +330,49 @@
     renderSaveQueue();
   }
 
+  function readTokenFromDocument(doc) {
+    const globalData = doc.querySelector('meta#meta-global-data')?.content || doc.querySelector('meta[name="meta-global-data"]')?.content || '';
+    if (globalData) {
+      try { const parsed = JSON.parse(globalData); if (parsed?.token) return parsed.token; } catch { /* try other token sources */ }
+    }
+    const csrfMeta = doc.querySelector('meta[name="csrf-token"]')?.content;
+    if (csrfMeta) return csrfMeta;
+    const scriptText = [...doc.scripts].map(script => script.textContent || '').join('\n');
+    const match = scriptText.match(/pixiv\.context\.token\s*=\s*["']([^"']+)["']/);
+    return match?.[1] || '';
+  }
+
+  async function getPixivCsrfToken() {
+    const direct = readTokenFromDocument(document) || window.pixiv?.context?.token || window.globalData?.token || '';
+    if (direct) return direct;
+    // Pixiv sometimes exposes the token only in the server-rendered page metadata.
+    const response = await fetch(location.href, { credentials: 'include', headers: { Accept: 'text/html' } });
+    if (!response.ok) throw new Error('读取 Pixiv 页面 Token 失败：HTTP ' + response.status);
+    const html = await response.text();
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const token = readTokenFromDocument(doc);
+    if (!token) throw new Error('页面中没有找到 Pixiv CSRF Token（meta-global-data / pixiv.context.token）');
+    return token;
+  }
+
   async function bookmarkArtwork(task) {
     if (!state.autoBookmark || task.alreadyBookmarked || state.bookmarked.has(task.id)) return;
     if (state.bookmarkPromises.has(task.id)) return state.bookmarkPromises.get(task.id);
     const promise = (async () => {
-      const token = document.querySelector('meta[name="csrf-token"]')?.content || window.pixiv?.context?.token || '';
-      if (!token) throw new Error('找不到 Pixiv CSRF Token');
+      const token = await getPixivCsrfToken();
       const response = await fetch('/ajax/illusts/bookmarks/add', {
         method: 'POST', credentials: 'same-origin',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json; charset=utf-8', 'x-csrf-token': token },
         body: JSON.stringify({ illust_id: task.id, restrict: state.bookmarkPrivate ? 1 : 0, comment: '', tags: [] }),
       });
-      if (!response.ok) throw new Error('收藏请求 HTTP ' + response.status);
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        throw new Error('收藏请求 HTTP ' + response.status + (detail ? '：' + detail.slice(0, 180) : ''));
+      }
       const data = await response.json();
-      if (data.error) throw new Error(data.message || 'Pixiv 拒绝了收藏请求');
+      if (data.error || data.body?.error) throw new Error(data.message || data.body?.message || 'Pixiv 拒绝了收藏请求');
       state.bookmarked.add(task.id);
-      log('[收藏] 已自动收藏作品：' + task.id);
+      log('[收藏] 已自动收藏作品：' + task.id + '（' + (state.bookmarkPrivate ? '私密' : '公开') + '）');
     })();
     state.bookmarkPromises.set(task.id, promise);
     try { await promise; } finally { state.bookmarkPromises.delete(task.id); }
@@ -431,6 +464,8 @@
   }
 
   function download(task) {
+    // Re-apply the latest template at the moment the download actually starts.
+    task.filename = formatFilename(task, task.extension);
     return new Promise((resolve, reject) => {
       // Support both Tampermonkey's legacy and namespaced GM APIs.
       const gmXhr = typeof GM_xmlhttpRequest === 'function'
@@ -636,14 +671,14 @@
     const autoBookmarkLabel = document.createElement('label');
     autoBookmarkLabel.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:12px;color:#ddd;';
     const autoBookmarkCheck = document.createElement('input');
-    autoBookmarkCheck.type = 'checkbox'; autoBookmarkCheck.checked = true;
-    autoBookmarkCheck.addEventListener('change', () => { state.autoBookmark = autoBookmarkCheck.checked; });
+    autoBookmarkCheck.type = 'checkbox'; autoBookmarkCheck.checked = state.autoBookmark;
+    autoBookmarkCheck.addEventListener('change', () => { state.autoBookmark = autoBookmarkCheck.checked; log('[设置] 自动收藏已' + (state.autoBookmark ? '开启' : '关闭') + '。'); });
     autoBookmarkLabel.append(autoBookmarkCheck, document.createTextNode('保存成功后自动收藏作品'));
     const privateBookmarkLabel = document.createElement('label');
     privateBookmarkLabel.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:12px;color:#ddd;';
     const privateBookmarkCheck = document.createElement('input');
-    privateBookmarkCheck.type = 'checkbox'; privateBookmarkCheck.checked = true;
-    privateBookmarkCheck.addEventListener('change', () => { state.bookmarkPrivate = privateBookmarkCheck.checked; });
+    privateBookmarkCheck.type = 'checkbox'; privateBookmarkCheck.checked = state.bookmarkPrivate;
+    privateBookmarkCheck.addEventListener('change', () => { state.bookmarkPrivate = privateBookmarkCheck.checked; log('[设置] 收藏可见性：' + (state.bookmarkPrivate ? '私密' : '公开') + '。'); });
     privateBookmarkLabel.append(privateBookmarkCheck, document.createTextNode('使用私密收藏（推荐）'));
     controls.append(
       saveNextButton,
@@ -665,7 +700,12 @@
     const filenameInput = document.createElement('input'); filenameInput.type = 'text'; filenameInput.value = state.filenameTemplate;
     filenameInput.placeholder = '{artist} - {title} - {id}{pageSuffix}';
     filenameInput.style.cssText = 'display:block;box-sizing:border-box;width:calc(100% - 24px);margin:3px 12px 8px;padding:6px;border-radius:5px;border:1px solid #666;background:#252525;color:#fff;font-size:11px;';
-    filenameInput.addEventListener('change', () => { state.filenameTemplate = filenameInput.value.trim() || '{artist} - {title} - {id}{pageSuffix}'; persistSettings(); log('[设置] 文件命名模板已更新；仅影响之后加入的作品。'); });
+    const updateFilenameTemplate = () => {
+      state.filenameTemplate = filenameInput.value.trim() || '{artist} - {title} - {id}{pageSuffix}';
+      persistSettings(); refreshQueuedFilenames();
+    };
+    filenameInput.addEventListener('input', updateFilenameTemplate);
+    filenameInput.addEventListener('change', updateFilenameTemplate);
     const namingHelp = document.createElement('div'); namingHelp.textContent = '变量：{artist} 作者 · {title} 标题 · {id} 作品ID · {page} 页码 · {pageCount} 总页数 · {pageSuffix} 多页后缀';
     namingHelp.style.cssText = 'padding:0 12px 8px;color:#999;font-size:10px;overflow-wrap:anywhere;';
     const concurrencyLabel = document.createElement('label'); concurrencyLabel.textContent = '下载并发数：';
