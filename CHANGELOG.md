@@ -1,3 +1,17 @@
+## 0.4.2
+
+### 简体中文
+- 修复文件命名模板未应用于已获取并进入审核队列图片的问题：修改模板后同步刷新待保存图片名称，并在实际触发保存前再次套用当前模板。
+- 修复 Pixiv 自动收藏 Token 读取：补充当前 Next.js 页面结构 `#__NEXT_DATA__` 中 `serverSerializedPreloadedState.api.token` 的解析。
+- 修正旧版 Global Data meta 标签选择器，兼容 `meta[name="global-data"]`。
+- Token 获取失败时，先请求带登录态的 Pixiv 首页，再回退当前页面 HTML，并给出更明确的错误提示。
+
+### English
+- Fix filename templates for images already retrieved into the review queue by refreshing pending filenames on edits and applying the latest template immediately before save.
+- Fix Pixiv bookmark token discovery by parsing the current Next.js `#__NEXT_DATA__` payload at `serverSerializedPreloadedState.api.token`.
+- Correct legacy Global Data meta selectors, including `meta[name="global-data"]`.
+- On token lookup failure, request the authenticated Pixiv homepage before falling back to the current page, with clearer diagnostics.
+
 ## 0.4.1
 
 ### 简体中文
