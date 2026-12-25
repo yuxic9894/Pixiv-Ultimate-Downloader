@@ -40,7 +40,7 @@
       noWorks: 'No artwork links found in the currently loaded page.',
       scanning: 'Found {n} works. Reading work details…',
       added: 'Added {n} file(s) to queue.',
-      status: '待获取 {q} · 获取中 {a} · 已保存 {d} · 失败 {f}',
+      status: 'Pending {q} · Fetching {a} · Saved {d} · Failed {f}',
       paused: ' · Paused',
       downloaded: 'Downloaded: {name}',
       failed: 'Failed: {name} ({reason})',
@@ -60,7 +60,7 @@
       langChanged: 'Language changed to English.',
       safari: 'Safari download behavior must be verified on your installed Tampermonkey version.',
       progress: 'Progress {p}%',
-      manualSave: '手动保存待测图片',
+      manualSave: 'Manual save test image',
     },
     zh: {
       title: 'Pixiv 原图下载器',
@@ -1108,7 +1108,7 @@
     }
   }
 
-  state.language = 'zh';
+  state.language = LANGUAGE;
 
   boot();
   let lastUrl = location.href;
