@@ -9,7 +9,7 @@
 
 ## Features / 功能
 
-- Bilingual interface (English / 简体中文), auto-detected from browser language; manually switchable. / 双语界面（英文 / 简体中文），自动识别浏览器语言，也可手动切换。
+- 简体中文界面。 / Simplified Chinese interface.
 - Download all original pages of the currently opened illustration or manga. / 下载当前插画或漫画作品的全部原图页面。
 - Scan artwork links already loaded in the current page, such as search results or user profile pages. / 扫描当前页面已加载的作品链接，例如搜索结果或用户主页。
 - Retrieve each work's own title and artist name for filenames. / 读取每个作品自己的标题和作者名，用于文件命名。
