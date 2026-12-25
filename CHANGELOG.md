@@ -1,3 +1,11 @@
+## 0.8.6
+
+### 简体中文
+- 将用户脚本管理器中的脚本图标（`@icon`）设置为 Pixiv 官方网站图标（`https://www.pixiv.net/favicon.ico`）。
+
+### English
+- Set the userscript manager icon (`@icon`) to the Pixiv website favicon (`https://www.pixiv.net/favicon.ico`).
+
 ## 0.8.5
 
 ### 简体中文
