@@ -1,3 +1,15 @@
+## 0.8.3
+
+### 简体中文
+- 修复下载器状态栏清单数量显示为字面量“{c}”的问题，改为显示图片管理清单中的实际图片数量。
+- 优化高级筛选布局：作品类型、图片方向和图片尺寸卡片统一最小高度；将“重置筛选”移入图片尺寸卡片底部，与同一行其他卡片底部对齐，减少面板下方空白。
+- 优化 Pixiv 原图下载器浮动面板：加宽并适配窄屏，操作按钮改为双列布局，状态信息改为独立信息区，调整间距与层级。
+
+### English
+- Fix the downloader status counter showing the literal “{c}” by supplying the actual image-review list count.
+- Align the advanced-filter cards with a consistent minimum height and place Reset Filters at the bottom of the dimensions card, aligned with the neighboring cards.
+- Refine the floating downloader panel with a wider responsive layout, a two-column action grid, and a distinct status summary area.
+
 ## 0.8.2
 
 ### 简体中文
