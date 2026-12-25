@@ -1,3 +1,25 @@
+## 0.8.8
+
+### 简体中文
+- 为 Greasy Fork 添加简体中文、繁体中文、日文和英文的脚本名称及简介元数据。
+- 添加 GitHub 项目主页和问题反馈链接，并声明 Safari 兼容性（主要开发和测试环境）。
+- 仅更新用户脚本元数据与版本说明，不改变下载器功能。
+
+### 繁體中文
+- 為 Greasy Fork 新增簡體中文、繁體中文、日文和英文的腳本名稱及簡介中繼資料。
+- 新增 GitHub 專案首頁和問題回報連結，並標示 Safari 相容性（主要開發和測試環境）。
+- 僅更新使用者腳本中繼資料與版本說明，不變更下載器功能。
+
+### 日本語
+- Greasy Fork向けに、簡体字中国語、繁体字中国語、日本語、英語のスクリプト名と説明メタデータを追加。
+- GitHubプロジェクトページと問題報告リンクを追加し、Safari互換性を明記（主な開発・テスト環境）。
+- ユーザースクリプトのメタデータとバージョン情報のみを更新し、ダウンローダーの機能は変更していません。
+
+### English
+- Add localized userscript names and descriptions for Simplified Chinese, Traditional Chinese, Japanese, and English on Greasy Fork.
+- Add GitHub homepage and issue-tracker links, and declare Safari compatibility as the primary development and test environment.
+- Update userscript metadata and release documentation only; downloader functionality is unchanged.
+
 ## 0.8.7
 
 ### 简体中文
