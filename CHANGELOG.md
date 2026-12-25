@@ -1,3 +1,23 @@
+## 0.4.0
+
+### 简体中文
+- 新增可编辑文件命名模板，支持 `{artist}`、`{title}`、`{id}`、`{page}`、`{pageCount}`、`{pageSuffix}`；设置保存在当前浏览器本地。
+- 原图获取与人工保存解耦：Safari 图片进入审核列表后立即释放下载并发槽位。
+- 默认 4 路图片获取并发，可在 1–12 路之间调整，并保存设置。
+- 将审核区改为横向缩略图栏，新增独立图片管理窗口，支持全部、未保存、已保存筛选及大图查看。
+- 新增批量触发所选图片保存；收藏动作在 Safari 保存触发后执行。
+- 运行日志支持收起和展开。
+- 明确提示浏览器保存已触发不等于确认写入磁盘。
+
+### English
+- Add an editable filename template with `{artist}`, `{title}`, `{id}`, `{page}`, `{pageCount}`, and `{pageSuffix}` variables; settings persist locally.
+- Decouple image retrieval from manual saving so Safari review items no longer occupy download concurrency slots.
+- Set default concurrency to four, configurable from one to twelve and persisted locally.
+- Replace the vertical review list with a horizontal thumbnail rail and a dedicated manager with All, Pending, and Saved filters plus full-size preview.
+- Add batch-triggered saving for selected images; Safari bookmarks are requested after save triggers.
+- Add collapsible runtime logs.
+- Clarify that a browser save trigger does not confirm that the file was written to disk.
+
 ## 0.3.0
 
 ### 简体中文
