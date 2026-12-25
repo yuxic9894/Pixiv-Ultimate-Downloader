@@ -1,3 +1,17 @@
+## 0.4.1
+
+### 简体中文
+- 修复自定义文件命名模板更新不及时的问题：输入时立即保存设置，排队任务在实际开始下载时重新套用模板。
+- 修复自动收藏 Token 获取：优先解析 Pixiv `meta#meta-global-data`，并兼容 `pixiv.context.token`、`globalData.token` 和 CSRF meta；必要时从当前 Pixiv 页面 HTML 重新读取。
+- 增强收藏失败诊断，记录 HTTP 状态和 Pixiv 返回的错误信息。
+- 自动收藏开关与私密收藏开关使用实际状态初始化，并增加设置日志。
+
+### English
+- Fix filename template updates by persisting input changes immediately and applying the latest template when queued downloads start.
+- Improve CSRF token discovery using Pixiv `meta#meta-global-data`, `pixiv.context.token`, `globalData.token`, and CSRF meta, with a server-rendered page fallback.
+- Improve bookmark error diagnostics with HTTP status and Pixiv response details.
+- Initialize bookmark controls from their actual state and log setting changes.
+
 ## 0.4.0
 
 ### 简体中文
