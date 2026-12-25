@@ -1,3 +1,15 @@
+## 0.4.4
+
+### 简体中文
+- 修复图片触发一次保存后从可再次保存清单中消失的问题：已触发保存的图片仍保留在管理器中，勾选框持续可用。
+- 保留原始 Blob，允许同一图片二次或多次触发保存；再次保存时记录提示，并重新使用当前文件命名模板。
+- 文件命名模板不再在加入清单或获取原图时锁定；用户点击保存时才按最新模板生成最终文件名。待保存图片的名称预览会随模板输入实时刷新，已保存记录保留上次触发时的文件名。
+
+### English
+- Keep save-triggered images in the review manager with their checkboxes, allowing repeat saves.
+- Retain each original Blob for subsequent save attempts and log when an item has been triggered before.
+- Apply the latest filename template only when a save is triggered; pending filename previews update live, while saved records retain the last triggered filename.
+
 ## 0.4.3
 
 ### 简体中文
