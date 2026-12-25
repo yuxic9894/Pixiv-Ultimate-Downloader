@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.7.0
+// @version      0.8.0
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -304,7 +304,7 @@
 
   function matchesAdvancedReviewFilters(item) {
     const filters = state.reviewAdvancedFilters;
-    const terms = String(filters.keywords || '').trim().split(/\\s+/).filter(Boolean).map(value => value.toLocaleLowerCase());
+    const terms = String(filters.keywords || '').trim().split(/\s+/).filter(Boolean).map(value => value.toLocaleLowerCase());
     const scopeValues = { title: item.title || '', artist: item.artist || '', id: item.id || '', tags: Array.isArray(item.tags) ? item.tags.join(' ') : '', filename: item.filename || '' };
     const searchable = filters.scopes.map(key => scopeValues[key] || '').join(' ').toLocaleLowerCase();
     if (terms.length) {
