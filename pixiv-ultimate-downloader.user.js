@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.7.0';
+  const VERSION = '0.8.0';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -102,6 +102,7 @@
     manualSaveButton: null, reviewList: null, autoBookmark: true, bookmarkPrivate: true, panel: null, status: null, progress: null,
     log: null, language: 'en', observer: null, running: false, maxConcurrent: DEFAULT_CONCURRENT,
     previewRail: null, reviewModal: null, reviewGrid: null, reviewFilter: 'all', reviewSort: 'added-desc', logBody: null,
+    reviewAdvancedFilters: { keywordMode: 'all', keywords: '', scopes: ['title', 'artist', 'id', 'tags', 'filename'], types: ['illustration', 'manga', 'ugoira'], minWidth: '', maxWidth: '', minHeight: '', maxHeight: '', orientations: ['landscape', 'portrait', 'square'] },
   };
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -211,6 +212,9 @@
     const artist = safeName(detail?.userName || 'Unknown');
     const artworkWidth = Number(detail?.width) || 0;
     const artworkHeight = Number(detail?.height) || 0;
+    const artworkType = Number(detail?.illustType);
+    const type = artworkType === 1 ? 'manga' : artworkType === 2 ? 'ugoira' : artworkType === 0 ? 'illustration' : 'unknown';
+    const tags = Array.isArray(detail?.tags?.tags) ? detail.tags.tags.map(tag => String(tag?.tag || tag?.romaji || '')).filter(Boolean) : [];
     return pages.map((page, index) => {
       const urls = page?.urls || {};
       const original = urls.original || urls.regular || urls.small;
@@ -226,7 +230,7 @@
         url: original,
         thumbnailUrl: thumbnail,
         filename: '', extension: ext,
-        title, artist, page: index + 1, pageCount: pages.length,
+        title, artist, page: index + 1, pageCount: pages.length, type, tags,
         width: Number(page?.width) || artworkWidth,
         height: Number(page?.height) || artworkHeight,
         originalSize: 0,
@@ -298,10 +302,38 @@
     });
   }
 
+  function matchesAdvancedReviewFilters(item) {
+    const filters = state.reviewAdvancedFilters;
+    const terms = String(filters.keywords || '').trim().split(/\\s+/).filter(Boolean).map(value => value.toLocaleLowerCase());
+    const scopeValues = { title: item.title || '', artist: item.artist || '', id: item.id || '', tags: Array.isArray(item.tags) ? item.tags.join(' ') : '', filename: item.filename || '' };
+    const searchable = filters.scopes.map(key => scopeValues[key] || '').join(' ').toLocaleLowerCase();
+    if (terms.length) {
+      const matches = terms.map(term => searchable.includes(term));
+      if (filters.keywordMode === 'all' && !matches.every(Boolean)) return false;
+      if (filters.keywordMode === 'any' && !matches.some(Boolean)) return false;
+      if (filters.keywordMode === 'not' && matches.some(Boolean)) return false;
+    }
+    if (filters.types.length < 3 && !filters.types.includes(item.type || 'unknown')) return false;
+    for (const [filterKey, dimensionKey, minimum] of [['minWidth','width',true],['maxWidth','width',false],['minHeight','height',true],['maxHeight','height',false]]) {
+      const raw = filters[filterKey];
+      if (raw === '' || raw == null) continue;
+      const limit = Number(raw), actual = Number(item[dimensionKey]) || 0;
+      if (!(actual > 0) || (minimum ? actual < limit : actual > limit)) return false;
+    }
+    if (filters.orientations.length < 3) {
+      const width = Number(item.width) || 0, height = Number(item.height) || 0;
+      if (!(width > 0 && height > 0)) return false;
+      const orientation = width > height ? 'landscape' : height > width ? 'portrait' : 'square';
+      if (!filters.orientations.includes(orientation)) return false;
+    }
+    return true;
+  }
+
   function getFilteredReviewItems() {
-    const items = state.reviewFilter === 'all'
-      ? state.reviewItems
-      : state.reviewItems.filter(item => state.reviewFilter === 'pending' ? item.status !== 'saved' : item.status === 'saved');
+    const items = state.reviewItems.filter(item => {
+      const statusMatch = state.reviewFilter === 'all' || (state.reviewFilter === 'pending' ? item.status !== 'saved' : item.status === 'saved');
+      return statusMatch && matchesAdvancedReviewFilters(item);
+    });
     const indexed = items.map((item, index) => ({ item, index }));
     const compareText = (a, b) => String(a || '').localeCompare(String(b || ''), 'zh-CN', { numeric: true, sensitivity: 'base' });
     indexed.sort((a, b) => {
@@ -989,6 +1021,8 @@
       const b=button(label,()=>{state.reviewFilter=value;renderReviewList();});
       filterButtons.push({value,element:b}); modalHeader.append(b);
     }
+    const advancedToggle=button('高级筛选',()=>{const hidden=advancedPanel.style.display==='none';advancedPanel.style.display=hidden?'block':'none';advancedToggle.textContent=hidden?'收起筛选':'高级筛选';});
+    modalHeader.append(advancedToggle);
     const closeButton=button('关闭',()=>{reviewModal.style.display='none';});
     modalHeader.append(closeButton);
     const toolbar=document.createElement('div');
@@ -1010,8 +1044,26 @@
     const deleteSelectedButton=button('批量删除',deleteSelectedReviewItems);
     deleteSelectedButton.style.color='#ff9999';
     toolbar.append(sortLabel,selectAllButton,invertButton,clearSelectionButton,deleteSelectedButton,selectionCount);
+    const advancedPanel=document.createElement('div'); advancedPanel.style.cssText='display:none;padding:10px;border-bottom:1px solid #333;background:#202020;max-height:36vh;overflow:auto;font-size:12px;';
+    const filterGrid=document.createElement('div'); filterGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;';
+    const makeSection=(heading)=>{const box=document.createElement('section');box.style.cssText='display:flex;flex-direction:column;gap:6px;min-width:0;';const title=document.createElement('strong');title.textContent=heading;box.append(title);filterGrid.append(box);return box;};
+    const makeSelect=(parent,options,value,onChange)=>{const el=document.createElement('select');el.style.cssText='padding:6px;border-radius:5px;background:#252525;color:#fff;border:1px solid #666;';for(const [v,label] of options){const opt=document.createElement('option');opt.value=v;opt.textContent=label;el.append(opt);}el.value=value;el.addEventListener('change',()=>{onChange(el.value);renderReviewList();});parent.append(el);return el;};
+    const makeCheck=(parent,label,checked,onChange)=>{const wrap=document.createElement('label');wrap.style.cssText='display:flex;gap:6px;align-items:center;color:#ddd;';const el=document.createElement('input');el.type='checkbox';el.checked=checked;el.addEventListener('change',()=>{onChange(el.checked);renderReviewList();});wrap.append(el,document.createTextNode(label));parent.append(wrap);return el;};
+    const keywordSection=makeSection('关键词');
+    makeSelect(keywordSection,[['all','含有全部关键词（AND）'],['any','含有某个关键词（OR）'],['not','不含关键词（NOT）']],state.reviewAdvancedFilters.keywordMode,value=>{state.reviewAdvancedFilters.keywordMode=value;});
+    const keywordInput=document.createElement('input');keywordInput.type='search';keywordInput.placeholder='多个关键词用空格分隔';keywordInput.value=state.reviewAdvancedFilters.keywords;keywordInput.style.cssText='padding:7px;border-radius:5px;background:#252525;color:#fff;border:1px solid #666;min-width:0;';keywordInput.addEventListener('input',()=>{state.reviewAdvancedFilters.keywords=keywordInput.value;renderReviewList();});keywordSection.append(keywordInput);
+    const scopeSection=makeSection('检索范围');
+    for(const [key,label] of [['title','作品标题'],['artist','作者名称'],['id','作品 ID'],['tags','作品标签'],['filename','文件名']]) makeCheck(scopeSection,label,state.reviewAdvancedFilters.scopes.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.scopes);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.scopes=[...set];});
+    const typeSection=makeSection('作品类型');
+    for(const [key,label] of [['illustration','插画'],['manga','漫画'],['ugoira','动图（Ugoira）']]) makeCheck(typeSection,label,state.reviewAdvancedFilters.types.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.types);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.types=[...set];});
+    const sizeSection=makeSection('图片尺寸（px）');
+    const sizeGrid=document.createElement('div');sizeGrid.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:6px;';
+    for(const [key,label] of [['minWidth','最小宽度'],['maxWidth','最大宽度'],['minHeight','最小高度'],['maxHeight','最大高度']]){const input=document.createElement('input');input.type='number';input.min='1';input.placeholder=label;input.value=state.reviewAdvancedFilters[key];input.style.cssText='width:100%;box-sizing:border-box;padding:6px;border-radius:5px;background:#252525;color:#fff;border:1px solid #666;';input.addEventListener('input',()=>{state.reviewAdvancedFilters[key]=input.value;renderReviewList();});sizeGrid.append(input);}sizeSection.append(sizeGrid);
+    const orientationSection=makeSection('图片方向');
+    for(const [key,label] of [['landscape','横版'],['portrait','竖版'],['square','正方形']]) makeCheck(orientationSection,label,state.reviewAdvancedFilters.orientations.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.orientations);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.orientations=[...set];});
+    advancedPanel.append(filterGrid);
     const reviewGrid=document.createElement('div'); reviewGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:10px;overflow:auto;align-content:start;';
-    modalBox.append(modalHeader,toolbar,reviewGrid); reviewModal.append(modalBox); document.body.append(reviewModal);
+    modalBox.append(modalHeader,toolbar,advancedPanel,reviewGrid); reviewModal.append(modalBox); document.body.append(reviewModal);
     Object.assign(state,{reviewToolbar:toolbar,reviewFilterButtons:filterButtons,reviewSelectionCount:selectionCount,reviewSelectAllButton:selectAllButton,reviewInvertButton:invertButton,reviewClearSelectionButton:clearSelectionButton,reviewDeleteSelectedButton:deleteSelectedButton});
     // Close only when the backdrop is clicked; clicks inside the manager remain active.
     reviewModal.addEventListener('click', (event) => {
