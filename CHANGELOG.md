@@ -1,3 +1,17 @@
+## 0.2.6
+
+### 简体中文
+- 增加图片下载阶段日志：记录原图请求开始、HTTP 状态、Blob 大小及 GM_download 调用。
+- 分别记录 GM_download 的成功、失败、超时和同步异常。
+- 增加 GM_download 60 秒无回调保护，避免下载任务永久停留在“下载中”。
+- 添加 @updateURL 和 @downloadURL，使用 GitHub Raw 作为更新源。
+
+### English
+- Add image-download diagnostics for request start, HTTP status, Blob size, and GM_download invocation.
+- Log GM_download success, failure, timeout, and synchronous exceptions separately.
+- Add a 60-second callback watchdog so a task cannot remain active indefinitely.
+- Add @updateURL and @downloadURL pointing to the GitHub Raw userscript.
+
 ## 0.2.5
 
 ### 简体中文
