@@ -2,14 +2,8 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.8.14
+- **Version:** 0.8.13
 - **Primary target:** macOS Safari + Tampermonkey
-
-## v0.8.14 picker visual adjustments
-
-Increase the selected/hovered thumbnail highlight to a thicker, more visible outline with an additional colored shadow. The picker control is now a fixed 42×42 px square button; its glyph is centered using a dedicated element.
-
-加粗并扩大选中/悬停缩略图的高亮边框，并增加同色阴影以提高辨识度。拾取器改为固定 42×42 px 正方形按钮，图标使用独立元素定位，确保视觉居中。
 
 ## v0.8.13 picker refinements
 
