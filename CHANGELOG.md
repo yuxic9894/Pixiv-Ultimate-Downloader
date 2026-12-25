@@ -1,3 +1,11 @@
+## 0.4.5
+
+### 简体中文
+- 图片触发保存后自动取消勾选，保留选择框，方便用户之后再次选择并保存。
+
+### English
+- Automatically unselect an image after its browser-save action is triggered while keeping its checkbox available for later saves.
+
 ## 0.4.4
 
 ### 简体中文
