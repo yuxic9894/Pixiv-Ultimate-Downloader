@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.6.0
+// @version      0.7.0
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.6.0';
+  const VERSION = '0.7.0';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -209,6 +209,8 @@
     if (!Array.isArray(pages) || !pages.length) throw new Error(t('noPages', { id }));
     const title = safeName(detail?.title || 'Pixiv');
     const artist = safeName(detail?.userName || 'Unknown');
+    const artworkWidth = Number(detail?.width) || 0;
+    const artworkHeight = Number(detail?.height) || 0;
     return pages.map((page, index) => {
       const urls = page?.urls || {};
       const original = urls.original || urls.regular || urls.small;
@@ -225,6 +227,9 @@
         thumbnailUrl: thumbnail,
         filename: '', extension: ext,
         title, artist, page: index + 1, pageCount: pages.length,
+        width: Number(page?.width) || artworkWidth,
+        height: Number(page?.height) || artworkHeight,
+        originalSize: 0,
         alreadyBookmarked: Boolean(detail?.bookmarkData),
       };
       task.filename = formatFilename(task, ext);
@@ -258,6 +263,39 @@
       state.manualSaveButton.style.opacity = selected ? '1' : '0.55';
     }
     renderReviewList();
+  }
+
+  function formatFileSize(bytes) {
+    const size = Number(bytes);
+    if (!Number.isFinite(size) || size <= 0) return '尚未获取';
+    if (size < 1024) return size + ' B';
+    if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB';
+    if (size < 1024 * 1024 * 1024) return (size / (1024 * 1024)).toFixed(2) + ' MB';
+    return (size / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+  }
+
+  function readImageDimensions(blob) {
+    if (typeof createImageBitmap === 'function') {
+      return createImageBitmap(blob).then(bitmap => {
+        const dimensions = { width: bitmap.width, height: bitmap.height };
+        bitmap.close?.();
+        return dimensions;
+      }).catch(() => null);
+    }
+    return new Promise(resolve => {
+      const objectUrl = URL.createObjectURL(blob);
+      const image = new Image();
+      image.onload = () => {
+        const dimensions = { width: image.naturalWidth, height: image.naturalHeight };
+        URL.revokeObjectURL(objectUrl);
+        resolve(dimensions);
+      };
+      image.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(null);
+      };
+      image.src = objectUrl;
+    });
   }
 
   function getFilteredReviewItems() {
@@ -360,6 +398,9 @@
       const meta = document.createElement('div');
       meta.textContent = (item.artist || '未知作者') + ' · ' + item.id + ' · ' + item.page + '/' + item.pageCount;
       meta.style.cssText = 'color:#aaa;margin-bottom:5px;';
+      const imageDetails = document.createElement('div');
+      imageDetails.textContent = '原图：' + (item.width > 0 && item.height > 0 ? item.width + ' × ' + item.height + ' px' : '尺寸待获取') + ' · ' + '大小：' + formatFileSize(item.originalSize);
+      imageDetails.style.cssText = 'color:#9eb6ca;margin-bottom:5px;overflow-wrap:anywhere;';
       const filename = document.createElement('div');
       filename.textContent = item.filename;
       filename.style.cssText = 'color:#aaa;overflow-wrap:anywhere;margin-bottom:6px;';
@@ -368,7 +409,7 @@
       status.textContent = statusText;
       item.progressStatusElement = status;
       status.style.cssText = 'color:' + (item.status === 'saved' ? '#7bd88f' : '#e6c477') + ';margin-bottom:5px;';
-      body.append(title, meta, filename, status);
+      body.append(title, meta, imageDetails, filename, status);
       if (item.status === 'queued' || item.status === 'downloading') {
         const track = document.createElement('div');
         track.style.cssText = 'height:6px;width:100%;overflow:hidden;border-radius:6px;background:#3b3b3b;margin:0 0 8px;';
@@ -694,9 +735,15 @@
               return;
             }
             if (item) {
+              item.originalSize = blob.size;
               item.progressLoaded = blob.size; item.progressTotal = blob.size;
               if (item.progressFillElement) item.progressFillElement.style.width = '100%';
               if (item.progressStatusElement) item.progressStatusElement.textContent = '原图获取完成 · 100%';
+              if (!(item.width > 0 && item.height > 0)) {
+                const dimensions = await readImageDimensions(blob);
+                if (dimensions) { item.width = dimensions.width; item.height = dimensions.height; }
+              }
+              renderReviewList();
             }
             log('[下载] Blob 接收完成：' + (blob.size / 1024).toFixed(1) + ' KB。');
             try {
