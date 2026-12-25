@@ -1,3 +1,19 @@
+## 0.4.7
+
+### 简体中文
+- 将加入清单改为预备收集阶段：读取作品信息、原图链接和缩略图链接，不再立即请求原图文件。
+- 图片管理器在原图下载前即可显示缩略图，支持先审核、勾选保留或删除不需要的图片。
+- 点击「保存所选图片」后才启动所选原图的并发获取；获取完成后尝试自动触发浏览器保存。
+- 获取失败的图片会回到待保存状态并重新勾选，可再次点击保存重试。
+- 自动收藏改为在原图获取并触发保存后执行。
+
+### English
+- Change collection into a staging step: read artwork metadata, original-image URLs, and thumbnail URLs without requesting original image files.
+- Show thumbnails in the review manager before original downloads; users can review, select, or remove items first.
+- Fetch selected originals concurrently only after **保存所选图片** is clicked, then attempt to trigger browser saving automatically.
+- Failed items return to the pending state and are reselected for another save attempt.
+- Run automatic bookmarking after an original has been fetched and its browser-save action has been triggered.
+
 ## 0.4.6
 
 ### 简体中文
