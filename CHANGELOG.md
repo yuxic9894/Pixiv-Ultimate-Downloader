@@ -1,3 +1,21 @@
+## 0.8.12
+
+### 简体中文
+- 修复退出拾取模式后，已选作品仍残留绿色边框的问题；退出时统一清除拾取高亮，并恢复元素原有的行内样式。
+- 将「加入下载清单」和鼠标拾取图标组合为一个控制格，宽度与「保存所选图片」等按钮一致，不再占据整行。
+
+### 繁體中文
+- 修正退出拾取模式後，已選作品仍殘留綠色邊框的問題；退出時清除拾取高亮並還原元素原有的行內樣式。
+- 將「加入下載清單」與滑鼠拾取圖示放在同一控制格，尺寸與其他操作按鈕一致。
+
+### 日本語
+- ピッカーモード終了後も緑色の枠線が残る問題を修正。終了時にハイライトを解除し、元のインラインスタイルを復元します。
+- 収集ボタンとピッカーアイコンを1つのコントロール枠にまとめ、他の操作ボタンと同じ幅に調整しました。
+
+### English
+- Fix lingering green artwork outlines after exiting picker mode; clear all picker highlights and restore original inline styles.
+- Place the collection and picker controls in one grid cell, matching the width of the other action buttons instead of spanning a full row.
+
 ## 0.8.11
 
 ### 简体中文
