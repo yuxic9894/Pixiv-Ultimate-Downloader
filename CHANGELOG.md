@@ -1,3 +1,17 @@
+## 0.8.0
+
+### 简体中文
+- 图片管理器新增高级筛选，仅筛选当前已加入管理器的图片，不访问 Pixiv 新搜索，也不会提前请求原图。
+- 关键词支持“含有全部关键词（AND）”“含有某个关键词（OR）”和“不含关键词（NOT）”；可指定标题、作者、作品 ID、作品标签和文件名作为检索范围。
+- 新增插画、漫画、动图类型筛选，以及最小/最大宽度、最小/最大高度和横版/竖版/正方形筛选。
+- 高级筛选与原有全部/未保存/已保存分类组合使用；不同筛选类别之间采用 AND 关系。尺寸或方向条件需要可用的宽高数据，未知尺寸不会被误判为匹配。
+
+### English
+- Add Pixiv-style advanced filters to the image manager. They apply only to images already collected and do not run new Pixiv searches or fetch original images.
+- Support AND, OR, and NOT keyword modes, with selectable search fields: title, artist, artwork ID, tags, and filename.
+- Add artwork-type filters (illustration, manga, and Ugoira), minimum/maximum width and height, and landscape/portrait/square orientation.
+- Combine advanced filters with the existing All/Pending/Saved categories. Different filter groups use AND logic; items with unknown dimensions are excluded when dimension or orientation constraints are active.
+
 ## 0.7.0
 
 ### 简体中文
