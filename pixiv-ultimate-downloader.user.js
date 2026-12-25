@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.9.0
+// @version      0.8.5
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.9.0';
+  const VERSION = '0.8.5';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -112,20 +112,16 @@
   else if (!isSafariBrowser()) state.maxConcurrent = 4;
   if (typeof savedSettings.filenameTemplate === 'string' && savedSettings.filenameTemplate !== '{artist} - {title} - {id}{pageSuffix}') state.filenameTemplate = savedSettings.filenameTemplate;
   else state.filenameTemplate = '{artist}_{id}_p{page}';
-  if (typeof savedSettings.autoBookmark === 'boolean') state.autoBookmark = savedSettings.autoBookmark;
-  if (typeof savedSettings.bookmarkPrivate === 'boolean') state.bookmarkPrivate = savedSettings.bookmarkPrivate;
-  state.zipMode = Boolean(savedSettings.zipMode);
   function persistSettings() {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ maxConcurrent: state.maxConcurrent, filenameTemplate: state.filenameTemplate, autoBookmark: state.autoBookmark, bookmarkPrivate: state.bookmarkPrivate, zipMode: state.zipMode })); } catch { /* storage may be unavailable */ }
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ maxConcurrent: state.maxConcurrent, filenameTemplate: state.filenameTemplate })); } catch { /* storage may be unavailable */ }
   }
   function formatFilename(task, ext) {
     const values = { artist: task.artist, title: task.title, id: task.id, page: String(task.page), pageCount: String(task.pageCount), pageSuffix: task.pageCount > 1 ? '_p' + String(task.page).padStart(2, '0') : '' };
     let base = String(state.filenameTemplate || '{artist}_{id}_p{page}');
     base = base.replace(/\{(artist|title|id|page|pageCount|pageSuffix)\}/g, (_, key) => values[key] ?? '');
-    base = base.replace(/\{[^}]+\}/g, '').replace(/\\/g, '/').replace(/\s+/g, ' ').trim();
-    const parts = base.split('/').filter(Boolean).map(part => safeName(part).replace(/^\.+$/, '_'));
+    base = base.replace(/\{[^}]+\}/g, '').replace(/\s+/g, ' ').trim();
     const extension = safeName(ext || task.extension || 'jpg').replace(/^\.+/, '');
-    return (parts.length ? parts.join('/') : safeName(task.id)) + '.' + extension;
+    return safeName(base || task.id) + '.' + extension;
   }
 
   function refreshQueuedFilenames() {
@@ -594,9 +590,7 @@
       objectUrl = URL.createObjectURL(item.blob);
       const anchor = document.createElement('a');
       anchor.href = objectUrl;
-      const unsupportedFolderPath = isSafariBrowser() && item.filename.includes('/');
-      anchor.download = unsupportedFolderPath ? item.filename.split('/').pop() : item.filename;
-      if (unsupportedFolderPath) log('[目录] Safari 原生保存无法保证创建子目录，已回退为普通文件名：' + item.filename);
+      anchor.download = item.filename;
       anchor.style.display = 'none';
       document.body.appendChild(anchor);
       anchor.click();
@@ -956,13 +950,18 @@
     saveNextButton.disabled = true;
     saveNextButton.style.opacity = '0.55';
     state.manualSaveButton = saveNextButton;
-    const settingsToggle=button('设置 ⚙',()=>{const hidden=settingsPanel.style.display==='none';settingsPanel.style.display=hidden?'block':'none';settingsToggle.textContent=hidden?'收起设置 ⚙':'设置 ⚙';});
-    const settingsPanel=document.createElement('div');settingsPanel.style.cssText='display:none;padding:8px 12px;border-top:1px solid #444;border-bottom:1px solid #444;background:#202020;';
-    const makeSetting=(label,checked,onChange)=>{const row=document.createElement('label');row.style.cssText='display:flex;align-items:center;gap:7px;padding:5px 0;color:#ddd;font-size:12px;';const input=document.createElement('input');input.type='checkbox';input.checked=checked;input.addEventListener('change',()=>onChange(input.checked));row.append(input,document.createTextNode(label));settingsPanel.append(row);return input;};
-    makeSetting('保存成功后自动收藏作品',state.autoBookmark,value=>{state.autoBookmark=value;persistSettings();});
-    makeSetting('使用私密收藏（推荐）',state.bookmarkPrivate,value=>{state.bookmarkPrivate=value;persistSettings();});
-    makeSetting('保存的图片为压缩包（ZIP）',state.zipMode,value=>{state.zipMode=value;persistSettings();log('[设置] ZIP 选项已保存；本版本尚未启用 ZIP 打包，仍按单张图片保存。');});
-    controls.append(settingsToggle);
+    const autoBookmarkLabel = document.createElement('label');
+    autoBookmarkLabel.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:12px;color:#ddd;';
+    const autoBookmarkCheck = document.createElement('input');
+    autoBookmarkCheck.type = 'checkbox'; autoBookmarkCheck.checked = state.autoBookmark;
+    autoBookmarkCheck.addEventListener('change', () => { state.autoBookmark = autoBookmarkCheck.checked; log('[设置] 自动收藏已' + (state.autoBookmark ? '开启' : '关闭') + '。'); });
+    autoBookmarkLabel.append(autoBookmarkCheck, document.createTextNode('保存成功后自动收藏作品'));
+    const privateBookmarkLabel = document.createElement('label');
+    privateBookmarkLabel.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:12px;color:#ddd;';
+    const privateBookmarkCheck = document.createElement('input');
+    privateBookmarkCheck.type = 'checkbox'; privateBookmarkCheck.checked = state.bookmarkPrivate;
+    privateBookmarkCheck.addEventListener('change', () => { state.bookmarkPrivate = privateBookmarkCheck.checked; log('[设置] 收藏可见性：' + (state.bookmarkPrivate ? '私密' : '公开') + '。'); });
+    privateBookmarkLabel.append(privateBookmarkCheck, document.createTextNode('使用私密收藏（推荐）'));
     controls.append(
       saveNextButton,
       button(t('collect'), async () => {
@@ -1003,7 +1002,7 @@
     };
     filenameInput.addEventListener('input', updateFilenameTemplate);
     filenameInput.addEventListener('change', updateFilenameTemplate);
-    const namingHelp = document.createElement('div'); namingHelp.textContent = '变量：{artist} 作者 · {title} 标题 · {id} 作品ID · {page} 页码 · {pageCount} 总页数 · {pageSuffix} 多页后缀。支持 / 创建文件夹，例如 {artist}/{artist}_{id}_p{page} 或 #分类/{artist}_{id}_p{page}。Safari 不保证原生下载创建子文件夹，不支持时会回退为普通文件名';
+    const namingHelp = document.createElement('div'); namingHelp.textContent = '变量：{artist} 作者 · {title} 标题 · {id} 作品ID · {page} 页码 · {pageCount} 总页数 · {pageSuffix} 多页后缀';
     namingHelp.style.cssText = 'padding:0 12px 8px;color:#999;font-size:10px;overflow-wrap:anywhere;';
     const concurrencyLabel = document.createElement('label'); concurrencyLabel.textContent = '下载并发数：';
     concurrencyLabel.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:12px;';
@@ -1087,7 +1086,7 @@
     const logToggle=button('收起',()=>{const hidden=logBox.style.display==='none';logBox.style.display=hidden?'block':'none';logToggle.textContent=hidden?'收起':'展开';});
     logActions.append(clearLogButton,logToggle);
     logHeader.append(logTitle,logActions);
-    panel.append(header, controls, settingsPanel, concurrencyLabel, filenameLabel, filenameInput, namingHelp, status, reviewTitle, previewRail, logHeader, logBox);
+    panel.append(header, controls, autoBookmarkLabel, privateBookmarkLabel, concurrencyLabel, filenameLabel, filenameInput, namingHelp, status, reviewTitle, previewRail, logHeader, logBox);
     document.body.append(panel);
     Object.assign(state, { panel, status, progress, log: logBox, reviewList: previewRail, previewRail, reviewModal, reviewGrid, logBody: logBox });
     renderStatus();
