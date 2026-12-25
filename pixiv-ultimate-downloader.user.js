@@ -250,7 +250,7 @@
   }
 
   function renderSaveQueue() {
-    const selected = state.pendingSave.filter((item) => item.selected && item.blob).length;
+    const selected = state.pendingSave.filter((item) => item.selected && (item.status === 'pending' || item.status === 'saved')).length;
     if (state.manualSaveButton) {
       state.manualSaveButton.textContent = '保存所选图片（' + selected + '）';
       state.manualSaveButton.disabled = selected === 0;
