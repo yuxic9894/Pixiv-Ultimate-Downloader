@@ -1,3 +1,11 @@
+## 0.5.0
+
+### 简体中文
+- 图片管理窗口新增遮罩层空白区域点击关闭：点击管理窗口外部即可关闭，点击窗口内部的图片、按钮或其他内容不会误关闭；原有“关闭”按钮继续保留。
+
+### English
+- Allow the image manager to close when its backdrop is clicked. Interactions inside the manager do not dismiss it; the existing Close button remains available.
+
 ## 0.4.9
 
 ### 简体中文
