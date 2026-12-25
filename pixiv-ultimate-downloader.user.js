@@ -249,6 +249,7 @@
   function renderReviewList() {
     if (!state.reviewList) return;
     state.reviewList.replaceChildren();
+    if (state.reviewGrid) state.reviewGrid.replaceChildren();
     if (!state.reviewItems.length) {
       const empty = document.createElement('div');
       empty.textContent = '暂无待审核图片。加入作品后，原图会自动获取并显示在这里。';
@@ -347,7 +348,8 @@
   async function manualSavePending() {
     const selected = state.pendingSave.filter(entry => entry.selected);
     if (!selected.length) return log('[保存] 请先勾选至少一张要保留的图片。');
-    let triggered = 0;
+    const triggeredItems = [];
+    // Trigger every anchor synchronously inside the original user gesture.
     for (const item of selected) {
       let objectUrl;
       try {
@@ -356,9 +358,8 @@
         anchor.href = objectUrl; anchor.download = item.filename; anchor.style.display = 'none';
         document.body.appendChild(anchor); anchor.click(); anchor.remove();
         state.pendingSave.splice(state.pendingSave.indexOf(item), 1);
-        item.status = 'saved'; triggered += 1;
+        item.status = 'saved'; triggeredItems.push(item);
         log('[保存] 已触发浏览器保存：' + item.filename);
-        try { await bookmarkArtwork(item); } catch (error) { log('[收藏失败] 作品 ' + item.id + '：' + (error?.message || String(error))); }
         setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
         item.blob = null;
       } catch (error) {
@@ -366,8 +367,13 @@
         log('[保存] 触发失败，图片仍保留在审核列表：' + (error?.message || String(error)));
       }
     }
-    log('[保存] 本次已触发 ' + triggered + '/' + selected.length + ' 张图片保存。浏览器触发不代表已确认写入磁盘。');
     renderSaveQueue();
+    // Network bookmark requests run only after all save clicks have been issued.
+    for (const item of triggeredItems) {
+      try { await bookmarkArtwork(item); }
+      catch (error) { log('[收藏失败] 作品 ' + item.id + '：' + (error?.message || String(error))); }
+    }
+    log('[保存] 本次已触发 ' + triggeredItems.length + '/' + selected.length + ' 张图片保存。浏览器触发不代表已确认写入磁盘。');
   }
 
   function saveBlob(blob, filename, task) {
@@ -602,7 +608,7 @@
     panel.id = 'pud-panel';
     Object.assign(panel.style, {
       position: 'fixed', right: '18px', bottom: '18px', zIndex: '2147483647',
-      width: '300px', maxHeight: '58vh', overflow: 'hidden',
+      width: '300px', maxHeight: '78vh', overflowY: 'auto',
       background: '#171717', color: '#f5f5f5', border: '1px solid #555',
       borderRadius: '12px', boxShadow: '0 4px 24px #0008',
       font: '13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif',
