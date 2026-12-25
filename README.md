@@ -3,7 +3,7 @@
 **A bilingual Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**  
 **面向 Safari、Chrome、Edge 和 Firefox 的双语 Tampermonkey 用户脚本。**
 
-- **Version / 版本:** 0.4.2
+- **Version / 版本:** 0.4.3
 - **Status / 状态:** Early development / 早期开发阶段
 - **Primary target / 首要目标:** macOS Safari + Tampermonkey
 
@@ -49,7 +49,7 @@ On search/profile pages, scroll first to load more results, then click **加入�
 
 ## Filename template / 文件命名模板
 
-The filename template is editable in the panel and is saved locally in the browser. Supported variables: `{artist}`, `{title}`, `{id}`, `{page}`, `{pageCount}`, and `{pageSuffix}`. The default is `{artist} - {title} - {id}{pageSuffix}`. Changes apply immediately to queued and pending-review images, including images whose original Blob has already been retrieved. / 修改后立即应用于排队任务和待审核图片，包括已经获取完原图的图片。文件命名模板保存在当前浏览器本地。支持变量：`{artist}` 作者、`{title}` 标题、`{id}` 作品 ID、`{page}` 页码、`{pageCount}` 总页数、`{pageSuffix}` 多页后缀。默认模板为 `{artist} - {title} - {id}{pageSuffix}`；修改后仅影响之后加入的作品。
+The filename template is editable in the panel and is saved locally in the browser. Supported variables: `{artist}`, `{title}`, `{id}`, `{page}`, `{pageCount}`, and `{pageSuffix}`. The default is `{artist}_{id}_p{page}`. Changes apply immediately to queued and pending-review images, including images whose original Blob has already been retrieved. / 修改后立即应用于排队任务和待审核图片，包括已经获取完原图的图片。文件命名模板保存在当前浏览器本地。支持变量：`{artist}` 作者、`{title}` 标题、`{id}` 作品 ID、`{page}` 页码、`{pageCount}` 总页数、`{pageSuffix}` 多页后缀。默认模板为 `{artist}_{id}_p{page}`；修改后仅影响之后加入的作品。
 
 ## Roadmap / 开发路线
 
