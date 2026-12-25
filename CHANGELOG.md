@@ -1,3 +1,29 @@
+## 0.8.7
+
+### 简体中文
+- 新增浏览器语言自动识别：简体中文显示简体中文，繁体中文显示繁体中文，日文显示日文，其他语言显示英文。
+- 为主要界面、图片管理器控件和状态文案增加四种语言；Pixiv 原始作品标题、作者名和标签保持原样。
+- README 更新为简体中文、繁体中文、日文和英文。
+- 本次仅调整语言识别与文本翻译，不改变下载、筛选、收藏、队列或保存行为。
+
+### 繁體中文
+- 新增瀏覽器語言自動辨識：簡體中文、繁體中文、日文及其他語言分別顯示對應語言。
+- 為主要介面、圖片管理器控制項和狀態文案增加四種語言；Pixiv 原始作品標題、作者名稱和標籤保持原樣。
+- README 更新為簡體中文、繁體中文、日文和英文。
+- 本次僅調整語言辨識與文字翻譯，不變更下載、篩選、收藏、佇列或儲存行為。
+
+### 日本語
+- ブラウザー言語の自動判定を追加。簡体字中国語、繁体字中国語、日本語、それ以外の言語に応じて表示を切り替えます。
+- 主要なUI、画像管理画面の操作項目、状態表示を4言語に翻訳。Pixivの作品タイトル、作者名、タグは原文のまま表示します。
+- READMEを簡体字中国語、繁体字中国語、日本語、英語に更新しました。
+- 今回は言語判定とテキスト翻訳のみで、ダウンロード、フィルター、ブックマーク、キュー、保存動作は変更していません。
+
+### English
+- Add automatic browser-language detection for Simplified Chinese, Traditional Chinese, Japanese, and English for all other languages.
+- Translate the main interface, image-manager controls, and status labels into four languages. Original Pixiv titles, artist names, and tags remain unchanged.
+- Update README in Simplified Chinese, Traditional Chinese, Japanese, and English.
+- This release changes language detection and text only; download, filtering, bookmarking, queue, and save behavior remain unchanged.
+
 ## 0.8.6
 
 ### 简体中文
