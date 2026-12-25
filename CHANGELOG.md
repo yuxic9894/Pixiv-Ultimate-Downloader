@@ -1,3 +1,11 @@
+## 0.8.1
+
+### 简体中文
+- 修复图片管理器中高级筛选面板在清单项目较多时被图片网格挤压或遮挡的问题。固定顶部工具栏和筛选面板的 Flex 尺寸，让图片网格独立滚动；高级筛选展开后始终显示在图片列表上方。
+
+### English
+- Fix the advanced-filter panel being compressed or obscured by the image grid when the manager contains many items. Keep the header, toolbar, and filter panel at stable flex sizes while the image grid scrolls independently.
+
 ## 0.8.0
 
 ### 简体中文
