@@ -1,50 +1,24 @@
-## 0.8.9
-
-### 简体中文
-- 将 v0.8.9 起的新版本许可证改为 PolyForm Noncommercial 1.0.0：允许非商业使用、修改和分享，商业用途须另行取得授权。
-- 新增完整 LICENSE 文件、版权 Required Notice，并更新脚本元数据和 README。
-- v0.8.8 及更早已发布版本继续按其原有 MIT 条款处理；本次授权变更仅向后适用。
-- 不改变下载器功能。
-
-### 繁體中文
-- 自 v0.8.9 起改用 PolyForm Noncommercial 1.0.0：允許非商業使用、修改及分享；商業用途須另外取得授權。
-- 新增完整 LICENSE、版權 Required Notice，並更新腳本中繼資料與 README。
-- v0.8.8 及更早已發布版本仍依其原有 MIT 條款處理；本次授權變更僅向後適用。
-- 不變更下載器功能。
-
-### 日本語
-- v0.8.9以降のライセンスをPolyForm Noncommercial 1.0.0に変更。非商用での使用・改変・共有を許可し、商用利用には別途許可が必要です。
-- LICENSE全文、著作権のRequired Noticeを追加し、スクリプトメタデータとREADMEを更新。
-- v0.8.8以前の公開済みバージョンは、公開時に付属していたMIT条件のままです。この変更はv0.8.9以降にのみ適用されます。
-- ダウンローダーの機能変更はありません。
-
-### English
-- Adopt PolyForm Noncommercial 1.0.0 for v0.8.9 and later: non-commercial use, modification, and sharing are permitted; commercial use requires separate permission.
-- Add the complete LICENSE text and Required Notice; update userscript metadata and README.
-- Previously published versions through v0.8.8 remain governed by the MIT terms that accompanied them. This change applies prospectively only.
-- No downloader functionality changes.
-
 ## 0.8.8
 
 ### 简体中文
-- 为 Greasy Fork 添加简体中文、繁体中文、日文和英文的脚本名称及简介元数据。
-- 添加 GitHub 项目主页和问题反馈链接，并声明 Safari 兼容性（主要开发和测试环境）。
-- 仅更新用户脚本元数据与版本说明，不改变下载器功能。
+- 恢复 MIT License。
+- 保留 Greasy Fork 多语言名称、简介、GitHub 项目主页和问题反馈元数据。
+- 回退许可证变更，不修改下载器功能。
 
 ### 繁體中文
-- 為 Greasy Fork 新增簡體中文、繁體中文、日文和英文的腳本名稱及簡介中繼資料。
-- 新增 GitHub 專案首頁和問題回報連結，並標示 Safari 相容性（主要開發和測試環境）。
-- 僅更新使用者腳本中繼資料與版本說明，不變更下載器功能。
+- 恢復 MIT License。
+- 保留 Greasy Fork 多語言名稱、簡介、GitHub 專案首頁及問題回報中繼資料。
+- 回退授權變更，不修改下載器功能。
 
 ### 日本語
-- Greasy Fork向けに、簡体字中国語、繁体字中国語、日本語、英語のスクリプト名と説明メタデータを追加。
-- GitHubプロジェクトページと問題報告リンクを追加し、Safari互換性を明記（主な開発・テスト環境）。
-- ユーザースクリプトのメタデータとバージョン情報のみを更新し、ダウンローダーの機能は変更していません。
+- MIT Licenseに戻しました。
+- Greasy Fork向けの多言語メタデータ、GitHubプロジェクトページ、問題報告リンクは維持します。
+- ライセンス変更のみを戻し、ダウンローダー機能は変更していません。
 
 ### English
-- Add localized userscript names and descriptions for Simplified Chinese, Traditional Chinese, Japanese, and English on Greasy Fork.
-- Add GitHub homepage and issue-tracker links, and declare Safari compatibility as the primary development and test environment.
-- Update userscript metadata and release documentation only; downloader functionality is unchanged.
+- Restore the MIT License.
+- Keep the localized Greasy Fork metadata and GitHub project/support links.
+- Revert the license change only; downloader functionality remains unchanged.
 
 ## 0.8.7
 
