@@ -7,7 +7,7 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.8.8
+// @version      0.8.9
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
