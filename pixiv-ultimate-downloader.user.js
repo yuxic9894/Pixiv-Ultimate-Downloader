@@ -7,7 +7,7 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.8.11
+// @version      0.8.12
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.11';
+  const VERSION = '0.8.12';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -119,7 +119,7 @@
     manualSaveButton: null, reviewList: null, autoBookmark: true, bookmarkPrivate: true, panel: null, status: null, progress: null,
     log: null, language: LANGUAGE, observer: null, running: false, maxConcurrent: DEFAULT_CONCURRENT,
     previewRail: null, reviewModal: null, reviewGrid: null, reviewFilter: 'all', reviewSort: 'added-desc', logBody: null,
-    pickerActive: false, pickerHoverAnchor: null, pickerReading: new Set(), pickerButton: null,
+    pickerActive: false, pickerHoverAnchor: null, pickerReading: new Set(), pickerButton: null, pickerStyleBackup: new WeakMap(),
     reviewAdvancedFilters: { keywordMode: 'all', keywords: '', scopes: ['title', 'artist', 'id', 'tags', 'filename'], types: ['illustration', 'manga', 'ugoira'], contentRatings: [0, 1, 2], minWidth: '', maxWidth: '', minHeight: '', maxHeight: '', orientations: ['landscape', 'portrait', 'square'] },
   };
 
@@ -995,11 +995,30 @@
 
   function updatePickerAnchor(anchor) {
     if (!anchor) return;
+    const highlighted = state.pickerActive;
+    if (!highlighted) {
+      const original = state.pickerStyleBackup.get(anchor);
+      if (original) {
+        anchor.style.outline = original.outline;
+        anchor.style.outlineOffset = original.outlineOffset;
+        anchor.style.borderRadius = original.borderRadius;
+        state.pickerStyleBackup.delete(anchor);
+      }
+      return;
+    }
+    if (!state.pickerStyleBackup.has(anchor)) {
+      state.pickerStyleBackup.set(anchor, {
+        outline: anchor.style.outline,
+        outlineOffset: anchor.style.outlineOffset,
+        borderRadius: anchor.style.borderRadius,
+      });
+    }
     const id = artworkIdFromUrl(anchor.href);
     const selected = Boolean(id && artworkIsInReview(id));
-    anchor.style.outline = selected ? '3px solid #35c979' : (state.pickerActive && anchor === state.pickerHoverAnchor ? '3px solid #69b7ff' : '');
-    anchor.style.outlineOffset = selected || (state.pickerActive && anchor === state.pickerHoverAnchor) ? '2px' : '';
-    anchor.style.borderRadius = selected || (state.pickerActive && anchor === state.pickerHoverAnchor) ? '4px' : '';
+    const hovered = anchor === state.pickerHoverAnchor;
+    anchor.style.outline = selected ? '3px solid #35c979' : (hovered ? '3px solid #69b7ff' : '');
+    anchor.style.outlineOffset = selected || hovered ? '2px' : '';
+    anchor.style.borderRadius = selected || hovered ? '4px' : '';
   }
 
   function refreshPickerArtwork(id) {
@@ -1010,9 +1029,9 @@
 
   function setPickerActive(active) {
     state.pickerActive = Boolean(active);
-    if (!state.pickerActive && state.pickerHoverAnchor) {
-      updatePickerAnchor(state.pickerHoverAnchor);
+    if (!state.pickerActive) {
       state.pickerHoverAnchor = null;
+      document.querySelectorAll('a[href*="/artworks/"]').forEach(anchor => updatePickerAnchor(anchor));
     }
     if (state.pickerButton) {
       state.pickerButton.style.background = state.pickerActive ? '#176b43' : '#303030';
@@ -1157,14 +1176,14 @@
       saveNextButton,
       (() => {
         const group = document.createElement('div');
-        group.style.cssText = 'display:flex;gap:6px;grid-column:1/-1;min-width:0;';
+        group.style.cssText = 'display:flex;align-items:stretch;gap:6px;width:100%;min-width:0;';
         const collectButton = button(t('collect'), async () => {
           const id = artworkIdFromUrl(location.href);
           if (id) await addCurrentArtwork(); else await addVisibleWorks();
         });
-        collectButton.style.flex = '1';
+        collectButton.style.cssText += ';flex:1;min-width:0;';
         const pickerButton = button('⌖', () => setPickerActive(!state.pickerActive));
-        pickerButton.style.cssText += ';width:42px;min-width:42px;padding:6px;font-size:22px;line-height:1;';
+        pickerButton.style.cssText += ';width:42px;min-width:42px;flex:none;padding:8px 9px;font-size:18px;line-height:normal;';
         pickerButton.setAttribute('aria-label', '鼠标拾取作品');
         pickerButton.title = '鼠标拾取作品：左键切换加入/移除，右键退出';
         state.pickerButton = pickerButton;
