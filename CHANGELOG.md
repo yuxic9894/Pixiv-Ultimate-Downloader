@@ -1,3 +1,13 @@
+## 0.8.4
+
+### 简体中文
+- 将「重置筛选」移出图片尺寸卡片，放回高级筛选面板内部的独立底部操作行，并靠右对齐。
+- 将清单数量更新纳入统一的状态渲染：每次加入图片、删除记录、调整选择或更新队列状态时，均同步刷新实际清单数量，不再等待点击「保存所选图片」。
+
+### English
+- Move Reset Filters out of the dimensions card into a separate, right-aligned footer row within the advanced-filter panel.
+- Update the list counter through the shared queue/status rendering path so additions, removals, selection changes, and queue updates refresh the actual count immediately without waiting for Save Selected Images.
+
 ## 0.8.3
 
 ### 简体中文
