@@ -111,10 +111,10 @@
   if (Number.isInteger(savedSettings.maxConcurrent)) state.maxConcurrent = Math.min(MAX_CONCURRENT_LIMIT, Math.max(1, savedSettings.maxConcurrent));
   else if (!isSafariBrowser()) state.maxConcurrent = 4;
   if (typeof savedSettings.filenameTemplate === 'string' && savedSettings.filenameTemplate !== '{artist} - {title} - {id}{pageSuffix}') state.filenameTemplate = savedSettings.filenameTemplate;
+  else state.filenameTemplate = '{artist}_{id}_p{page}';
   if (typeof savedSettings.autoBookmark === 'boolean') state.autoBookmark = savedSettings.autoBookmark;
   if (typeof savedSettings.bookmarkPrivate === 'boolean') state.bookmarkPrivate = savedSettings.bookmarkPrivate;
   state.zipMode = Boolean(savedSettings.zipMode);
-  else state.filenameTemplate = '{artist}_{id}_p{page}';
   function persistSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ maxConcurrent: state.maxConcurrent, filenameTemplate: state.filenameTemplate, autoBookmark: state.autoBookmark, bookmarkPrivate: state.bookmarkPrivate, zipMode: state.zipMode })); } catch { /* storage may be unavailable */ }
   }
