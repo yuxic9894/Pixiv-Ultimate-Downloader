@@ -3,7 +3,7 @@
 **A bilingual Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**  
 **面向 Safari、Chrome、Edge 和 Firefox 的双语 Tampermonkey 用户脚本。**
 
-- **Version / 版本:** 0.6.0
+- **Version / 版本:** 0.7.0
 - **Status / 状态:** Early development / 早期开发阶段
 - **Primary target / 首要目标:** macOS Safari + Tampermonkey
 
@@ -14,7 +14,7 @@
 - 简体中文界面。 / Simplified Chinese interface.
 - Add works with one context-aware button; only artwork metadata and thumbnails are collected. Original images are requested only after you click Save Selected Images. / 使用一个上下文感知按钮加入作品；此阶段只读取作品信息和缩略图，点击“保存所选图片”后才请求原图。
 - The visual review list shows thumbnails, work metadata, filenames, keep checkboxes, per-image removal, and an individual transfer progress bar while an original is being fetched. Progress events update the existing card without rebuilding the whole review grid. / 原图下载前即可在可视化审核列表查看缩略图、作品信息和文件名，并支持勾选保留或逐张删除；获取原图时每张图片单独显示传输进度条；进度事件只更新对应图片，不再反复重建整个审核列表。
-- The image manager supports sorting, select all, invert selection, clear selection, category counts, and confirmed bulk deletion. Deleting a record removes it from the manager and releases its cached Blob; it does not delete files already saved to disk. / 图片管理器支持排序、全选、反选、清空选择、分类数量统计和二次确认的批量删除。删除记录只会从管理器移除并释放缓存 Blob，不会删除已经保存到磁盘的文件。\n- Click **保存所选图片** to fetch selected originals and trigger browser saves; automatically bookmark each artwork after the save is triggered. / 点击“保存所选图片”后才获取所选原图并触发浏览器保存；保存触发后自动收藏对应作品。
+- The image manager displays original image dimensions (width × height in pixels) and file size. Dimensions come from Pixiv metadata when available, with image decoding as a fallback; file size appears after the original image has been fetched. / 图片管理器显示原图宽高（像素）和文件大小。优先读取 Pixiv 元数据，缺失时尝试解码原图获取尺寸；文件大小在原图获取完成后显示。\n- The image manager supports sorting, select all, invert selection, clear selection, category counts, and confirmed bulk deletion. Deleting a record removes it from the manager and releases its cached Blob; it does not delete files already saved to disk. / 图片管理器支持排序、全选、反选、清空选择、分类数量统计和二次确认的批量删除。删除记录只会从管理器移除并释放缓存 Blob，不会删除已经保存到磁盘的文件。\n- Click **保存所选图片** to fetch selected originals and trigger browser saves; automatically bookmark each artwork after the save is triggered. / 点击“保存所选图片”后才获取所选原图并触发浏览器保存；保存触发后自动收藏对应作品。
 - Retrieve each work's own title and artist name for filenames. / 读取每个作品自己的标题和作者名，用于文件命名。
 - Queue, pause/resume, duplicate URL suppression, Safari runs at no more than two concurrent original-image requests (four by default in other browsers), configurable from 1 to 12; Safari's effective cap remains two for stability, and progress counters. / 下载队列、暂停/继续、重复 URL 过滤、Safari 原图请求最多同时 2 路（其他浏览器默认 4 路），并提供队列统计；Safari 会限制实际并发上限以提高稳定性。
 - Pixiv image requests include the required Pixiv Referer and are downloaded as a Blob. / 图片请求附带 Pixiv 所需 Referer，并通过 Blob 下载。
