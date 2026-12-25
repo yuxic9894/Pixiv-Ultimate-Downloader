@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.2.7
+// @version      0.2.8
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.2.7';
+  const VERSION = '0.2.8';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const MAX_CONCURRENT = 2;
   const LANG_KEY = 'pud-language';
@@ -96,7 +96,7 @@
 
   const state = {
     queue: [], active: 0, done: 0, failed: 0, paused: false,
-    seen: new Set(), reading: new Set(), pendingSave: [], panel: null, status: null, progress: null,
+    seen: new Set(), reading: new Set(), pendingSave: [], manualSaveButton: null, panel: null, status: null, progress: null,
     log: null, language: 'en', observer: null, running: false,
   };
 
@@ -209,14 +209,27 @@
     return [...ids];
   }
 
+  function isSafariBrowser() {
+    const ua = navigator.userAgent || '';
+    return /Safari\\//.test(ua) && !/(Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS)/.test(ua);
+  }
+
+  function renderSaveQueue() {
+    if (!state.manualSaveButton) return;
+    state.manualSaveButton.textContent = '保存下一张（' + state.pendingSave.length + '）';
+    state.manualSaveButton.disabled = state.pendingSave.length === 0;
+    state.manualSaveButton.style.opacity = state.pendingSave.length ? '1' : '0.55';
+  }
+
   function manualSavePending() {
-    const item = state.pendingSave.shift();
+    const item = state.pendingSave[0];
     if (!item) {
       log('[手动保存] 当前没有等待保存的图片。');
       return;
     }
+    let objectUrl;
     try {
-      const objectUrl = URL.createObjectURL(item.blob);
+      objectUrl = URL.createObjectURL(item.blob);
       const anchor = document.createElement('a');
       anchor.href = objectUrl;
       anchor.download = item.filename;
@@ -224,16 +237,25 @@
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      log('[手动保存] 已通过用户点击触发 Safari 原生保存：' + item.filename);
+      state.pendingSave.shift();
+      log('[手动保存] 已触发 Safari 原生保存：' + item.filename);
       setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
-      if (state.pendingSave.length) log('[手动保存] 还有 ' + state.pendingSave.length + ' 张图片等待保存。');
+      renderSaveQueue();
+      item.resolve();
     } catch (error) {
-      state.pendingSave.unshift(item);
-      log('[手动保存] 触发失败：' + (error?.message || String(error)));
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      log('[手动保存] 触发失败，图片仍保留在队列：' + (error?.message || String(error)));
     }
   }
 
   function saveBlob(blob, filename) {
+    if (isSafariBrowser()) {
+      return new Promise((resolve) => {
+        state.pendingSave.push({ blob, filename, resolve });
+        log('[保存队列] 已暂存：' + filename + '。请点击“保存下一张”触发 Safari 原生保存。');
+        renderSaveQueue();
+      });
+    }
     return new Promise((resolve, reject) => {
       if (typeof GM_download !== 'function') {
         reject(new Error(t('noGM')));
@@ -337,6 +359,7 @@
     state.status.textContent = t('status', {
       q: state.queue.length, a: state.active, d: state.done, f: state.failed,
     }) + (state.paused ? t('paused') : '');
+    renderSaveQueue();
     const total = state.queue.length + state.active + state.done + state.failed;
     const finished = state.done + state.failed;
     state.progress.textContent = t('progress', { p: total ? Math.round(finished / total * 100) : 0 });
@@ -470,7 +493,12 @@
       overflowY: 'auto', overflowWrap: 'anywhere', color: '#ccc', fontSize: '11px',
     });
 
+    const saveNextButton = button('保存下一张（0）', manualSavePending);
+    saveNextButton.disabled = true;
+    saveNextButton.style.opacity = '0.55';
+    state.manualSaveButton = saveNextButton;
     controls.append(
+      saveNextButton,
       button(t('current'), addCurrentArtwork),
       button(t('scan'), addVisibleWorks),
       button(t('pause'), () => {
@@ -479,7 +507,6 @@
         renderStatus();
         if (!state.paused) pump();
       }),
-      button(t('manualSave'), manualSavePending),
       button(t('clear'), () => logBox.replaceChildren()),
       button(t('hide'), () => { panel.remove(); state.panel = null; }),
     );
@@ -488,6 +515,7 @@
     document.body.append(panel);
     Object.assign(state, { panel, status, progress, log: logBox });
     renderStatus();
+    log('[诊断] 浏览器类型：' + (isSafariBrowser() ? 'Safari 原生保存队列' : 'GM_download') + '。');
     log(t('started'));
     log(t('safari'));
     log(t('ready'));
