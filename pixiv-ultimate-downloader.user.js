@@ -282,6 +282,8 @@
     item.status = 'removed';
     const index = state.pendingSave.indexOf(item);
     if (index >= 0) state.pendingSave.splice(index, 1);
+    const reviewIndex = state.reviewItems.indexOf(item);
+    if (reviewIndex >= 0) state.reviewItems.splice(reviewIndex, 1);
     state.seen.delete(item.url);
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
     item.resolve(false);
