@@ -1,21 +1,3 @@
-## 0.8.14
-
-### 简体中文
-- 加大拾取模式下作品缩略图的高亮边框，并增加同色阴影，改善边框过小或不明显的问题。
-- 将 ⌖ 拾取按钮调整为固定 42×42 px 正方形，并通过独立图标元素进行居中定位。
-
-### 繁體中文
-- 加大拾取模式下作品縮圖的高亮邊框，並增加同色陰影，改善邊框過小或不明顯的問題。
-- 將 ⌖ 拾取按鈕調整為固定 42×42 px 正方形，並使用獨立圖示元素置中。
-
-### 日本語
-- サムネイルのハイライト枠を太く大きくし、同色のシャドウを追加して視認性を向上。
-- ⌖ ボタンを固定 42×42 px の正方形にし、専用要素でアイコンを中央配置。
-
-### English
-- Make thumbnail highlights thicker and larger, with an additional matching shadow for visibility.
-- Set the picker button to a fixed 42×42 px square and center its glyph using a dedicated element.
-
 ## 0.8.13
 
 ### 简体中文
