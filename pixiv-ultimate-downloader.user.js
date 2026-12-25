@@ -7,7 +7,7 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.8.14
+// @version      0.8.13
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.14';
+  const VERSION = '0.8.13';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -1003,7 +1003,6 @@
         image.style.outline = original.outline;
         image.style.outlineOffset = original.outlineOffset;
         image.style.borderRadius = original.borderRadius;
-        image.style.boxShadow = original.boxShadow;
         state.pickerStyleBackup.delete(image);
       }
       return;
@@ -1013,17 +1012,14 @@
         outline: image.style.outline,
         outlineOffset: image.style.outlineOffset,
         borderRadius: image.style.borderRadius,
-        boxShadow: image.style.boxShadow,
       });
     }
     const id = artworkIdFromUrl(anchor.href);
     const selected = Boolean(id && artworkIsInReview(id));
     const hovered = anchor === state.pickerHoverAnchor;
-    const color = selected ? '#35c979' : (hovered ? '#69b7ff' : '');
-    image.style.outline = color ? '4px solid ' + color : '';
-    image.style.outlineOffset = selected || hovered ? '3px' : '';
-    image.style.borderRadius = selected || hovered ? '6px' : '';
-    image.style.boxShadow = selected ? '0 0 0 2px #35c979' : (hovered ? '0 0 0 2px #69b7ff' : '');
+    image.style.outline = selected ? '3px solid #35c979' : (hovered ? '3px solid #69b7ff' : '');
+    image.style.outlineOffset = selected || hovered ? '2px' : '';
+    image.style.borderRadius = selected || hovered ? '4px' : '';
   }
 
   function refreshPickerArtwork(id) {
@@ -1187,12 +1183,8 @@
           if (id) await addCurrentArtwork(); else await addVisibleWorks();
         });
         collectButton.style.cssText += ';flex:1;min-width:0;';
-        const pickerButton = button('', () => setPickerActive(!state.pickerActive));
-        pickerButton.style.cssText += ';width:42px;min-width:42px;height:42px;min-height:42px;max-height:42px;flex:0 0 42px;align-self:center;display:grid;place-items:center;box-sizing:border-box;padding:0;font-size:20px;line-height:1;';
-        const pickerGlyph = document.createElement('span');
-        pickerGlyph.textContent = '⌖';
-        pickerGlyph.style.cssText = 'display:block;line-height:1;transform:translateY(1px);';
-        pickerButton.append(pickerGlyph);
+        const pickerButton = button('⌖', () => setPickerActive(!state.pickerActive));
+        pickerButton.style.cssText += ';width:42px;min-width:42px;flex:none;align-self:stretch;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0;font-size:20px;line-height:1;';
         pickerButton.setAttribute('aria-label', '鼠标拾取作品');
         pickerButton.title = '鼠标拾取作品：左键切换加入/移除，右键退出';
         state.pickerButton = pickerButton;
