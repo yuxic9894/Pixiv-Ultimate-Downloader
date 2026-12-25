@@ -3,7 +3,7 @@
 **A bilingual Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**  
 **面向 Safari、Chrome、Edge 和 Firefox 的双语 Tampermonkey 用户脚本。**
 
-- **Version / 版本:** 0.8.3
+- **Version / 版本:** 0.8.4
 - **Status / 状态:** Early development / 早期开发阶段
 - **Primary target / 首要目标:** macOS Safari + Tampermonkey
 
