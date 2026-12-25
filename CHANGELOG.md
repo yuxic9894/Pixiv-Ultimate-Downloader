@@ -1,3 +1,29 @@
+## 0.8.9
+
+### 简体中文
+- 将 v0.8.9 起的新版本许可证改为 PolyForm Noncommercial 1.0.0：允许非商业使用、修改和分享，商业用途须另行取得授权。
+- 新增完整 LICENSE 文件、版权 Required Notice，并更新脚本元数据和 README。
+- v0.8.8 及更早已发布版本继续按其原有 MIT 条款处理；本次授权变更仅向后适用。
+- 不改变下载器功能。
+
+### 繁體中文
+- 自 v0.8.9 起改用 PolyForm Noncommercial 1.0.0：允許非商業使用、修改及分享；商業用途須另外取得授權。
+- 新增完整 LICENSE、版權 Required Notice，並更新腳本中繼資料與 README。
+- v0.8.8 及更早已發布版本仍依其原有 MIT 條款處理；本次授權變更僅向後適用。
+- 不變更下載器功能。
+
+### 日本語
+- v0.8.9以降のライセンスをPolyForm Noncommercial 1.0.0に変更。非商用での使用・改変・共有を許可し、商用利用には別途許可が必要です。
+- LICENSE全文、著作権のRequired Noticeを追加し、スクリプトメタデータとREADMEを更新。
+- v0.8.8以前の公開済みバージョンは、公開時に付属していたMIT条件のままです。この変更はv0.8.9以降にのみ適用されます。
+- ダウンローダーの機能変更はありません。
+
+### English
+- Adopt PolyForm Noncommercial 1.0.0 for v0.8.9 and later: non-commercial use, modification, and sharing are permitted; commercial use requires separate permission.
+- Add the complete LICENSE text and Required Notice; update userscript metadata and README.
+- Previously published versions through v0.8.8 remain governed by the MIT terms that accompanied them. This change applies prospectively only.
+- No downloader functionality changes.
+
 ## 0.8.8
 
 ### 简体中文
