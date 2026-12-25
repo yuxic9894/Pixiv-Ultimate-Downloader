@@ -97,7 +97,7 @@
   const state = {
     queue: [], active: 0, done: 0, failed: 0, skipped: 0, paused: false,
     seen: new Set(), reading: new Set(), pendingSave: [], reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
-    manualSaveButton: null, reviewList: null, autoBookmark: true, panel: null, status: null, progress: null,
+    manualSaveButton: null, reviewList: null, autoBookmark: true, bookmarkPrivate: true, panel: null, status: null, progress: null,
     log: null, language: 'en', observer: null, running: false,
   };
 
@@ -300,7 +300,7 @@
       const response = await fetch('/ajax/illusts/bookmarks/add', {
         method: 'POST', credentials: 'same-origin',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json; charset=utf-8', 'x-csrf-token': token },
-        body: JSON.stringify({ illust_id: task.id, restrict: 0, comment: '', tags: [] }),
+        body: JSON.stringify({ illust_id: task.id, restrict: state.bookmarkPrivate ? 1 : 0, comment: '', tags: [] }),
       });
       if (!response.ok) throw new Error('收藏请求 HTTP ' + response.status);
       const data = await response.json();
@@ -593,6 +593,12 @@
     autoBookmarkCheck.type = 'checkbox'; autoBookmarkCheck.checked = true;
     autoBookmarkCheck.addEventListener('change', () => { state.autoBookmark = autoBookmarkCheck.checked; });
     autoBookmarkLabel.append(autoBookmarkCheck, document.createTextNode('保存成功后自动收藏作品'));
+    const privateBookmarkLabel = document.createElement('label');
+    privateBookmarkLabel.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:12px;color:#ddd;';
+    const privateBookmarkCheck = document.createElement('input');
+    privateBookmarkCheck.type = 'checkbox'; privateBookmarkCheck.checked = true;
+    privateBookmarkCheck.addEventListener('change', () => { state.bookmarkPrivate = privateBookmarkCheck.checked; });
+    privateBookmarkLabel.append(privateBookmarkCheck, document.createTextNode('使用私密收藏（推荐）'));
     controls.append(
       saveNextButton,
       button(t('collect'), async () => {
@@ -613,7 +619,7 @@
     reviewTitle.style.cssText = 'padding:8px 10px 4px;font-weight:700;border-top:1px solid #444;';
     const reviewList = document.createElement('div');
     reviewList.style.cssText = 'max-height:34vh;overflow-y:auto;';
-    panel.append(header, controls, autoBookmarkLabel, status, reviewTitle, reviewList, logBox);
+    panel.append(header, controls, autoBookmarkLabel, privateBookmarkLabel, status, reviewTitle, reviewList, logBox);
     document.body.append(panel);
     Object.assign(state, { panel, status, progress, log: logBox, reviewList });
     renderStatus();
