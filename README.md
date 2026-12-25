@@ -3,7 +3,7 @@
 **A bilingual Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**  
 **面向 Safari、Chrome、Edge 和 Firefox 的双语 Tampermonkey 用户脚本。**
 
-- **Version / 版本:** 0.4.9
+- **Version / 版本:** 0.5.0
 - **Status / 状态:** Early development / 早期开发阶段
 - **Primary target / 首要目标:** macOS Safari + Tampermonkey
 
@@ -37,7 +37,7 @@ https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv
 | English | 简体中文 |
 |---|---|
 | Add works: on an artwork page, adds that work; on other Pixiv pages, collects artwork links currently in the page DOM. Only metadata and thumbnails are collected; no original-image request starts yet. | 加入作品：作品详情页加入当前作品，其他 Pixiv 页面收集当前 DOM 中的作品链接；加入后只读取作品信息和缩略图，不会请求原图。 |
-| Review images: inspect thumbnails, keep selected files, or remove unwanted files. | 审核图片：查看缩略图，勾选需要保留的图片，删除不需要的图片。 |
+| Review images: inspect thumbnails, keep selected files, or remove unwanted files. Click Close or the dark backdrop outside the manager to dismiss it; clicks inside the manager do not close it. | 审核图片：查看缩略图，勾选需要保留的图片，删除不需要的图片。点击“关闭”或图片管理窗口外的暗色空白区域即可关闭；点击窗口内部不会关闭。 |
 | Save selected images: batch-triggers browser saves for selected images. Saved items remain selectable and can be triggered again; the script logs when an item has been saved before. | 保存所选图片：批量触发已选图片保存。已触发保存的图片仍保留勾选框，可以再次或多次保存；重复保存时会在日志中提示。 |
 | Pause / Resume: stops starting new tasks; active downloads may finish. | 暂停 / 继续：暂停启动新任务，已经开始的下载可能继续完成。 |
 | 界面目前仅提供简体中文。 |
