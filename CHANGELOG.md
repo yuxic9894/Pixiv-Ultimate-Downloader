@@ -1,3 +1,15 @@
+## 0.7.0
+
+### 简体中文
+- 图片管理器新增原图信息：显示原图宽度、高度（像素）和文件大小。
+- 宽高优先读取 Pixiv 作品数据；如果接口没有提供，则在原图获取后尝试从图片本身读取。
+- 文件大小在原图 Blob 获取完成后显示，获取前标记为“尚未获取”，不额外发起 HEAD 请求或提前下载原图。
+
+### English
+- Show original image width, height (pixels), and file size in the image manager.
+- Dimensions are taken from Pixiv artwork metadata first; if unavailable, they are read from the fetched original image.
+- File size is displayed after the original Blob has been received. Before that, it is marked as unavailable; no extra HEAD request or premature original-image download is made.
+
 ## 0.6.0
 
 ### 简体中文
