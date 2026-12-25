@@ -1,20 +1,21 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.2.0
+// @version      0.2.1
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
 // @author       yuxic9894
 // @match        https://www.pixiv.net/*
 // @run-at       document-idle
 // @grant        GM_download
 // @connect      pximg.net
+// @connect      i.pximg.net
 // @license      MIT
 // ==/UserScript==
 
 (() => {
   'use strict';
 
-  const VERSION = '0.2.0';
+  const VERSION = '0.2.1';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const MAX_CONCURRENT = 2;
   const LANG_KEY = 'pud-language';
@@ -41,6 +42,8 @@
       noPages: 'No page data returned for work {id}.',
       noImage: 'No usable image URL on page {page}.',
       noGM: 'GM_download is unavailable. Check Tampermonkey permissions.',
+      noXHR: 'GM_xmlhttpRequest is unavailable. Update Tampermonkey and check script permissions.',
+      emptyImage: 'Pixiv returned an empty image file.',
       noAccess: 'The original image could not be downloaded. Check Pixiv access and Tampermonkey permissions.',
       readFailed: 'Could not read work {id}: {reason}',
       nav: 'Page navigation detected: {path}',
@@ -73,6 +76,8 @@
       noPages: '作品 {id} 没有返回页面数据。',
       noImage: '第 {page} 页没有可用图片地址。',
       noGM: 'GM_download 不可用，请检查 Tampermonkey 权限。',
+      noXHR: 'GM_xmlhttpRequest 不可用，请更新 Tampermonkey 并检查脚本权限。',
+      emptyImage: 'Pixiv 返回了空图片文件。',
       noAccess: '原图下载失败，请检查 Pixiv 访问权限和 Tampermonkey 权限。',
       readFailed: '读取作品 {id} 失败：{reason}',
       nav: '检测到页面导航：{path}',
@@ -171,19 +176,62 @@
     return [...ids];
   }
 
-  function download(task) {
+  function saveBlob(blob, filename) {
     return new Promise((resolve, reject) => {
       if (typeof GM_download !== 'function') {
         reject(new Error(t('noGM')));
         return;
       }
+      // Tampermonkey supports Blob downloads in GM_download since v5.4.6226.
       GM_download({
-        url: task.url,
-        name: task.filename,
+        url: blob,
+        name: filename,
         saveAs: false,
         onload: resolve,
-        onerror: (error) => reject(new Error(error?.error || t('noAccess'))),
-        ontimeout: () => reject(new Error('Timeout')),
+        onerror: (error) => {
+          const reason = error?.error || 'unknown';
+          const details = error?.details ? ': ' + error.details : '';
+          reject(new Error(reason + details));
+        },
+        ontimeout: () => reject(new Error('Download timed out')),
+      });
+    });
+  }
+
+  function download(task) {
+    return new Promise((resolve, reject) => {
+      if (typeof GM_xmlhttpRequest !== 'function') {
+        reject(new Error(t('noXHR')));
+        return;
+      }
+      // Pixiv's image CDN applies hotlink protection and expects a Pixiv Referer.
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url: task.url,
+        responseType: 'blob',
+        headers: { Referer: 'https://www.pixiv.net/' },
+        timeout: 60000,
+        onload: async (response) => {
+          if (response.status < 200 || response.status >= 300) {
+            reject(new Error('Image server HTTP ' + response.status));
+            return;
+          }
+          const blob = response.response;
+          if (!(blob instanceof Blob) || blob.size === 0) {
+            reject(new Error(t('emptyImage')));
+            return;
+          }
+          try {
+            await saveBlob(blob, task.filename);
+            resolve();
+          } catch (error) {
+            reject(error);
+          }
+        },
+        onerror: (response) => reject(new Error(
+          'Image request failed' + (response?.status ? ' (HTTP ' + response.status + ')' : '')
+        )),
+        ontimeout: () => reject(new Error('Image request timed out')),
       });
     });
   }
