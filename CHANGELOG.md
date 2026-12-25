@@ -1,3 +1,17 @@
+## 0.8.16
+
+### 简体中文
+- 撤销 v0.8.15 的拾取器正方形尺寸调整，恢复原来的按钮宽度和布局。
+
+### 繁體中文
+- 撤銷 v0.8.15 的拾取器正方形尺寸調整，恢復原本的按鈕寬度與配置。
+
+### 日本語
+- v0.8.15 の正方形サイズ変更を取り消し、以前のボタン幅とレイアウトに戻しました。
+
+### English
+- Revert the square picker-button sizing introduced in v0.8.15 and restore the previous width and layout.
+
 ## 0.8.15
 
 ### 简体中文
