@@ -1,3 +1,25 @@
+## 0.8.10
+
+### 简体中文
+- 图片管理器中的 R-18、R-18G 作品现在会在作品标题旁显示醒目的分级标签。
+- 全年龄作品不额外显示标签，保持列表简洁。
+- 分级标签仅作识别提示，不改变筛选和下载行为。
+
+### 繁體中文
+- 圖片管理器中的 R-18、R-18G 作品會在作品標題旁顯示分級標籤。
+- 全年齡作品不額外顯示標籤，保持清單簡潔。
+- 分級標籤僅供識別，不改變篩選與下載行為。
+
+### 日本語
+- 画像管理画面で、R-18・R-18G作品のタイトル横にレーティングラベルを表示します。
+- 全年齢作品にはラベルを表示せず、一覧をすっきり保ちます。
+- ラベル表示のみの変更で、フィルターやダウンロード動作には影響しません。
+
+### English
+- Show R-18 and R-18G rating badges beside artwork titles in the image manager.
+- General-audience works remain unbadged to keep the list uncluttered.
+- Display-only change; filtering and download behavior are unchanged.
+
 ## 0.8.9
 
 ### 简体中文
