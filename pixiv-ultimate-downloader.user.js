@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.4.1
+// @version      0.4.2
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.4.1';
+  const VERSION = '0.4.2';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 4;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -124,7 +124,15 @@
 
   function refreshQueuedFilenames() {
     for (const task of state.queue) task.filename = formatFilename(task, task.extension);
+    // Images may already have finished downloading and be waiting in the review
+    // queue. Refresh those filenames too, otherwise the save action keeps the
+    // filename captured when the Blob was created.
+    for (const item of state.pendingSave) item.filename = formatFilename(item, item.extension);
+    for (const item of state.reviewItems) {
+      if (item.status === 'pending') item.filename = formatFilename(item, item.extension);
+    }
     renderStatus();
+    renderReviewList();
   }
   const t = (key, values = {}) => {
     let value = TEXT[state.language][key] || TEXT.en[key] || key;
@@ -331,28 +339,65 @@
   }
 
   function readTokenFromDocument(doc) {
-    const globalData = doc.querySelector('meta#meta-global-data')?.content || doc.querySelector('meta[name="meta-global-data"]')?.content || '';
+    // Legacy Pixiv global-data meta tag.
+    const globalData = doc.querySelector('#meta-global-data, meta[name="global-data"], meta[name="meta-global-data"]')?.content || '';
     if (globalData) {
-      try { const parsed = JSON.parse(globalData); if (parsed?.token) return parsed.token; } catch { /* try other token sources */ }
+      try {
+        const parsed = JSON.parse(globalData);
+        if (parsed?.token) return parsed.token;
+      } catch { /* try Next.js and script fallbacks */ }
+    }
+
+    // Current Pixiv Next.js payload:
+    // props.pageProps.serverSerializedPreloadedState.api.token
+    const nextData = doc.querySelector('#__NEXT_DATA__')?.textContent || '';
+    if (nextData) {
+      try {
+        const parsed = JSON.parse(nextData);
+        const serialized = parsed?.props?.pageProps?.serverSerializedPreloadedState;
+        const preloaded = typeof serialized === 'string' ? JSON.parse(serialized) : serialized;
+        if (preloaded?.api?.token) return preloaded.api.token;
+        if (preloaded?.token) return preloaded.token;
+      } catch { /* try script fallbacks */ }
+    }
+
+    const scriptText = [...doc.scripts].map(script => script.textContent || '').join('\n');
+    const patterns = [
+      /pixiv\.context\.token\s*=\s*["']([^"']+)["']/,
+      /(?:^|[;\s])token\s*[:=]\s*["']([A-Za-z0-9_-]{16,})["']/,
+    ];
+    for (const pattern of patterns) {
+      const match = scriptText.match(pattern);
+      if (match?.[1]) return match[1];
     }
     const csrfMeta = doc.querySelector('meta[name="csrf-token"]')?.content;
-    if (csrfMeta) return csrfMeta;
-    const scriptText = [...doc.scripts].map(script => script.textContent || '').join('\n');
-    const match = scriptText.match(/pixiv\.context\.token\s*=\s*["']([^"']+)["']/);
-    return match?.[1] || '';
+    return csrfMeta || '';
   }
 
   async function getPixivCsrfToken() {
     const direct = readTokenFromDocument(document) || window.pixiv?.context?.token || window.globalData?.token || '';
     if (direct) return direct;
-    // Pixiv sometimes exposes the token only in the server-rendered page metadata.
-    const response = await fetch(location.href, { credentials: 'include', headers: { Accept: 'text/html' } });
-    if (!response.ok) throw new Error('读取 Pixiv 页面 Token 失败：HTTP ' + response.status);
-    const html = await response.text();
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const token = readTokenFromDocument(doc);
-    if (!token) throw new Error('页面中没有找到 Pixiv CSRF Token（meta-global-data / pixiv.context.token）');
-    return token;
+
+    // Request Pixiv's homepage first: the current page may be an SPA route
+    // whose server response omits the bootstrap payload.
+    const candidates = [location.origin + '/', location.href];
+    let lastStatus = '';
+    for (const url of candidates) {
+      const response = await fetch(url, {
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { Accept: 'text/html,application/xhtml+xml' },
+      });
+      if (!response.ok) {
+        lastStatus = 'HTTP ' + response.status;
+        continue;
+      }
+      const html = await response.text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const token = readTokenFromDocument(doc);
+      if (token) return token;
+    }
+    throw new Error('无法从当前页面或 Pixiv 首页读取 CSRF Token' + (lastStatus ? '（' + lastStatus + '）' : '') + '。请确认已登录 Pixiv 后刷新页面。');
   }
 
   async function bookmarkArtwork(task) {
@@ -360,6 +405,7 @@
     if (state.bookmarkPromises.has(task.id)) return state.bookmarkPromises.get(task.id);
     const promise = (async () => {
       const token = await getPixivCsrfToken();
+      if (!token) throw new Error('Pixiv CSRF Token 为空');
       const response = await fetch('/ajax/illusts/bookmarks/add', {
         method: 'POST', credentials: 'same-origin',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json; charset=utf-8', 'x-csrf-token': token },
@@ -386,6 +432,9 @@
     for (const item of selected) {
       let objectUrl;
       try {
+        // Apply the latest template at the exact point the browser save is
+        // triggered, including images already sitting in the review queue.
+        item.filename = formatFilename(item, item.extension);
         objectUrl = URL.createObjectURL(item.blob);
         const anchor = document.createElement('a');
         anchor.href = objectUrl; anchor.download = item.filename; anchor.style.display = 'none';
