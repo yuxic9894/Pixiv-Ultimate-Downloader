@@ -2,8 +2,14 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.8.17
+- **Version:** 0.8.18
 - **Primary target:** macOS Safari + Tampermonkey
+
+## v0.8.18 picker selection display
+
+Remove thumbnail highlighting for both selected and hovered artworks while keeping mouse-picking selection and toggle behavior unchanged.
+
+移除拾取模式下已选作品和鼠标悬停作品的缩略图高亮，保留原有的拾取、加入和移除功能。
 
 ## v0.8.17 picker icon alignment
 
