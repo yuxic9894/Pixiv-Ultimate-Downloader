@@ -1,3 +1,13 @@
+## 0.8.5
+
+### 简体中文
+- 将运行日志的清空按钮移动到日志标题栏，放在「收起」按钮左侧。
+- 按钮文案由「清空日志」简化为「清空」；点击后仅清除当前日志内容，不影响下载任务和其他状态。
+
+### English
+- Move the log-clear action into the runtime-log header, immediately to the left of the Collapse button.
+- Shorten its Chinese label from “清空日志” to “清空”. Clearing the visible log does not affect downloads or other state.
+
 ## 0.8.4
 
 ### 简体中文
