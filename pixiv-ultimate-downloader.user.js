@@ -312,11 +312,15 @@
         check.type = 'checkbox'; check.checked = item.selected;
         check.addEventListener('change', () => { item.selected = check.checked; renderSaveQueue(); });
         label.append(check, document.createTextNode('保留'));
-        const remove = document.createElement('button');
-        remove.textContent = '删除';
-        remove.style.cssText = 'border:0;background:none;color:#ff7777;padding:0;cursor:pointer;';
-        remove.addEventListener('click', () => removeReviewItem(item));
-        actions.append(label, remove); body.append(actions);
+        actions.append(label);
+        if (item.status === 'pending') {
+          const remove = document.createElement('button');
+          remove.textContent = '删除';
+          remove.style.cssText = 'border:0;background:none;color:#ff7777;padding:0;cursor:pointer;';
+          remove.addEventListener('click', () => removeReviewItem(item));
+          actions.append(remove);
+        }
+        body.append(actions);
       }
       image.style.cursor = 'zoom-in'; image.addEventListener('click', () => window.open(item.previewUrl, '_blank', 'noopener'));
       card.append(image, body); state.reviewGrid.append(card);
