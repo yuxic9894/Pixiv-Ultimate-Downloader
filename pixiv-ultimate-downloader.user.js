@@ -603,6 +603,7 @@
           },
           onload: async (response) => {
             if (settled) return;
+            clearTimeout(watchdog); // The transfer is complete; do not time out the subsequent browser-save step.
             log('[下载] 原图请求返回：HTTP ' + response.status + '。');
             if (response.status < 200 || response.status >= 300) {
               finish(reject, new Error('图片服务器 HTTP ' + response.status + (response.statusText ? ' ' + response.statusText : '')));
