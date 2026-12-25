@@ -1,3 +1,21 @@
+## 0.8.15
+
+### 简体中文
+- 将拾取器按钮固定为 36 × 36 px，使宽度与高度一致。
+- 保持组合控件宽度及 6 px 间距不变；「加入下载清单」按钮会自动扩展以填补释放的宽度。
+
+### 繁體中文
+- 將拾取器按鈕固定為 36 × 36 px，使寬度與高度一致。
+- 保持組合控制項寬度及 6 px 間距不變；「加入下載清單」按鈕會自動延伸以填補釋出的寬度。
+
+### 日本語
+- ピッカーボタンを 36 × 36 px に固定し、幅と高さを統一。
+- コントロール全体の幅と 6 px の間隔は維持し、空いた幅は収集ボタンが使用します。
+
+### English
+- Fix the picker button at 36 × 36 px so its width matches its height.
+- Preserve the control group's overall width and 6 px gap; the collection button expands into the freed space.
+
 ## 0.8.13
 
 ### 简体中文
