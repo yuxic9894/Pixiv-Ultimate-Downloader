@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.2.4
+// @version      0.2.5
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
 // @author       yuxic9894
 // @match        https://www.pixiv.net/*
@@ -16,7 +16,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.2.4';
+  const VERSION = '0.2.5';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const MAX_CONCURRENT = 2;
   const LANG_KEY = 'pud-language';
@@ -134,34 +134,37 @@
       let timeoutId;
       try {
         log('正在读取' + label + '（第 ' + attempt + '/3 次）……');
-        const response = await Promise.race([
-          fetch(path, {
+        // The timeout must cover BOTH response headers and JSON body parsing.
+        // Some stalled responses deliver headers but never finish the body.
+        const requestPromise = (async () => {
+          const response = await fetch(path, {
             credentials: 'include',
             headers: { Accept: 'application/json' },
             signal: controller.signal,
-          }),
-          new Promise((resolve, reject) => {
-            timeoutId = setTimeout(() => {
-              controller.abort();
-              reject(new Error('请求超时（20 秒）'));
-            }, 20000);
-          }),
-        ]);
-        clearTimeout(timeoutId);
-        if (!response.ok) throw new Error(t('apiError', { status: response.status }));
-        const data = await response.json();
-        if (data.error) throw new Error(data.message || t('apiBodyError'));
-        return data.body;
+          });
+          if (!response.ok) throw new Error(t('apiError', { status: response.status }));
+          const data = await response.json();
+          if (data.error) throw new Error(data.message || t('apiBodyError'));
+          return data.body;
+        })();
+        const timeoutPromise = new Promise((resolve, reject) => {
+          timeoutId = setTimeout(() => {
+            log(label + '请求达到 20 秒超时，正在中止……');
+            controller.abort();
+            reject(new Error('请求超时（20 秒，包含响应内容读取）'));
+          }, 20000);
+        });
+        return await Promise.race([requestPromise, timeoutPromise]);
       } catch (error) {
-        clearTimeout(timeoutId);
         lastError = error;
         log(label + '读取失败：' + (error?.message || String(error)));
         if (attempt < 3) await sleep(attempt * 1000);
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
     throw lastError || new Error('读取失败');
   }
-
   async function getArtworkTasks(id) {
     const [detail, pages] = await Promise.all([
       pixivJson('/ajax/illust/' + encodeURIComponent(id), '作品详情'),
