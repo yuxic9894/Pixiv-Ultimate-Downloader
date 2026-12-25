@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.2.6
+// @version      0.2.7
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
 // @author       yuxic9894
 // @match        https://www.pixiv.net/*
 // @run-at       document-idle
+// @grant        GM_info
 // @grant        GM_download
 // @grant        GM_xmlhttpRequest
 // @connect      pximg.net
@@ -18,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.2.6';
+  const VERSION = '0.2.7';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const MAX_CONCURRENT = 2;
   const LANG_KEY = 'pud-language';
@@ -56,6 +57,7 @@
       langChanged: 'Language changed to English.',
       safari: 'Safari download behavior must be verified on your installed Tampermonkey version.',
       progress: 'Progress {p}%',
+      manualSave: '手动保存待测图片',
     },
     zh: {
       title: 'Pixiv 原图下载器',
@@ -88,12 +90,13 @@
       resumedLog: '下载队列已继续。',
       safari: 'Safari 下载行为需要在你当前安装的 Tampermonkey 版本中实测。',
       progress: '进度 {p}%',
+      manualSave: '手动保存待测图片',
     },
   };
 
   const state = {
     queue: [], active: 0, done: 0, failed: 0, paused: false,
-    seen: new Set(), reading: new Set(), panel: null, status: null, progress: null,
+    seen: new Set(), reading: new Set(), pendingSave: [], panel: null, status: null, progress: null,
     log: null, language: 'en', observer: null, running: false,
   };
 
@@ -206,6 +209,30 @@
     return [...ids];
   }
 
+  function manualSavePending() {
+    const item = state.pendingSave.shift();
+    if (!item) {
+      log('[手动保存] 当前没有等待保存的图片。');
+      return;
+    }
+    try {
+      const objectUrl = URL.createObjectURL(item.blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = item.filename;
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      log('[手动保存] 已通过用户点击触发 Safari 原生保存：' + item.filename);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
+      if (state.pendingSave.length) log('[手动保存] 还有 ' + state.pendingSave.length + ' 张图片等待保存。');
+    } catch (error) {
+      state.pendingSave.unshift(item);
+      log('[手动保存] 触发失败：' + (error?.message || String(error)));
+    }
+  }
+
   function saveBlob(blob, filename) {
     return new Promise((resolve, reject) => {
       if (typeof GM_download !== 'function') {
@@ -218,8 +245,9 @@
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        log('[保存] GM_download 60 秒内没有返回回调。');
-        reject(new Error('GM_download 回调超时（60 秒）'));
+        state.pendingSave.push({ blob, filename });
+        log('[保存] GM_download 60 秒内没有返回回调；原图已暂存，可点击“手动保存待测图片”测试 Safari 原生下载。');
+        reject(new Error('GM_download 回调超时（60 秒）；原图已暂存等待手动保存测试'));
       }, 60000);
       const finish = (callback, value, message) => {
         if (settled) return;
@@ -229,7 +257,9 @@
         callback(value);
       };
       try {
-      GM_download({
+      const info = typeof GM_info !== 'undefined' ? GM_info : null;
+      log('[诊断] Tampermonkey 下载模式：' + (info?.downloadMode || '未知') + '；Tampermonkey 版本：' + (info?.version || '未知') + '。');
+      const downloadResult = GM_download({
         url: blob,
         name: filename,
         saveAs: false,
@@ -241,6 +271,7 @@
         },
         ontimeout: () => finish(reject, new Error('Download timed out'), '[保存] GM_download ontimeout：下载超时。'),
       });
+      log('[诊断] GM_download 已返回；返回值类型：' + typeof downloadResult + '。');
       } catch (error) {
         finish(reject, error, '[保存] 调用 GM_download 时抛出异常：' + (error?.message || String(error)));
       }
@@ -448,6 +479,7 @@
         renderStatus();
         if (!state.paused) pump();
       }),
+      button(t('manualSave'), manualSavePending),
       button(t('clear'), () => logBox.replaceChildren()),
       button(t('hide'), () => { panel.remove(); state.panel = null; }),
     );
