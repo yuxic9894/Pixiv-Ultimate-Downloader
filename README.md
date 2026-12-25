@@ -2,8 +2,14 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.8.7
+- **Version:** 0.8.8
 - **Primary target:** macOS Safari + Tampermonkey
+
+## Greasy Fork metadata / Greasy Fork 多語言資訊
+
+The userscript metadata includes localized names and descriptions for Simplified Chinese, Traditional Chinese, Japanese, and English. Greasy Fork can display the matching description based on the visitor's language. The metadata also links to this GitHub repository and its issue tracker.
+
+脚本元数据提供简体中文、繁体中文、日文和英文的名称及简介，Greasy Fork 可根据访问者的语言显示对应内容；同时提供 GitHub 官方仓库和问题反馈地址。
 
 ## Automatic language selection / 自動語言切換
 
