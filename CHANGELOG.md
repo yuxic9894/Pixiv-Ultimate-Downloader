@@ -1,17 +1,3 @@
-## 0.9.0
-
-### 简体中文
-- 新增独立「设置」折叠区域，集中管理自动收藏、私密收藏和 ZIP 选项；设置保存在本地。
-- 文件命名模板支持 / 分隔的相对文件夹路径，例如 `{artist}/{artist}_{id}_p{page}` 和 `#分类/{artist}_{id}_p{page}`。
-- 非 Safari 环境将相对路径交给 Tampermonkey 下载接口。Safari 原生下载不保证支持子目录，检测到目录路径时会记录提示并回退为普通文件名。
-- ZIP 设置项已加入，但本版本尚未实现 ZIP 打包；开启后仍逐张保存，并在日志中说明。
-
-### English
-- Add a collapsible Settings section for automatic bookmarking, private bookmarking, and ZIP preference; settings persist locally.
-- Support slash-separated relative folder paths in filename templates.
-- Pass relative paths to Tampermonkey outside Safari. Safari falls back to a flat filename with an explicit log because native folder creation is not guaranteed.
-- ZIP preference is exposed but archive generation is not implemented in this release; individual downloads remain unchanged.
-
 ## 0.8.5
 
 ### 简体中文
