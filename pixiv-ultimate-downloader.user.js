@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.4.4
+// @version      0.4.5
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.4.4';
+  const VERSION = '0.4.5';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 4;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -442,6 +442,7 @@
         document.body.appendChild(anchor); anchor.click(); anchor.remove();
         const wasSaved = item.status === 'saved';
         item.status = 'saved';
+        item.selected = false;
         triggeredItems.push(item);
         log(wasSaved
           ? '[保存] 该图片之前已触发过保存，本次再次触发：' + item.filename
