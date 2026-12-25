@@ -1,3 +1,21 @@
+## 0.8.13
+
+### 简体中文
+- 将拾取高亮从作品链接整体改为作品缩略图本身，只显示图片边框，不再框选标题文字。
+- 调整 ⌖ 图标按钮为水平、垂直双向居中，并填满组合控件的可用高度。
+
+### 繁體中文
+- 將拾取高亮從整個作品連結改為作品縮圖本身，只標示圖片邊框，不再框選標題文字。
+- 調整 ⌖ 圖示按鈕為水平、垂直置中，並填滿組合控制項的可用高度。
+
+### 日本語
+- ピッカーのハイライト対象を作品リンク全体からサムネイル画像自体に変更し、タイトル文字を囲まないようにしました。
+- ⌖ ボタン内のアイコンを上下左右中央に配置し、コントロールの高さに合わせました。
+
+### English
+- Highlight the artwork thumbnail image itself instead of the full artwork link, avoiding an outline around title text.
+- Center the ⌖ icon horizontally and vertically and stretch its button to the control group's available height.
+
 ## 0.8.12
 
 ### 简体中文
