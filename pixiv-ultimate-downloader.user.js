@@ -1,93 +1,161 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.1.0
-// @description  Download original Pixiv illustrations and manga pages from pages you can access.
+// @version      0.2.0
+// @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
 // @author       yuxic9894
 // @match        https://www.pixiv.net/*
 // @run-at       document-idle
 // @grant        GM_download
-// @grant        GM_xmlhttpRequest
 // @connect      pximg.net
-// @connect      pixiv.net
 // @license      MIT
 // ==/UserScript==
 
 (() => {
   'use strict';
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.2.0';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const MAX_CONCURRENT = 2;
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const LANG_KEY = 'pud-language';
+  const TEXT = {
+    en: {
+      title: 'Pixiv Ultimate Downloader',
+      current: 'Download current work',
+      scan: 'Scan loaded works',
+      pause: 'Pause / Resume',
+      clear: 'Clear log',
+      hide: 'Hide',
+      language: '中文',
+      ready: 'Ready. Sign in to Pixiv before downloading.',
+      notArtwork: 'This is not an artwork page.',
+      noWorks: 'No artwork links found in the currently loaded page.',
+      scanning: 'Found {n} works. Reading work details…',
+      added: 'Added {n} file(s) to queue.',
+      status: 'Queue {q} · Active {a} · Done {d} · Failed {f}',
+      paused: ' · Paused',
+      downloaded: 'Downloaded: {name}',
+      failed: 'Failed: {name} ({reason})',
+      apiError: 'Pixiv request failed: HTTP {status}',
+      apiBodyError: 'Pixiv returned an error response.',
+      noPages: 'No page data returned for work {id}.',
+      noImage: 'No usable image URL on page {page}.',
+      noGM: 'GM_download is unavailable. Check Tampermonkey permissions.',
+      noAccess: 'The original image could not be downloaded. Check Pixiv access and Tampermonkey permissions.',
+      readFailed: 'Could not read work {id}: {reason}',
+      nav: 'Page navigation detected: {path}',
+      started: 'Userscript started.',
+      pausedLog: 'Queue paused.',
+      resumedLog: 'Queue resumed.',
+      langChanged: 'Language changed to English.',
+      safari: 'Safari download behavior must be verified on your installed Tampermonkey version.',
+      progress: 'Progress {p}%',
+    },
+    zh: {
+      title: 'Pixiv 原图下载器',
+      current: '下载当前作品',
+      scan: '扫描已加载作品',
+      pause: '暂停 / 继续',
+      clear: '清空日志',
+      hide: '隐藏',
+      language: 'English',
+      ready: '就绪。下载前请先登录 Pixiv。',
+      notArtwork: '当前页面不是作品详情页。',
+      noWorks: '当前已加载页面中没有找到作品链接。',
+      scanning: '发现 {n} 个作品，正在读取作品信息……',
+      added: '已将 {n} 个文件加入队列。',
+      status: '队列 {q} · 下载中 {a} · 成功 {d} · 失败 {f}',
+      paused: ' · 已暂停',
+      downloaded: '已下载：{name}',
+      failed: '下载失败：{name}（{reason}）',
+      apiError: 'Pixiv 请求失败：HTTP {status}',
+      apiBodyError: 'Pixiv 返回错误。',
+      noPages: '作品 {id} 没有返回页面数据。',
+      noImage: '第 {page} 页没有可用图片地址。',
+      noGM: 'GM_download 不可用，请检查 Tampermonkey 权限。',
+      noAccess: '原图下载失败，请检查 Pixiv 访问权限和 Tampermonkey 权限。',
+      readFailed: '读取作品 {id} 失败：{reason}',
+      nav: '检测到页面导航：{path}',
+      started: '脚本已启动。',
+      pausedLog: '下载队列已暂停。',
+      resumedLog: '下载队列已继续。',
+      langChanged: '界面语言已切换为中文。',
+      safari: 'Safari 下载行为需要在你当前安装的 Tampermonkey 版本中实测。',
+      progress: '进度 {p}%',
+    },
+  };
 
   const state = {
-    queue: [],
-    active: 0,
-    done: 0,
-    failed: 0,
-    paused: false,
-    seen: new Set(),
-    panel: null,
-    status: null,
-    progress: null,
-    log: null,
-    observer: null,
+    queue: [], active: 0, done: 0, failed: 0, paused: false,
+    seen: new Set(), panel: null, status: null, progress: null,
+    log: null, language: 'en', observer: null, running: false,
   };
 
-  const log = (message) => {
-    console.info(PREFIX, message);
-    if (state.log) {
-      const line = document.createElement('div');
-      line.textContent = message;
-      state.log.prepend(line);
-      while (state.log.childElementCount > 80) state.log.lastChild.remove();
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const t = (key, values = {}) => {
+    let value = TEXT[state.language][key] || TEXT.en[key] || key;
+    for (const [name, replacement] of Object.entries(values)) {
+      value = value.replaceAll('{' + name + '}', String(replacement));
     }
+    return value;
   };
 
-  const safeName = (value) => String(value || 'pixiv')
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 150) || 'pixiv';
+  function log(message) {
+    console.info(PREFIX, message);
+    if (!state.log) return;
+    const line = document.createElement('div');
+    line.textContent = message;
+    state.log.prepend(line);
+    while (state.log.childElementCount > 80) state.log.lastChild.remove();
+  }
 
-  const artworkIdFromUrl = (url) => {
+  function safeName(value) {
+    return String(value || 'pixiv')
+      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+      .replace(/\s+/g, ' ').trim().slice(0, 140) || 'pixiv';
+  }
+
+  function artworkIdFromUrl(url) {
     try {
-      const match = new URL(url, location.href).pathname.match(/\/artworks\/(\d+)/);
-      return match ? match[1] : null;
+      return new URL(url, location.href).pathname.match(/\/artworks\/(\d+)/)?.[1] || null;
     } catch {
       return null;
     }
-  };
+  }
 
-  async function pixivJson(url) {
-    const response = await fetch(url, {
+  async function pixivJson(path) {
+    const response = await fetch(path, {
       credentials: 'include',
-      headers: { 'Accept': 'application/json' },
+      headers: { Accept: 'application/json' },
     });
-    if (!response.ok) throw new Error('Pixiv 请求失败：HTTP ' + response.status);
+    if (!response.ok) throw new Error(t('apiError', { status: response.status }));
     const data = await response.json();
-    if (data.error) throw new Error(data.message || 'Pixiv 返回错误');
+    if (data.error) throw new Error(data.message || t('apiBodyError'));
     return data.body;
   }
 
-  function getPageTitle() {
-    const title = document.querySelector('meta[property="og:title"]')?.content
-      || document.title.replace(/\s*\|\s*pixiv.*$/i, '');
-    return safeName(title);
-  }
-
   async function getArtworkTasks(id) {
-    const body = await pixivJson('/ajax/illust/' + encodeURIComponent(id) + '/pages');
-    if (!Array.isArray(body) || body.length === 0) throw new Error('未取得作品页面数据');
-    return body.map((page, index) => {
+    const [detail, pages] = await Promise.all([
+      pixivJson('/ajax/illust/' + encodeURIComponent(id)),
+      pixivJson('/ajax/illust/' + encodeURIComponent(id) + '/pages'),
+    ]);
+    if (!Array.isArray(pages) || !pages.length) throw new Error(t('noPages', { id }));
+    const title = safeName(detail?.title || 'Pixiv');
+    const artist = safeName(detail?.userName || 'Unknown');
+    return pages.map((page, index) => {
       const urls = page?.urls || {};
       const original = urls.original || urls.regular || urls.small;
-      if (!original) throw new Error('第 ' + (index + 1) + ' 页没有可用图片地址');
-      const ext = (original.match(/\.([a-zA-Z0-9]+)(?:\?|$)/) || [])[1] || 'jpg';
+      if (!original) throw new Error(t('noImage', { page: index + 1 }));
+      let ext = 'jpg';
+      try {
+        const pathname = new URL(original).pathname;
+        ext = pathname.match(/\.([a-zA-Z0-9]+)$/)?.[1] || ext;
+      } catch { /* retain jpg fallback */ }
+      const suffix = pages.length > 1 ? '_p' + String(index + 1).padStart(2, '0') : '';
       return {
+        id,
         url: original,
-        filename: safeName(getPageTitle()) + '_' + id + (body.length > 1 ? '_p' + String(index + 1).padStart(2, '0') : '') + '.' + ext,
+        filename: safeName(artist + ' - ' + title + ' - ' + id + suffix) + '.' + ext,
       };
     });
   }
@@ -103,79 +171,66 @@
     return [...ids];
   }
 
-  function downloadWithGM(task) {
+  function download(task) {
     return new Promise((resolve, reject) => {
       if (typeof GM_download !== 'function') {
-        reject(new Error('当前脚本管理器未提供 GM_download'));
+        reject(new Error(t('noGM')));
         return;
       }
       GM_download({
         url: task.url,
         name: task.filename,
         saveAs: false,
-        onload: () => resolve(),
-        onerror: (error) => reject(new Error(error?.error || '下载失败')),
-        ontimeout: () => reject(new Error('下载超时')),
+        onload: resolve,
+        onerror: (error) => reject(new Error(error?.error || t('noAccess'))),
+        ontimeout: () => reject(new Error('Timeout')),
       });
     });
   }
 
-  async function downloadFallback(task) {
-    const response = await fetch(task.url, { credentials: 'omit' });
-    if (!response.ok) throw new Error('图片下载失败：HTTP ' + response.status);
-    const blob = await response.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    try {
-      const anchor = document.createElement('a');
-      anchor.href = objectUrl;
-      anchor.download = task.filename;
-      anchor.style.display = 'none';
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      await sleep(800);
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
-  }
-
-  async function downloadTask(task) {
-    try {
-      if (typeof GM_download === 'function') await downloadWithGM(task);
-      else await downloadFallback(task);
-      state.done += 1;
-      log('已下载：' + task.filename);
-    } catch (error) {
-      state.failed += 1;
-      log('失败：' + task.filename + '（' + error.message + '）');
-    }
-    renderStatus();
-  }
-
   function renderStatus() {
     if (!state.status) return;
-    state.status.textContent = '队列 ' + state.queue.length + ' · 下载中 ' + state.active
-      + ' · 成功 ' + state.done + ' · 失败 ' + state.failed
-      + (state.paused ? ' · 已暂停' : '');
-    if (state.progress) {
-      const total = state.queue.length + state.active + state.done + state.failed;
-      const finished = state.done + state.failed;
-      state.progress.textContent = total ? Math.round(finished / total * 100) + '%' : '0%';
-    }
+    state.status.textContent = t('status', {
+      q: state.queue.length, a: state.active, d: state.done, f: state.failed,
+    }) + (state.paused ? t('paused') : '');
+    const total = state.queue.length + state.active + state.done + state.failed;
+    const finished = state.done + state.failed;
+    state.progress.textContent = t('progress', { p: total ? Math.round(finished / total * 100) : 0 });
   }
 
-  async function pump() {
-    while (!state.paused && state.active < MAX_CONCURRENT && state.queue.length) {
-      const task = state.queue.shift();
-      state.active += 1;
-      renderStatus();
-      downloadTask(task).finally(() => {
-        state.active -= 1;
-        renderStatus();
-        pump();
-      });
+  async function runTask(task) {
+    try {
+      await download(task);
+      state.done += 1;
+      log(t('downloaded', { name: task.filename }));
+    } catch (error) {
+      state.failed += 1;
+      log(t('failed', { name: task.filename, reason: error.message }));
     }
     renderStatus();
+  }
+
+  function pump() {
+    if (state.running || state.paused) return;
+    state.running = true;
+    (async () => {
+      try {
+        while (!state.paused && state.active < MAX_CONCURRENT && state.queue.length) {
+          const task = state.queue.shift();
+          state.active += 1;
+          renderStatus();
+          runTask(task).finally(() => {
+            state.active -= 1;
+            renderStatus();
+            state.running = false;
+            pump();
+          });
+        }
+      } finally {
+        if (state.active === 0 || state.paused) state.running = false;
+        renderStatus();
+      }
+    })();
   }
 
   function enqueue(tasks) {
@@ -186,52 +241,56 @@
       state.queue.push(task);
       added += 1;
     }
-    log('加入队列：' + added + ' 个文件');
+    log(t('added', { n: added }));
+    renderStatus();
     pump();
   }
 
   async function addCurrentArtwork() {
     const id = artworkIdFromUrl(location.href);
-    if (!id) {
-      log('当前页面不是作品详情页。');
-      return;
-    }
+    if (!id) return log(t('notArtwork'));
     try {
-      const tasks = await getArtworkTasks(id);
-      enqueue(tasks);
+      enqueue(await getArtworkTasks(id));
     } catch (error) {
-      log('读取作品失败：' + error.message);
+      log(t('readFailed', { id, reason: error.message }));
     }
   }
 
   async function addVisibleWorks() {
     const ids = collectVisibleArtworkIds();
-    if (!ids.length) {
-      log('当前页面未发现可下载的作品链接。');
-      return;
-    }
-    log('发现 ' + ids.length + ' 个作品，正在读取页面信息……');
+    if (!ids.length) return log(t('noWorks'));
+    log(t('scanning', { n: ids.length }));
     for (const id of ids) {
       try {
-        const tasks = await getArtworkTasks(id);
-        enqueue(tasks);
-        await sleep(250);
+        enqueue(await getArtworkTasks(id));
       } catch (error) {
-        log('作品 ' + id + ' 读取失败：' + error.message);
+        log(t('readFailed', { id, reason: error.message }));
       }
+      await sleep(180);
     }
   }
 
-  function createButton(label, action) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.addEventListener('click', action);
-    Object.assign(button.style, {
+  function button(label, action) {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.textContent = label;
+    element.addEventListener('click', action);
+    Object.assign(element.style, {
       border: '1px solid #777', borderRadius: '7px', padding: '7px 9px',
       background: '#333', color: '#fff', cursor: 'pointer', fontSize: '12px',
     });
-    return button;
+    return element;
+  }
+
+  function renderPanelLanguage() {
+    if (!state.panel) return;
+    const labels = state.panel.querySelectorAll('[data-i18n]');
+    labels.forEach((element) => {
+      const key = element.dataset.i18n;
+      element.textContent = t(key);
+    });
+    state.panel.querySelector('[data-role="language"]').textContent = t('language');
+    renderStatus();
   }
 
   function mountPanel() {
@@ -240,39 +299,54 @@
     panel.id = 'pud-panel';
     Object.assign(panel.style, {
       position: 'fixed', right: '18px', bottom: '18px', zIndex: '2147483647',
-      width: '280px', maxHeight: '55vh', overflow: 'hidden',
+      width: '300px', maxHeight: '58vh', overflow: 'hidden',
       background: '#171717', color: '#f5f5f5', border: '1px solid #555',
       borderRadius: '12px', boxShadow: '0 4px 24px #0008',
       font: '13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif',
     });
 
     const header = document.createElement('div');
-    header.textContent = 'Pixiv Ultimate Downloader · v' + VERSION;
+    header.textContent = t('title') + ' · v' + VERSION;
     Object.assign(header.style, { padding: '10px 12px', fontWeight: '700', borderBottom: '1px solid #444' });
     const controls = document.createElement('div');
     Object.assign(controls.style, { display: 'flex', flexWrap: 'wrap', gap: '6px', padding: '10px 12px' });
     const status = document.createElement('div');
-    status.style.padding = '0 12px 8px';
-    const progress = document.createElement('span');
+    status.style.padding = '0 12px 4px';
+    const progress = document.createElement('div');
+    progress.style.padding = '0 12px 8px';
     const logBox = document.createElement('div');
     Object.assign(logBox.style, {
-      padding: '8px 12px', borderTop: '1px solid #444', maxHeight: '140px',
+      padding: '8px 12px', borderTop: '1px solid #444', maxHeight: '145px',
       overflowY: 'auto', overflowWrap: 'anywhere', color: '#ccc', fontSize: '11px',
     });
 
     controls.append(
-      createButton('下载当前作品', addCurrentArtwork),
-      createButton('扫描当前页', addVisibleWorks),
-      createButton('暂停 / 继续', () => { state.paused = !state.paused; renderStatus(); if (!state.paused) pump(); }),
-      createButton('清空日志', () => { logBox.replaceChildren(); }),
-      createButton('隐藏', () => { panel.remove(); state.panel = null; }),
+      button(t('current'), addCurrentArtwork),
+      button(t('scan'), addVisibleWorks),
+      button(t('pause'), () => {
+        state.paused = !state.paused;
+        log(t(state.paused ? 'pausedLog' : 'resumedLog'));
+        renderStatus();
+        if (!state.paused) pump();
+      }),
+      button(t('clear'), () => logBox.replaceChildren()),
+      button(t('language'), () => {
+        state.language = state.language === 'zh' ? 'en' : 'zh';
+        try { localStorage.setItem(LANG_KEY, state.language); } catch { /* storage may be disabled */ }
+        header.textContent = t('title') + ' · v' + VERSION;
+        renderPanelLanguage();
+        log(t('langChanged'));
+      }),
+      button(t('hide'), () => { panel.remove(); state.panel = null; }),
     );
     status.append(progress);
     panel.append(header, controls, status, logBox);
     document.body.append(panel);
     Object.assign(state, { panel, status, progress, log: logBox });
     renderStatus();
-    log('脚本已启动。Safari 下载行为需以实际 Tampermonkey 版本测试为准。');
+    log(t('started'));
+    log(t('safari'));
+    log(t('ready'));
   }
 
   function boot() {
@@ -285,13 +359,21 @@
     }
   }
 
+  try {
+    const saved = localStorage.getItem(LANG_KEY);
+    state.language = saved === 'zh' || saved === 'en'
+      ? saved
+      : (navigator.language?.toLowerCase().startsWith('zh') ? 'zh' : 'en');
+  } catch {
+    state.language = navigator.language?.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+  }
+
   boot();
   let lastUrl = location.href;
   setInterval(() => {
     if (location.href !== lastUrl) {
       lastUrl = location.href;
-      state.seen.clear();
-      log('检测到页面导航：' + location.pathname);
+      log(t('nav', { path: location.pathname }));
     }
     if (!state.panel) mountPanel();
   }, 1200);
