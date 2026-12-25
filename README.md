@@ -101,7 +101,7 @@ Bookmark, ranking, and search pagination; ugoira conversion; novels; persistent 
 
 ## License / 授權
 
-**PolyForm Noncommercial License 1.0.0**
+**MIT License**
 
 - Non-commercial use, modification, and redistribution are permitted under the license terms.
 - Commercial use requires separate prior permission from the copyright holder.
