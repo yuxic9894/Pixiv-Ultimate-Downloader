@@ -3,7 +3,7 @@
 **A bilingual Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**  
 **面向 Safari、Chrome、Edge 和 Firefox 的双语 Tampermonkey 用户脚本。**
 
-- **Version / 版本:** 0.3.0
+- **Version / 版本:** 0.4.0
 - **Status / 状态:** Early development / 早期开发阶段
 - **Primary target / 首要目标:** macOS Safari + Tampermonkey
 
@@ -12,12 +12,12 @@
 - 简体中文界面。 / Simplified Chinese interface.
 - Add works with one context-aware button; original-image retrieval starts immediately. / 使用一个上下文感知按钮加入作品，原图随即自动获取。
 - Safari shows a visual review list with image previews, work metadata, filenames, keep checkboxes, and per-image removal. / Safari 提供可视化审核列表，显示图片预览、作品信息、文件名，并支持勾选保留或逐张删除。
-- Save selected images one at a time through a user click; automatically bookmark each artwork after the browser save is triggered. / 用户逐张点击保存所选图片；浏览器保存触发后自动收藏对应作品。
+- Batch-trigger selected image saves from one user click; automatically bookmark each artwork after the browser save is triggered. / 一次点击批量触发已选图片保存；浏览器保存触发后自动收藏对应作品。
 - Retrieve each work's own title and artist name for filenames. / 读取每个作品自己的标题和作者名，用于文件命名。
-- Queue, pause/resume, duplicate URL suppression, two concurrent downloads, and progress counters. / 下载队列、暂停/继续、重复 URL 过滤、双任务并发和进度统计。
+- Queue, pause/resume, duplicate URL suppression, four concurrent downloads by default, configurable from 1 to 12, and progress counters. / 下载队列、暂停/继续、重复 URL 过滤、双任务并发和进度统计。
 - Pixiv image requests include the required Pixiv Referer and are downloaded as a Blob. / 图片请求附带 Pixiv 所需 Referer，并通过 Blob 下载。
 - Downloads use Pixiv's original image URLs returned for works accessible to your account. / 使用 Pixiv 为当前账号可访问作品返回的原图地址。
-- Safari uses a native Blob URL save queue: image retrieval is automatic, while each file is saved by clicking **保存下一张**. / Safari 使用原生 Blob URL 保存队列：图片自动获取，每个文件通过点击“保存下一张”触发保存。
+- Safari uses a native Blob URL review queue: image retrieval is automatic, and selected images can be batch-triggered with **保存所选图片**. / Safari 使用原生 Blob URL 保存队列：图片自动获取，每个文件通过点击“保存下一张”触发保存。
 
 ## Install / 安装
 
@@ -36,22 +36,26 @@ https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv
 |---|---|
 | Add works: on an artwork page, adds that work; on other Pixiv pages, collects artwork links currently in the page DOM. Retrieval starts automatically. | 加入作品：作品详情页加入当前作品，其他 Pixiv 页面收集当前 DOM 中的作品链接；加入后自动获取原图。 |
 | Review images: inspect thumbnails, keep selected files, or remove unwanted files. | 审核图片：查看缩略图，勾选需要保留的图片，删除不需要的图片。 |
-| Save next selected image: triggers one browser save per click. After the save is triggered, the script automatically bookmarks the artwork if enabled. | 保存下一张所选图片：每次点击触发一张图片保存；保存触发后，若开启自动收藏，则自动收藏对应作品。 |
+| Save selected images: batch-triggers browser saves for selected images. After each save is triggered, the script automatically bookmarks the artwork if enabled. | 保存所选图片：批量触发已选图片保存；每张图片触发保存后，若开启自动收藏，则自动收藏对应作品。 |
 | Pause / Resume: stops starting new tasks; active downloads may finish. | 暂停 / 继续：暂停启动新任务，已经开始的下载可能继续完成。 |
 | 界面目前仅提供简体中文。 |
 | Hide: removes the panel until the next page load. | 隐藏：移除面板，重新加载页面后恢复。 |
 
-On search/profile pages, scroll first to load more results, then click **加入下载清单**. The button only collects works already present in the page; it does not automatically scroll or paginate. After adding works, image retrieval starts automatically. In Safari, inspect the preview list and click **保存下一张所选图片** for each file you want to keep. The **保存成功后自动收藏作品** option is enabled by default and can be turned off. Automatic bookmarks are private by default; this can be changed in the panel.  
-加入作品后会自动获取原图。Safari 用户可在预览列表中审核图片，勾选保留项，再逐张点击“保存下一张所选图片”。“保存成功后自动收藏作品”默认开启，可手动关闭。自动收藏默认设为私密，也可在面板中切换为公开收藏。
+On search/profile pages, scroll first to load more results, then click **加入下载清单**. The button only collects works already present in the page; it does not automatically scroll or paginate. After adding works, image retrieval starts automatically. In Safari, inspect the preview list and click **保存所选图片** to trigger the selected files. The **保存成功后自动收藏作品** option is enabled by default and can be turned off. Automatic bookmarks are private by default; this can be changed in the panel.  
+加入作品后会自动获取原图。Safari 用户可在预览列表中审核图片，勾选保留项，再点击“保存所选图片”批量触发。“保存成功后自动收藏作品”默认开启，可手动关闭。自动收藏默认设为私密，也可在面板中切换为公开收藏。
 
 - Pixiv metadata requests have a 20-second timeout and up to two retries, with separate progress logs. / Pixiv 作品信息请求增加 20 秒超时、最多两次重试和分阶段日志。
 - Version 0.3.0 detects Safari and uses a visual Blob preview/review queue. Images are fetched automatically; each selected file is saved by a separate user click, followed by an automatic bookmark request when enabled. Other browsers continue using GM_download. / 0.3.0 自动识别 Safari 并使用原生 Blob 可视化审核队列。图片自动获取，用户逐张点击保存；保存触发后自动收藏（可关闭）。其他浏览器继续使用 GM_download。
+
+## Filename template / 文件命名模板
+
+The filename template is editable in the panel and is saved locally in the browser. Supported variables: `{artist}`, `{title}`, `{id}`, `{page}`, `{pageCount}`, and `{pageSuffix}`. The default is `{artist} - {title} - {id}{pageSuffix}`. Changes apply to works added after the setting is changed. / 文件命名模板可在面板中编辑，并保存在当前浏览器本地。支持变量：`{artist}` 作者、`{title}` 标题、`{id}` 作品 ID、`{page}` 页码、`{pageCount}` 总页数、`{pageSuffix}` 多页后缀。默认模板为 `{artist} - {title} - {id}{pageSuffix}`；修改后仅影响之后加入的作品。
 
 ## Roadmap / 开发路线
 
 - [x] 0.1.0: basic artwork and currently-loaded-page download queue. / 基础作品下载与当前页面扫描。
 - [x] 0.2.0: bilingual interface and per-artwork filename metadata. / 双语界面与逐作品文件命名。
-- [ ] 0.3.0: customizable filename templates and folder rules. / 自定义文件名模板与文件夹规则。
+- [x] 0.4.0: editable filename template, configurable concurrency, visual review manager, batch save trigger, collapsible logs. / 自定义文件名模板、可调并发、可视化审核管理、批量触发保存和日志折叠。
 - [ ] 0.3.x: user profile pagination and automatic loading workflow. / 用户主页分页与自动加载流程。
 - [ ] 0.4.x: bookmarks/favorites pagination. / 收藏分页下载。
 - [ ] 0.5.x: rankings and search pagination. / 排行榜与搜索分页。
