@@ -1,3 +1,30 @@
+## 0.8.11
+
+### 简体中文
+- 在「加入下载清单」旁新增 ⌖ 鼠标拾取按钮。
+- 开启后，悬停作品链接会显示蓝色边框；左键点击可将整件作品（包含全部分页）加入下载清单。
+- 再次点击同一作品会从清单移除；再次点击又会重新加入。
+- 拾取模式持续开启，支持连续选择；右键或再次点击 ⌖ 退出，已收集项目保留。
+- 拾取时拦截作品链接的左键导航，避免误打开作品详情；退出时恢复正常浏览。
+
+### 繁體中文
+- 在「加入下載清單」旁新增 ⌖ 滑鼠拾取按鈕。
+- 開啟後，懸停作品連結會顯示邊框；左鍵可將整件作品（包含所有分頁）加入清單。
+- 再次點擊同一作品會移除；再次點擊即可重新加入。
+- 拾取模式可連續使用；按右鍵或再次點擊 ⌖ 退出，已收集項目會保留。
+
+### 日本語
+- 「ダウンロードリストに追加」の横に ⌖ ピッカーボタンを追加。
+- 有効時、作品リンクにカーソルを合わせると枠線を表示し、左クリックで作品全ページを追加します。
+- 同じ作品を再度クリックすると削除され、もう一度クリックすると再追加されます。
+- 右クリックまたは ⌖ の再クリックで終了します。収集済み項目は保持されます。
+
+### English
+- Add an ⌖ artwork-picking button beside the collection button.
+- Hovering an artwork link highlights it; left-click toggles the entire artwork, including all pages, in or out of the review list.
+- The picker remains active for repeated selections. Right-click or click ⌖ again to exit without clearing collected items.
+- Artwork navigation is suppressed while picking to prevent accidental page openings.
+
 ## 0.8.10
 
 ### 简体中文
