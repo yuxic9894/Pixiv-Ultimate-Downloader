@@ -1,3 +1,15 @@
+## 0.2.4
+
+### 简体中文
+- Pixiv 作品详情与图片分页 API 请求增加 20 秒超时，避免请求永久等待。
+- 每个 API 请求最多尝试三次，并分别记录详情和分页读取状态。
+- 增加作品读取锁，避免重复点击造成同一作品并发读取。
+
+### English
+- Add a 20-second timeout and up to two retries for artwork metadata and page-list API requests.
+- Log detail and page-list request progress separately.
+- Prevent concurrent duplicate metadata reads for the same artwork.
+
 ## 0.2.3
 
 ### 简体中文
