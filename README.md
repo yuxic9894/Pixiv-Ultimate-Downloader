@@ -41,8 +41,8 @@ https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv
 | 界面目前仅提供简体中文。 |
 | Hide: removes the panel until the next page load. | 隐藏：移除面板，重新加载页面后恢复。 |
 
-On search/profile pages, scroll first to load more results, then click **加入下载清单**. The button only collects works already present in the page; it does not automatically scroll or paginate. After adding works, image retrieval starts automatically. In Safari, inspect the preview list and click **保存下一张所选图片** for each file you want to keep. The **保存成功后自动收藏作品** option is enabled by default and can be turned off.  
-加入作品后会自动获取原图。Safari 用户可在预览列表中审核图片，勾选保留项，再逐张点击“保存下一张所选图片”。“保存成功后自动收藏作品”默认开启，可手动关闭。
+On search/profile pages, scroll first to load more results, then click **加入下载清单**. The button only collects works already present in the page; it does not automatically scroll or paginate. After adding works, image retrieval starts automatically. In Safari, inspect the preview list and click **保存下一张所选图片** for each file you want to keep. The **保存成功后自动收藏作品** option is enabled by default and can be turned off. Automatic bookmarks are private by default; this can be changed in the panel.  
+加入作品后会自动获取原图。Safari 用户可在预览列表中审核图片，勾选保留项，再逐张点击“保存下一张所选图片”。“保存成功后自动收藏作品”默认开启，可手动关闭。自动收藏默认设为私密，也可在面板中切换为公开收藏。
 
 - Pixiv metadata requests have a 20-second timeout and up to two retries, with separate progress logs. / Pixiv 作品信息请求增加 20 秒超时、最多两次重试和分阶段日志。
 - Version 0.3.0 detects Safari and uses a visual Blob preview/review queue. Images are fetched automatically; each selected file is saved by a separate user click, followed by an automatic bookmark request when enabled. Other browsers continue using GM_download. / 0.3.0 自动识别 Safari 并使用原生 Blob 可视化审核队列。图片自动获取，用户逐张点击保存；保存触发后自动收藏（可关闭）。其他浏览器继续使用 GM_download。
