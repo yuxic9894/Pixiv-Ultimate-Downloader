@@ -1,3 +1,17 @@
+## 0.2.7
+
+### 简体中文
+- 增加 Tampermonkey 下载模式、版本及 GM_download 返回值类型诊断日志。
+- GM_download 60 秒无回调时，不再丢弃已接收的原图 Blob，而是暂存等待手动保存。
+- 新增“手动保存待测图片”按钮：通过用户点击创建临时 Blob URL，并触发页面原生下载链接，专门用于验证 Safari 原生保存路径。
+- 保留原有 GM_download 路径，便于对比两种保存机制；不宣称备用路径一定绕过 Safari 限制。
+
+### English
+- Log the Tampermonkey download mode/version and the GM_download return-value type.
+- Retain the received image Blob when GM_download produces no callback within 60 seconds.
+- Add a user-click “手动保存待测图片” action using a temporary Blob URL and a native page download link to test Safari's save path.
+- Keep GM_download as the primary path so both save mechanisms can be compared; the fallback is not guaranteed to bypass Safari restrictions.
+
 ## 0.2.6
 
 ### 简体中文
