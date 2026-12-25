@@ -2,8 +2,14 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.8.10
+- **Version:** 0.8.11
 - **Primary target:** macOS Safari + Tampermonkey
+
+## Mouse-pick artwork collection / 鼠标拾取作品
+
+Activate the ⌖ button beside **Add works to download list**. Hovered artwork links are outlined; left-click toggles the entire artwork in or out of the review list. The picker stays active for repeated selections. Right-click or click ⌖ again to exit. Exiting does not clear collected items.
+
+点击「加入下载清单」旁边的 ⌖ 按钮进入拾取模式。鼠标悬停的作品会显示边框；左键点击可将整件作品加入或从审核清单移除。模式会持续开启，方便连续选择；右键或再次点击 ⌖ 退出，已加入的作品不会清空。
 
 ## Greasy Fork metadata / Greasy Fork 多語言資訊
 
