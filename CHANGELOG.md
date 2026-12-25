@@ -1,3 +1,17 @@
+## 0.2.3
+
+### 简体中文
+- 界面调整为仅显示简体中文，移除语言切换按钮。
+- Safari 下图片请求改用 Tampermonkey 的备用 XHR 传输方式（`fetch: false`），并使用当前作品页作为 Referer，针对 HTTP 403 进行修正尝试。
+- 下载失败后释放该图片的去重标记，允许再次扫描或重新加入队列；成功下载仍会去重。
+- 加入队列时显示跳过的重复任务数量，便于区分“没有发现作品”和“作品已存在于队列/已处理”。
+
+### English
+- Simplified Chinese-only interface.
+- Try Tampermonkey's alternate XHR transport in Safari (`fetch: false`) and use the current artwork page as the Referer to address HTTP 403.
+- Failed image URLs become retryable; successful downloads remain deduplicated.
+- Queue logs report how many duplicate or already queued tasks were skipped.
+
 ## 0.2.2
 
 ### English
