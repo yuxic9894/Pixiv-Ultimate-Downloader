@@ -3,18 +3,20 @@
 **A bilingual Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**  
 **面向 Safari、Chrome、Edge 和 Firefox 的双语 Tampermonkey 用户脚本。**
 
-- **Version / 版本:** 0.4.7
+- **Version / 版本:** 0.4.8
 - **Status / 状态:** Early development / 早期开发阶段
 - **Primary target / 首要目标:** macOS Safari + Tampermonkey
 
 ## Features / 功能
 
+- Per-image byte progress from Tampermonkey XHR progress events; a 65-second application watchdog aborts requests that never complete. / 通过 Tampermonkey XHR 进度事件显示每张图片的字节传输进度；65 秒应用层看门狗会主动中止未完成请求。
+
 - 简体中文界面。 / Simplified Chinese interface.
 - Add works with one context-aware button; only artwork metadata and thumbnails are collected. Original images are requested only after you click Save Selected Images. / 使用一个上下文感知按钮加入作品；此阶段只读取作品信息和缩略图，点击“保存所选图片”后才请求原图。
-- The visual review list shows thumbnails, work metadata, filenames, keep checkboxes, and per-image removal before any original image is downloaded. / 原图下载前即可在可视化审核列表查看缩略图、作品信息和文件名，并支持勾选保留或逐张删除。
+- The visual review list shows thumbnails, work metadata, filenames, keep checkboxes, per-image removal, and an individual transfer progress bar while an original is being fetched. / 原图下载前即可在可视化审核列表查看缩略图、作品信息和文件名，并支持勾选保留或逐张删除；获取原图时每张图片单独显示传输进度条。
 - Click **保存所选图片** to fetch selected originals and trigger browser saves; automatically bookmark each artwork after the save is triggered. / 点击“保存所选图片”后才获取所选原图并触发浏览器保存；保存触发后自动收藏对应作品。
 - Retrieve each work's own title and artist name for filenames. / 读取每个作品自己的标题和作者名，用于文件命名。
-- Queue, pause/resume, duplicate URL suppression, four concurrent downloads by default, configurable from 1 to 12, and progress counters. / 下载队列、暂停/继续、重复 URL 过滤、默认 4 路并发和进度统计。
+- Queue, pause/resume, duplicate URL suppression, two concurrent downloads by default in Safari (four in other browsers), configurable from 1 to 12, and progress counters. / 下载队列、暂停/继续、重复 URL 过滤、Safari 默认 2 路并发（其他浏览器默认 4 路），可调节 1–12 路，并提供队列统计。
 - Pixiv image requests include the required Pixiv Referer and are downloaded as a Blob. / 图片请求附带 Pixiv 所需 Referer，并通过 Blob 下载。
 - Downloads use Pixiv's original image URLs returned for works accessible to your account. / 使用 Pixiv 为当前账号可访问作品返回的原图地址。
 - Safari uses a native Blob URL review queue: image retrieval is automatic, and selected images can be batch-triggered with **保存所选图片**. / Safari 使用原生 Blob URL 保存队列：图片自动获取，每个文件通过点击“保存下一张”触发保存。
