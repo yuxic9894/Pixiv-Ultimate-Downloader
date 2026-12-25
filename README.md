@@ -3,7 +3,7 @@
 **A bilingual Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**  
 **面向 Safari、Chrome、Edge 和 Firefox 的双语 Tampermonkey 用户脚本。**
 
-- **Version / 版本:** 0.2.6
+- **Version / 版本:** 0.2.7
 - **Status / 状态:** Early development / 早期开发阶段
 - **Primary target / 首要目标:** macOS Safari + Tampermonkey
 
@@ -16,6 +16,7 @@
 - Queue, pause/resume, duplicate URL suppression, two concurrent downloads, and progress counters. / 下载队列、暂停/继续、重复 URL 过滤、双任务并发和进度统计。
 - Pixiv image requests include the required Pixiv Referer and are downloaded as a Blob. / 图片请求附带 Pixiv 所需 Referer，并通过 Blob 下载。
 - Downloads use Pixiv's original image URLs returned for works accessible to your account. / 使用 Pixiv 为当前账号可访问作品返回的原图地址。
+- Adds Safari download diagnostics and a user-click native-save fallback for images whose GM_download callback stalls. / 增加 Safari 下载诊断，以及 GM_download 回调停滞时通过用户点击触发的原生保存备用方式。
 
 ## Install / 安装
 
@@ -42,7 +43,7 @@ Scroll the page first to load more results before using **Scan loaded works**. T
 使用“扫描已加载作品”前，请先滚动页面加载更多内容。本版本不会自动滚动或翻页。
 
 - Pixiv metadata requests have a 20-second timeout and up to two retries, with separate progress logs. / Pixiv 作品信息请求增加 20 秒超时、最多两次重试和分阶段日志。
-- Version 0.2.6 logs each image-request and Blob-download stage, including GM_download callbacks and a 60-second callback timeout. / 0.2.6 增加图片请求、Blob 接收、GM_download 调用及回调阶段日志，并增加 60 秒回调超时。
+- Version 0.2.7 logs the Tampermonkey download mode/version and GM_download return type. If GM_download does not call back within 60 seconds, the original Blob is retained and can be saved by clicking **手动保存待测图片**. This fallback uses a temporary Blob URL and a page-initiated download link; Safari may still apply its own download restrictions. / 0.2.7 记录 Tampermonkey 下载模式、版本及 GM_download 返回值类型。如果 60 秒内没有回调，脚本会暂存原图，用户可点击“手动保存待测图片”触发 Safari 原生保存。此备用方式使用临时 Blob URL 和页面下载链接，仍可能受到 Safari 自身下载限制。
 
 ## Roadmap / 开发路线
 
