@@ -2,8 +2,14 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.8.11
+- **Version:** 0.8.12
 - **Primary target:** macOS Safari + Tampermonkey
+
+## v0.8.12 interface refinements
+
+When the picker is turned off, all picker outlines are removed and each artwork link's original inline outline styles are restored. The collection and picker buttons now share one control-sized grid cell instead of spanning a full row.
+
+关闭拾取模式后，会清除所有拾取边框并恢复作品链接原有的行内边框样式。「加入下载清单」与拾取图标现在组合在同一个控制格内，不再独占整行。
 
 ## Mouse-pick artwork collection / 鼠标拾取作品
 
