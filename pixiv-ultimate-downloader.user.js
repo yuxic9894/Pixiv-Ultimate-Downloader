@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.8.4
+// @version      0.8.5
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
@@ -19,7 +19,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.4';
+  const VERSION = '0.8.5';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -66,7 +66,7 @@
       collect: '加入下载清单',
       saveNext: '保存下一张所选图片（{n}）',
       pause: '暂停 / 继续',
-      clear: '清空日志',
+      clear: '清空',
       hide: '隐藏',
       ready: '就绪。下载前请先登录 Pixiv。',
       notArtwork: '当前页面不是作品详情页。',
@@ -974,7 +974,6 @@
         renderStatus();
         if (!state.paused) pump();
       }),
-      button(t('clear'), () => logBox.replaceChildren()),
       button(t('hide'), () => {
         panel.style.display = 'none';
         if (!reopenButton) {
@@ -1082,8 +1081,11 @@
     });
     const logHeader=document.createElement('div'); logHeader.style.cssText='display:flex;justify-content:space-between;align-items:center;padding:5px 12px;border-top:1px solid #444;';
     const logTitle=document.createElement('span'); logTitle.textContent='运行日志';
+    const logActions=document.createElement('div');logActions.style.cssText='display:flex;align-items:center;gap:6px;';
+    const clearLogButton=button(t('clear'),()=>logBox.replaceChildren());
     const logToggle=button('收起',()=>{const hidden=logBox.style.display==='none';logBox.style.display=hidden?'block':'none';logToggle.textContent=hidden?'收起':'展开';});
-    logHeader.append(logTitle,logToggle);
+    logActions.append(clearLogButton,logToggle);
+    logHeader.append(logTitle,logActions);
     panel.append(header, controls, autoBookmarkLabel, privateBookmarkLabel, concurrencyLabel, filenameLabel, filenameInput, namingHelp, status, reviewTitle, previewRail, logHeader, logBox);
     document.body.append(panel);
     Object.assign(state, { panel, status, progress, log: logBox, reviewList: previewRail, previewRail, reviewModal, reviewGrid, logBody: logBox });
