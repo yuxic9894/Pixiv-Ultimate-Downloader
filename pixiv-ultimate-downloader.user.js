@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
-// @version      0.2.2
+// @version      0.2.3
 // @description  Bilingual Pixiv original artwork and manga downloader for Tampermonkey.
 // @author       yuxic9894
 // @match        https://www.pixiv.net/*
@@ -16,7 +16,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.2.2';
+  const VERSION = '0.2.3';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const MAX_CONCURRENT = 2;
   const LANG_KEY = 'pud-language';
@@ -62,7 +62,6 @@
       pause: '暂停 / 继续',
       clear: '清空日志',
       hide: '隐藏',
-      language: 'English',
       ready: '就绪。下载前请先登录 Pixiv。',
       notArtwork: '当前页面不是作品详情页。',
       noWorks: '当前已加载页面中没有找到作品链接。',
@@ -85,7 +84,6 @@
       started: '脚本已启动。',
       pausedLog: '下载队列已暂停。',
       resumedLog: '下载队列已继续。',
-      langChanged: '界面语言已切换为中文。',
       safari: 'Safari 下载行为需要在你当前安装的 Tampermonkey 版本中实测。',
       progress: '进度 {p}%',
     },
@@ -218,11 +216,14 @@
         method: 'GET',
         url: task.url,
         responseType: 'blob',
-        headers: { Referer: 'https://www.pixiv.net/' },
+        headers: { Referer: 'https://www.pixiv.net/artworks/' + encodeURIComponent(task.id) },
+        // Safari Tampermonkey can use its alternate native XHR transport.
+        // This avoids the fetch-based transport's header limitations.
+        fetch: false,
         timeout: 60000,
         onload: async (response) => {
           if (response.status < 200 || response.status >= 300) {
-            reject(new Error('Image server HTTP ' + response.status));
+            reject(new Error('图片服务器 HTTP ' + response.status + (response.statusText ? ' ' + response.statusText : '')));
             return;
           }
           const blob = response.response;
@@ -262,6 +263,8 @@
       log(t('downloaded', { name: task.filename }));
     } catch (error) {
       state.failed += 1;
+      // Failed tasks become retryable; successful URLs remain suppressed.
+      state.seen.delete(task.url);
       log(t('failed', { name: task.filename, reason: error.message }));
     }
     renderStatus();
@@ -292,13 +295,14 @@
 
   function enqueue(tasks) {
     let added = 0;
+    let skipped = 0;
     for (const task of tasks) {
-      if (!task?.url || state.seen.has(task.url)) continue;
+      if (!task?.url || state.seen.has(task.url)) { skipped += 1; continue; }
       state.seen.add(task.url);
       state.queue.push(task);
       added += 1;
     }
-    log(t('added', { n: added }));
+    log(t('added', { n: added }) + (skipped ? '（跳过重复或已在队列中的 ' + skipped + ' 项）' : ''));
     renderStatus();
     pump();
   }
@@ -341,13 +345,6 @@
 
   function renderPanelLanguage() {
     if (!state.panel) return;
-    const labels = state.panel.querySelectorAll('[data-i18n]');
-    labels.forEach((element) => {
-      const key = element.dataset.i18n;
-      element.textContent = t(key);
-    });
-    const languageButton = [...state.panel.querySelectorAll('button')].find((item) => item.textContent === TEXT[state.language === 'zh' ? 'en' : 'zh'].language);
-    if (languageButton) languageButton.textContent = t('language');
     renderStatus();
   }
 
@@ -388,13 +385,6 @@
         if (!state.paused) pump();
       }),
       button(t('clear'), () => logBox.replaceChildren()),
-      button(t('language'), () => {
-        state.language = state.language === 'zh' ? 'en' : 'zh';
-        try { localStorage.setItem(LANG_KEY, state.language); } catch { /* storage may be disabled */ }
-        header.textContent = t('title') + ' · v' + VERSION;
-        renderPanelLanguage();
-        log(t('langChanged'));
-      }),
       button(t('hide'), () => { panel.remove(); state.panel = null; }),
     );
     status.append(progress);
@@ -417,14 +407,7 @@
     }
   }
 
-  try {
-    const saved = localStorage.getItem(LANG_KEY);
-    state.language = saved === 'zh' || saved === 'en'
-      ? saved
-      : (navigator.language?.toLowerCase().startsWith('zh') ? 'zh' : 'en');
-  } catch {
-    state.language = navigator.language?.toLowerCase().startsWith('zh') ? 'zh' : 'en';
-  }
+  state.language = 'zh';
 
   boot();
   let lastUrl = location.href;
