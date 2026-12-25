@@ -2,8 +2,14 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.8.16
+- **Version:** 0.8.17
 - **Primary target:** macOS Safari + Tampermonkey
+
+## v0.8.17 picker icon alignment
+
+Add a 4 px bottom padding adjustment to the picker button to improve the ⌖ icon's visual vertical alignment in Safari.
+
+拾取器按钮增加 4 px 的底部内边距微调，改善 Safari 中 ⌖ 图标的视觉垂直居中效果。
 
 ## v0.8.16 picker button reverted
 
