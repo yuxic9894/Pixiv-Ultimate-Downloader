@@ -7,6 +7,7 @@
 - 将“保存下一张”改为“保存下一张所选图片”，每次用户点击只触发一张原生保存，适配 Safari 的用户手势限制。
 - 新增“保存成功后自动收藏作品”开关，默认开启。图片保存触发后，通过 Pixiv 收藏接口收藏作品；多页作品只收藏一次，已收藏作品跳过。
 - 收藏失败会单独记录，不会把图片保存标记为失败。
+- 自动收藏默认使用私密收藏（restrict=1），面板可切换为公开收藏。
 
 ### English
 - Remove the separate start-download step. Adding works immediately starts metadata retrieval and original-image fetching.
