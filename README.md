@@ -2,7 +2,7 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.8.8
+- **Version:** 0.8.9
 - **Primary target:** macOS Safari + Tampermonkey
 
 ## Greasy Fork metadata / Greasy Fork 多語言資訊
