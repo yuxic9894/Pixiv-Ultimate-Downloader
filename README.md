@@ -36,7 +36,7 @@ https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv
 |---|---|
 | Add works: on an artwork page, adds that work; on other Pixiv pages, collects artwork links currently in the page DOM. Retrieval starts automatically. | 加入作品：作品详情页加入当前作品，其他 Pixiv 页面收集当前 DOM 中的作品链接；加入后自动获取原图。 |
 | Review images: inspect thumbnails, keep selected files, or remove unwanted files. | 审核图片：查看缩略图，勾选需要保留的图片，删除不需要的图片。 |
-| Save selected images: batch-triggers browser saves for selected images. After each save is triggered, the script automatically bookmarks the artwork if enabled. | 保存所选图片：批量触发已选图片保存；每张图片触发保存后，若开启自动收藏，则自动收藏对应作品。 |
+| Save selected images: batch-triggers browser saves for selected images. Saved items remain selectable and can be triggered again; the script logs when an item has been saved before. | 保存所选图片：批量触发已选图片保存。已触发保存的图片仍保留勾选框，可以再次或多次保存；重复保存时会在日志中提示。 |
 | Pause / Resume: stops starting new tasks; active downloads may finish. | 暂停 / 继续：暂停启动新任务，已经开始的下载可能继续完成。 |
 | 界面目前仅提供简体中文。 |
 | Hide: removes the panel until the next page load. | 隐藏：移除面板，重新加载页面后恢复。 |
@@ -49,7 +49,7 @@ On search/profile pages, scroll first to load more results, then click **加入�
 
 ## Filename template / 文件命名模板
 
-The filename template is editable in the panel and is saved locally in the browser. Supported variables: `{artist}`, `{title}`, `{id}`, `{page}`, `{pageCount}`, and `{pageSuffix}`. The default is `{artist}_{id}_p{page}`. Changes apply immediately to queued and pending-review images, including images whose original Blob has already been retrieved. / 修改后立即应用于排队任务和待审核图片，包括已经获取完原图的图片。文件命名模板保存在当前浏览器本地。支持变量：`{artist}` 作者、`{title}` 标题、`{id}` 作品 ID、`{page}` 页码、`{pageCount}` 总页数、`{pageSuffix}` 多页后缀。默认模板为 `{artist}_{id}_p{page}`；修改后仅影响之后加入的作品。
+The filename template is saved locally and evaluated when you click **保存所选图片**. You can edit it at any time while images are queued or under review; the latest template is used at the actual save trigger. Already-triggered items keep their previous filename until saved again. / 文件命名模板保存在当前浏览器本地。加入清单和获取原图时不会锁定最终文件名；你可以随时修改模板，点击“保存所选图片”时才按最新模板生成文件名。已触发保存的图片保留上次文件名，再次保存时会使用当时最新模板。支持变量：`{artist}` 作者、`{title}` 标题、`{id}` 作品 ID、`{page}` 页码、`{pageCount}` 总页数、`{pageSuffix}` 多页后缀。默认模板为 `{artist}_{id}_p{page}`。
 
 ## Roadmap / 开发路线
 
