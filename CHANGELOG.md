@@ -1,3 +1,25 @@
+## 0.8.9
+
+### 简体中文
+- 高级筛选新增内容分级：全年龄、R-18、R-18G；默认全部选中。
+- 使用 Pixiv 作品详情 API 的 `xRestrict` 分级字段筛选，不依赖标题或标签关键词。
+- 图片方向与尺寸筛选区编号顺延；下载、收藏及队列行为不变。
+
+### 繁體中文
+- 進階篩選新增內容分級：全年齡、R-18、R-18G；預設全部選取。
+- 使用 Pixiv 作品詳情 API 的 `xRestrict` 分級欄位篩選，不依賴標題或標籤關鍵字。
+- 圖片方向與尺寸篩選區編號順延；下載、收藏及佇列行為不變。
+
+### 日本語
+- 詳細フィルターに全年齢、R-18、R-18Gのコンテンツレーティングを追加。初期状態ではすべて選択されます。
+- タイトルやタグではなく、Pixiv作品詳細APIの `xRestrict` フィールドを使用します。
+- 画像の向きとサイズのセクション番号を繰り下げました。ダウンロード、ブックマーク、キューの動作は変更していません。
+
+### English
+- Add General, R-18, and R-18G content-rating filters; all are enabled by default.
+- Filter using Pixiv's artwork-detail `xRestrict` field rather than title or tag keywords.
+- Renumber the orientation and image-dimension sections. Download, bookmark, and queue behavior is unchanged.
+
 ## 0.8.8
 
 ### 简体中文
