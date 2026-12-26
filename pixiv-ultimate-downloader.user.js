@@ -7,7 +7,7 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.8.18
+// @version      0.9.0
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
@@ -35,6 +35,7 @@
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
+  const DEFAULT_TEMPLATE = '{artist}_{id}_p{page}';
   const SETTINGS_KEY = 'pud-settings-v1';
   const LANG_KEY = 'pud-language';
   function detectLanguage(){const prefs=Array.isArray(navigator.languages)&&navigator.languages.length?navigator.languages:[navigator.language||'en'];for(const raw of prefs){const tag=String(raw||'').replace(/_/g,'-').toLowerCase();if(tag==='ja'||tag.startsWith('ja-'))return 'ja';if(tag==='zh'||tag.startsWith('zh-')){const p=tag.split('-'),script=p.find(x=>x==='hans'||x==='hant'),region=p.find(x=>['cn','sg','tw','hk','mo'].includes(x));if(script==='hant'||['tw','hk','mo'].includes(region))return 'zh-TW';return 'zh-CN';}if(/^[a-z]{2,3}($|-)/.test(tag))return 'en';}return 'en';}
@@ -161,7 +162,8 @@
     return value;
   };
 
-  function log(message) {
+  function log(message, explicitLevel) {
+    const originalMessage = typeof message === 'string' ? message : String(message);
     if (typeof message === 'string' && state.language !== 'zh-CN') {
       const phrases = {
         en: {
@@ -208,11 +210,16 @@
       for (const [source, target] of Object.entries(replacements)) message = message.replaceAll(source, target);
     }
     console.info(PREFIX, message);
-    if (!state.log) return;
-    const line = document.createElement('div');
-    line.textContent = message;
+    const entry = { message: String(message), level: explicitLevel || uiInferLogLevel(originalMessage) };
+    ui.logHistory.unshift(entry);
+    if (ui.logHistory.length > 80) ui.logHistory.length = 80;
+    if (!state.log || !state.log.isConnected) return;
+    const placeholder = state.log.querySelector('.log-empty');
+    if (placeholder) placeholder.remove();
+    const line = uiBuildLogEntry(entry);
     state.log.prepend(line);
     while (state.log.childElementCount > 80) state.log.lastChild.remove();
+    uiUpdateLogSummary();
   }
 
   function safeName(value) {
@@ -326,18 +333,7 @@
   }
 
   function renderSaveQueue() {
-    if (state.status) {
-      state.status.textContent = t('status', {
-        c: state.reviewItems.length, q: state.queue.length, a: state.active, d: state.done, f: state.failed,
-      }) + (state.paused ? t('paused') : '');
-    }
-    const selected = state.pendingSave.filter((item) => item.selected && (item.status === 'pending' || item.status === 'saved')).length;
-    if (state.manualSaveButton) {
-      state.manualSaveButton.textContent = L("保存所选图片（") + selected + '）';
-      state.manualSaveButton.disabled = selected === 0;
-      state.manualSaveButton.style.opacity = selected ? '1' : '0.55';
-    }
-    renderReviewList();
+    uiRefreshFromState();
   }
 
   function formatFileSize(bytes) {
@@ -426,23 +422,8 @@
   }
 
   function updateReviewToolbar() {
-    if (!state.reviewToolbar) return;
-    const all = state.reviewItems.length;
-    const pending = state.reviewItems.filter(item => item.status !== 'saved').length;
-    const saved = all - pending;
-    state.reviewFilterButtons?.forEach(({ value, element }) => {
-      const count = value === 'all' ? all : value === 'pending' ? pending : saved;
-      element.textContent = (value === 'all' ? L("全部") : value === 'pending' ? L("未保存") : L("已保存")) + '（' + count + '）';
-      element.style.borderColor = state.reviewFilter === value ? '#7bb8ff' : '#777';
-    });
-    const visible = getFilteredReviewItems();
-    const selectable = visible.filter(item => item.status !== 'queued' && item.status !== 'downloading');
-    const selected = selectable.filter(item => item.selected).length;
-    if (state.reviewSelectionCount) state.reviewSelectionCount.textContent = L("当前筛选：") + visible.length + ' 张 · 已选 ' + selected + ' 张';
-    if (state.reviewSelectAllButton) state.reviewSelectAllButton.disabled = selectable.length === 0 || selected === selectable.length;
-    if (state.reviewInvertButton) state.reviewInvertButton.disabled = selectable.length === 0;
-    if (state.reviewClearSelectionButton) state.reviewClearSelectionButton.disabled = selected === 0;
-    if (state.reviewDeleteSelectedButton) state.reviewDeleteSelectedButton.disabled = selected === 0;
+    if (!ui.panel) return;
+    uiRenderManagerChrome();
   }
 
   function changeVisibleSelection(mode) {
@@ -454,107 +435,11 @@
   }
 
   function deleteSelectedReviewItems() {
-    const selected = getFilteredReviewItems().filter(item => item.selected && item.status !== 'queued' && item.status !== 'downloading');
-    if (!selected.length) return;
-    if (!window.confirm('确定从图片管理器中删除选中的 ' + selected.length + ' 张图片记录吗？此操作不会删除已经保存到磁盘的文件。')) return;
-    selected.forEach(removeReviewItem);
-    log('[审核] 已批量移除 ' + selected.length + ' 张图片记录。');
-    renderSaveQueue();
+    uiRequestDeleteSelected();
   }
 
   function renderReviewList() {
-    if (!state.reviewList) return;
-    state.reviewList.replaceChildren();
-    if (state.reviewGrid) state.reviewGrid.replaceChildren();
-    if (state.previewRail) {
-      state.previewRail.replaceChildren();
-      for (const item of state.reviewItems.slice(-14)) {
-        const thumb = document.createElement('img'); thumb.src = item.previewUrl; thumb.title = item.filename;
-        thumb.style.cssText = 'width:54px;height:64px;object-fit:cover;border-radius:5px;cursor:pointer;background:#252525;flex:none;';
-        thumb.addEventListener('click', () => { if (state.reviewModal) state.reviewModal.style.display = 'flex'; });
-        state.previewRail.append(thumb);
-      }
-      if (state.reviewItems.length) { const more = button(L("查看全部"), () => { if (state.reviewModal) state.reviewModal.style.display = 'flex'; }); more.style.flex = 'none'; state.previewRail.append(more); }
-      else state.previewRail.textContent = L("暂无图片预览");
-    }
-    if (!state.reviewGrid) return;
-    state.reviewGrid.replaceChildren();
-    const filtered = getFilteredReviewItems();
-    updateReviewToolbar();
-    if (!filtered.length) {
-      const empty = document.createElement('div');
-      empty.textContent = L("当前分类暂无图片。");
-      empty.style.cssText = 'padding:14px;color:#aaa;text-align:center;font-size:12px;grid-column:1/-1;';
-      state.reviewGrid.append(empty);
-      return;
-    }
-    for (const item of filtered) {
-      const card = document.createElement('div');
-      card.style.cssText = 'display:flex;gap:9px;padding:8px;border:1px solid #444;border-radius:8px;align-items:flex-start;min-width:0;';
-      const image = document.createElement('img');
-      image.src = item.previewUrl; image.alt = item.filename; image.loading = 'lazy';
-      image.style.cssText = 'width:76px;height:92px;object-fit:contain;background:#252525;border-radius:5px;flex:none;';
-      const body = document.createElement('div');
-      body.style.cssText = 'min-width:0;flex:1;font-size:11px;';
-      const titleRow = document.createElement('div');
-      titleRow.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;';
-      const title = document.createElement('div');
-      title.textContent = item.title || item.filename;
-      title.style.cssText = 'font-weight:600;overflow-wrap:anywhere;min-width:0;flex:1;';
-      titleRow.append(title);
-      if (item.contentRating === 1 || item.contentRating === 2) {
-        const ratingBadge = document.createElement('span');
-        ratingBadge.textContent = item.contentRating === 2 ? 'R-18G' : 'R-18';
-        ratingBadge.title = item.contentRating === 2 ? 'Pixiv R-18G' : 'Pixiv R-18';
-        ratingBadge.style.cssText = 'display:inline-block;flex:none;padding:2px 6px;border:1px solid ' + (item.contentRating === 2 ? '#d66b75' : '#c58b48') + ';border-radius:5px;background:' + (item.contentRating === 2 ? '#54272d' : '#49351f') + ';color:' + (item.contentRating === 2 ? '#ffb5bd' : '#ffd49a') + ';font-size:10px;font-weight:700;line-height:1.4;';
-        titleRow.append(ratingBadge);
-      }
-      const meta = document.createElement('div');
-      meta.textContent = (item.artist || L("未知作者")) + ' · ' + item.id + ' · ' + item.page + '/' + item.pageCount;
-      meta.style.cssText = 'color:#aaa;margin-bottom:5px;';
-      const imageDetails = document.createElement('div');
-      imageDetails.textContent = L("原图：") + (item.width > 0 && item.height > 0 ? item.width + ' × ' + item.height + ' px' : L("尺寸待获取")) + ' · ' + L("大小：") + formatFileSize(item.originalSize);
-      imageDetails.style.cssText = 'color:#9eb6ca;margin-bottom:5px;overflow-wrap:anywhere;';
-      const filename = document.createElement('div');
-      filename.textContent = item.filename;
-      filename.style.cssText = 'color:#aaa;overflow-wrap:anywhere;margin-bottom:6px;';
-      const status = document.createElement('div');
-      const statusText = item.status === 'saved' ? L("已触发保存") : item.status === 'queued' ? L("等待获取原图") : item.status === 'downloading' ? (item.progressTotal > 0 ? '正在获取原图 · ' + Math.round(item.progressLoaded / item.progressTotal * 100) + '%' : '正在获取原图 · 等待数据') : L("等待选择保存");
-      status.textContent = statusText;
-      item.progressStatusElement = status;
-      status.style.cssText = 'color:' + (item.status === 'saved' ? '#7bd88f' : '#e6c477') + ';margin-bottom:5px;';
-      body.append(titleRow, meta, imageDetails, filename, status);
-      if (item.status === 'queued' || item.status === 'downloading') {
-        const track = document.createElement('div');
-        track.style.cssText = 'height:6px;width:100%;overflow:hidden;border-radius:6px;background:#3b3b3b;margin:0 0 8px;';
-        const fill = document.createElement('div');
-        const pct = item.progressTotal > 0 ? Math.min(100, item.progressLoaded / item.progressTotal * 100) : 0;
-        fill.style.cssText = 'height:100%;width:' + pct + '%;background:#55a6f7;transition:width .2s;';
-        item.progressFillElement = fill;
-        track.append(fill);
-        body.append(track);
-      }
-      const actions = document.createElement('div');
-      actions.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;';
-      const label = document.createElement('label');
-      label.style.cssText = 'display:flex;gap:4px;align-items:center;';
-      const check = document.createElement('input');
-      check.type = 'checkbox'; check.checked = item.selected;
-      check.disabled = item.status === 'queued' || item.status === 'downloading';
-      check.addEventListener('change', () => { item.selected = check.checked; renderSaveQueue(); });
-      label.append(check, document.createTextNode(L("保留")));
-      actions.append(label);
-      const remove = document.createElement('button');
-      remove.textContent = L("删除记录");
-      remove.style.cssText = 'border:0;background:none;color:#ff7777;padding:0;cursor:pointer;';
-      remove.disabled = item.status === 'queued' || item.status === 'downloading';
-      remove.title = remove.disabled ? '正在获取原图，暂时不能删除' : '仅从图片管理器移除此记录，不会删除磁盘文件';
-      remove.addEventListener('click', () => removeReviewItem(item));
-      actions.append(remove);
-      body.append(actions);
-      image.style.cursor = 'zoom-in'; image.addEventListener('click', () => window.open(item.previewUrl, '_blank', 'noopener'));
-      card.append(image, body); state.reviewGrid.append(card);
-    }
+    uiRenderReviewList();
   }
 
   function removeReviewItem(item) {
@@ -675,6 +560,7 @@
       const wasSaved = item.status === 'saved';
       item.status = 'saved';
       item.selected = false;
+      item.lastError = null;
       log(wasSaved
         ? '[保存] 该图片之前已触发过保存，本次再次触发：' + item.filename
         : '[保存] 已触发浏览器保存：' + item.filename);
@@ -683,6 +569,7 @@
       return true;
     } catch (error) {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
+      item.lastError = '浏览器保存触发失败：' + (error?.message || String(error));
       log('[保存] 触发失败，图片仍保留在审核列表：' + (error?.message || String(error)));
       return false;
     }
@@ -695,7 +582,9 @@
     const cached = [];
     for (const item of selected) {
       item.filename = formatFilename(item, item.extension);
+      item.lastError = null;
       if (item.blob) {
+        item.bookmarkError = null;
         if (triggerNativeSave(item)) cached.push(item);
         continue;
       }
@@ -711,9 +600,14 @@
       pump();
     }
     for (const item of cached) {
-      try { await bookmarkArtwork(item); }
-      catch (error) { log('[收藏失败] 作品 ' + item.id + '：' + (error?.message || String(error))); }
+      try { await bookmarkArtwork(item); item.bookmarkError = null; }
+      catch (error) {
+        const reason = error?.message || String(error);
+        item.bookmarkError = reason;
+        log('[收藏失败] 作品 ' + item.id + '：' + reason);
+      }
     }
+    if (cached.length) renderStatus();
     if (!started && !cached.length) log('[保存] 没有可启动的图片。');
   }
 
@@ -743,8 +637,8 @@
         if (settled) return;
         settled = true;
         state.pendingSave.push({ blob, filename, resolve: () => {} });
-        log('[保存] GM_download 60 秒内没有返回回调；原图已暂存，可点击“手动保存待测图片”测试 Safari 原生下载。');
-        reject(new Error('GM_download 回调超时（60 秒）；原图已暂存等待手动保存测试'));
+        log('[保存] GM_download 60 秒内没有返回回调；原图已暂存，可重新勾选该图片并再次保存。');
+        reject(new Error('GM_download 回调超时（60 秒）；原图已暂存，可重新勾选并再次保存'));
       }, 60000);
       const finish = (callback, value, message) => {
         if (settled) return;
@@ -831,8 +725,8 @@
               const pct = item.progressTotal > 0 ? Math.min(100, item.progressLoaded / item.progressTotal * 100) : 0;
               if (item.progressFillElement) item.progressFillElement.style.width = pct + '%';
               if (item.progressStatusElement) item.progressStatusElement.textContent = item.progressTotal > 0
-                ? '正在获取原图 · ' + Math.round(pct) + '%'
-                : '正在获取原图 · 已接收 ' + (item.progressLoaded / 1024).toFixed(0) + ' KB';
+                ? u('statusDownloading', { p: Math.round(pct) })
+                : u('statusDownloadingUnknown', { kb: (item.progressLoaded / 1024).toFixed(0) });
             }
           },
           onload: async (response) => {
@@ -852,7 +746,7 @@
               item.originalSize = blob.size;
               item.progressLoaded = blob.size; item.progressTotal = blob.size;
               if (item.progressFillElement) item.progressFillElement.style.width = '100%';
-              if (item.progressStatusElement) item.progressStatusElement.textContent = '原图获取完成 · 100%';
+              if (item.progressStatusElement) item.progressStatusElement.textContent = u('statusFetched');
               if (!(item.width > 0 && item.height > 0)) {
                 const dimensions = await readImageDimensions(blob);
                 if (dimensions) { item.width = dimensions.width; item.height = dimensions.height; }
@@ -870,8 +764,8 @@
             finish(reject, new Error('图片请求失败' + (response?.status ? '（HTTP ' + response.status + '）' : '')));
           },
           ontimeout: () => {
-            log('[下载] 图片请求触发 Tampermonkey 60 秒超时。');
-            finish(reject, new Error('图片请求超时（Tampermonkey 60 秒）'));
+            log('[下载] 图片请求触发 Tampermonkey 超时。');
+            finish(reject, new Error('图片请求超时（Tampermonkey）'));
           },
         });
       } catch (error) {
@@ -881,34 +775,43 @@
   }
 
   function renderStatus() {
-    if (!state.status) return;
-    renderSaveQueue();
-    const total = state.queue.length + state.active + state.done + state.failed + state.skipped;
-    const finished = state.done + state.failed;
-    state.progress.textContent = t('progress', { p: total ? Math.round(finished / total * 100) : 0 });
+    uiRefreshFromState();
   }
 
   async function runTask(task) {
     try {
-      if (task.reviewItem) { task.reviewItem.status = 'downloading'; task.reviewItem.progressLoaded = 0; task.reviewItem.progressTotal = 0; renderReviewList(); }
+      if (task.reviewItem) { task.reviewItem.status = 'downloading'; task.reviewItem.progressLoaded = 0; task.reviewItem.progressTotal = 0; task.reviewItem.lastError = null; renderReviewList(); }
       const saved = await download(task);
       if (saved) {
         state.done += 1;
         if (task.reviewItem) {
           task.reviewItem.status = 'saved';
           task.reviewItem.selected = false;
+          task.reviewItem.lastError = null;
         }
         log(t('downloaded', { name: task.filename }));
-        try { await bookmarkArtwork(task); }
-        catch (error) { log('[收藏失败] 作品 ' + task.id + '：' + (error?.message || String(error))); }
+        try { await bookmarkArtwork(task); if (task.reviewItem) task.reviewItem.bookmarkError = null; }
+        catch (error) {
+          const reason = error?.message || String(error);
+          if (task.reviewItem) task.reviewItem.bookmarkError = reason;
+          log('[收藏失败] 作品 ' + task.id + '：' + reason);
+        }
       } else {
         state.skipped += 1;
-        if (task.reviewItem) { task.reviewItem.status = 'pending'; task.reviewItem.selected = true; }
+        if (task.reviewItem) {
+          task.reviewItem.status = 'pending';
+          task.reviewItem.selected = true;
+          if (!task.reviewItem.lastError) task.reviewItem.lastError = '浏览器保存未能触发';
+        }
         log('[审核] 已跳过：' + task.filename);
       }
     } catch (error) {
       state.failed += 1;
-      if (task.reviewItem) { task.reviewItem.status = 'pending'; task.reviewItem.selected = true; }
+      if (task.reviewItem) {
+        task.reviewItem.status = 'pending';
+        task.reviewItem.selected = true;
+        task.reviewItem.lastError = error?.message || String(error);
+      }
       state.seen.delete(task.url);
       log(t('failed', { name: task.filename, reason: error.message }));
     }
@@ -935,7 +838,7 @@
     for (const task of tasks) {
       if (!task?.url || state.seen.has(task.url)) { skipped += 1; continue; }
       state.seen.add(task.url);
-      const item = { ...task, addedAt: Date.now(), previewUrl: task.thumbnailUrl || task.url, blob: null, selected: true, status: 'pending' };
+      const item = { ...task, addedAt: Date.now(), previewUrl: task.thumbnailUrl || task.url, blob: null, selected: true, status: 'pending', lastError: null, bookmarkError: null };
       state.pendingSave.push(item);
       state.reviewItems.push(item);
       added += 1;
@@ -1019,15 +922,12 @@
       document.querySelectorAll('a[href*="/artworks/"]').forEach(anchor => updatePickerAnchor(anchor));
     }
     if (state.pickerButton) {
-      state.pickerButton.style.background = state.pickerActive ? '#176b43' : '#303030';
-      state.pickerButton.style.borderColor = state.pickerActive ? '#35c979' : '#666';
-      state.pickerButton.style.boxShadow = state.pickerActive ? '0 0 0 2px #35c97955' : 'none';
-      state.pickerButton.setAttribute('aria-pressed', state.pickerActive ? 'true' : 'false');
-      state.pickerButton.title = state.pickerActive
-        ? '拾取模式已开启：左键切换作品，右键退出'
-        : '鼠标拾取作品：左键切换加入/移除，右键退出';
+      state.pickerButton.setAttribute('aria-pressed', String(state.pickerActive));
+      state.pickerButton.title = state.pickerActive ? u('pickerTitleOn') : u('pickerTitleOff');
+      state.pickerButton.classList.toggle('is-pressed', state.pickerActive);
     }
     document.documentElement.style.cursor = state.pickerActive ? 'crosshair' : '';
+    uiRenderMainActions();
     if (state.pickerActive) log('鼠标拾取模式已开启：左键添加/取消作品，右键退出。');
     else log('鼠标拾取模式已关闭。');
   }
@@ -1077,7 +977,8 @@
 
     document.addEventListener('click', event => {
       if (!state.pickerActive || event.button !== 0) return;
-      if (event.target instanceof Element && (event.target.closest('#pud-panel, #pud-review-modal') || event.target.closest('input,button,textarea,select'))) return;
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+      if ((ui.host && path.includes(ui.host)) || (event.target instanceof Element && event.target.closest('input,button,textarea,select'))) return;
       const anchor = artworkAnchorFromTarget(event.target);
       const id = anchor && artworkIdFromUrl(anchor.href);
       if (!id) return;
@@ -1096,224 +997,4700 @@
     }, true);
   }
 
-  function button(label, action) {
-    const element = document.createElement('button');
-    element.type = 'button';
-    element.textContent = label;
-    element.addEventListener('click', action);
-    Object.assign(element.style, {
-      border: '1px solid #666', borderRadius: '7px', padding: '8px 9px',
-      background: '#303030', color: '#fff', cursor: 'pointer', fontSize: '12px', minWidth: '0',
-    });
-    return element;
+  function boot() {
+    if (!ui.pickerInstalled) {
+      installArtworkPicker();
+      ui.pickerInstalled = true;
+    }
+    if (document.body && state.observerBody !== document.body) {
+      if (state.observer) state.observer.disconnect();
+      state.observerBody = document.body;
+      state.observer = new MutationObserver(() => {
+        if (!document.getElementById('pud-root')) {
+          state.panel = null;
+          mountPanel();
+        }
+      });
+      state.observer.observe(document.body, { childList: true });
+    }
+    mountPanel();
   }
 
-  function renderPanelLanguage() {
-    if (!state.panel) return;
-    renderStatus();
+
+  const UI_CSS = `:host {
+  all: initial;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: block;
+  pointer-events: none;
+  color-scheme: light;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --bg-window: #ffffff;
+  --bg-subtle: #f5f5f7;
+  --bg-inset: #f0f0f3;
+  --bg-hover: #e9e9ed;
+  --bg-active: #dfdfe5;
+  --border: #d2d2d7;
+  --border-subtle: #e7e7ec;
+  --border-strong: #aeaeb5;
+  --text: #1d1d1f;
+  --text-2: #515154;
+  --text-3: #6e6e73;
+  --accent: #0a66d8;
+  --accent-hover: #0756b8;
+  --accent-fill: #0a66d8;
+  --accent-fill-hover: #0756b8;
+  --on-accent: #ffffff;
+  --accent-soft: #e8f2ff;
+  --accent-soft-border: #b8d4fa;
+  --success: #176b36;
+  --success-bg: #e7f5eb;
+  --warning: #7a4a00;
+  --warning-bg: #fff2d6;
+  --danger: #b42318;
+  --danger-bg: #fdecea;
+  --danger-fill: #b42318;
+  --danger-fill-hover: #951a12;
+  --thumb-bg: #ebebef;
+  --seg-active: #ffffff;
+  --overlay: rgba(0, 0, 0, 0.36);
+  --focus: #0a66d8;
+  --shadow-window: 0 16px 40px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.22), 0 2px 10px rgba(0, 0, 0, 0.1);
+  --scroll-thumb: #b9b9c2;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: start;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-color-scheme: dark) {
+  :host {
+    color-scheme: dark;
+    --bg-window: #1c1c1e;
+    --bg-subtle: #242426;
+    --bg-inset: #151517;
+    --bg-hover: #2c2c2f;
+    --bg-active: #343438;
+    --border: #3a3a3d;
+    --border-subtle: #2b2b2e;
+    --border-strong: #5c5c61;
+    --text: #f5f5f7;
+    --text-2: #c7c7cc;
+    --text-3: #98989f;
+    --accent: #6baeff;
+    --accent-hover: #89c0ff;
+    --accent-fill: #1769d2;
+    --accent-fill-hover: #2a78df;
+    --on-accent: #ffffff;
+    --accent-soft: #142b46;
+    --accent-soft-border: #27527e;
+    --success: #6fd894;
+    --success-bg: #153321;
+    --warning: #f0c36b;
+    --warning-bg: #3b2b12;
+    --danger: #ff8f86;
+    --danger-bg: #3a1b1a;
+    --danger-fill: #b84038;
+    --danger-fill-hover: #ca4a42;
+    --thumb-bg: #151517;
+    --seg-active: #353538;
+    --overlay: rgba(0, 0, 0, 0.64);
+    --focus: #6baeff;
+    --shadow-window: 0 18px 46px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+    --shadow-dialog: 0 28px 72px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.32);
+    --scroll-thumb: #505057;
+  }
+}
+
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button,
+input,
+select,
+textarea {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  /* Safari keeps native buttonface colours unless all UA button styling is
+     cleared first. Every button in the shadow uses an explicit layout class. */
+  all: unset;
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.icon {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: middle;
+}
+
+.icon.is-spinning {
+  animation: pud-spin 1s linear infinite;
+}
+
+@keyframes pud-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Shared controls */
+
+.btn,
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.btn--md {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.btn--sm {
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.btn--primary {
+  border-color: transparent;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.btn--primary:hover:not(:disabled) {
+  background: var(--accent-fill-hover);
+}
+
+.btn--primary:active:not(:disabled) {
+  background: var(--accent-fill-hover);
+  filter: brightness(0.94);
+}
+
+.btn--secondary {
+  border-color: var(--border);
+  background: var(--bg-window);
+  color: var(--text);
+}
+
+.btn--secondary:hover:not(:disabled),
+.btn--secondary[aria-expanded="true"] {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.btn--subtle {
+  border-color: var(--border);
+  background: var(--bg-subtle);
+  color: var(--text);
+}
+
+.btn--subtle:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.btn--secondary:active:not(:disabled),
+.btn--subtle:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+.btn--ghost {
+  color: var(--text-2);
+}
+
+.btn--ghost:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.btn--ghost:active:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.btn--text {
+  height: 28px;
+  gap: 4px;
+  padding: 0 6px;
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.btn--text:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+
+.btn--text:active:not(:disabled) {
+  background: var(--accent-soft);
+  filter: brightness(0.96);
+}
+
+.btn--danger {
+  border-color: transparent;
+  background: var(--danger-fill);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.btn--danger:hover:not(:disabled) {
+  background: var(--danger-fill-hover);
+}
+
+.btn--danger:active:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.btn--danger-ghost {
+  color: var(--danger);
+}
+
+.btn--danger-ghost:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.btn--danger-ghost:active:not(:disabled) {
+  background: var(--danger-bg);
+  filter: brightness(0.95);
+}
+
+.icon-button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--text-2);
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.icon-button:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+.btn:disabled,
+.icon-button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.btn:focus-visible,
+.icon-button:focus-visible,
+.disclosure-trigger:focus-visible,
+.rail-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.btn.is-pressed,
+.btn[aria-pressed="true"] {
+  border-color: var(--accent-soft-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.brand-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--bg-window);
+}
+
+.brand-mark .icon {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.9;
+}
+
+.text-input,
+.select-control,
+.number-input {
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-inset);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.2;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.text-input:hover,
+.select-control:hover,
+.number-input:hover {
+  border-color: var(--border-strong);
+}
+
+.text-input:focus-visible,
+.select-control:focus-visible,
+.number-input:focus-visible,
+.input-check:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.text-input,
+.number-input {
+  width: 100%;
+  padding: 0 9px;
+}
+
+.text-input::placeholder,
+.number-input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.select-control {
+  appearance: none;
+  -webkit-appearance: none;
+  max-width: 100%;
+  padding: 0 28px 0 9px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236E6E73' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+  background-size: 14px;
+  cursor: pointer;
+}
+
+.input-check {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background-color: var(--bg-window);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 13px 13px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.input-check:checked {
+  border-color: var(--accent-fill);
+  background-color: var(--accent-fill);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 4.5 4.5L19 7'/%3E%3C/svg%3E");
+}
+
+.input-check:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.helper {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+code,
+.token {
+  font-family: var(--font-mono);
+  font-size: 0.94em;
+}
+
+/* Floating main panel */
+
+.floating-panel {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  width: min(392px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: hidden;
+  pointer-events: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-window);
+  color: var(--text);
+  box-shadow: var(--shadow-window);
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 9px;
+  height: 48px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.panel-brand {
+  min-width: 0;
+  flex: 1;
+}
+
+.panel-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.panel-title strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  text-overflow: ellipsis;
+}
+
+.panel-version {
+  flex: none;
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-scroll {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 12px 16px 4px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+.panel-scroll::-webkit-scrollbar,
+.grid-viewport::-webkit-scrollbar,
+.inspector-scroll::-webkit-scrollbar,
+.log-body::-webkit-scrollbar,
+.thumb-rail::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.panel-scroll::-webkit-scrollbar-thumb,
+.grid-viewport::-webkit-scrollbar-thumb,
+.inspector-scroll::-webkit-scrollbar-thumb,
+.log-body::-webkit-scrollbar-thumb,
+.thumb-rail::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--scroll-thumb);
+  background-clip: content-box;
+}
+
+.primary-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.collect-row {
+  display: flex;
+  gap: 8px;
+}
+
+.collect-btn {
+  flex: 1;
+  justify-content: flex-start;
+  height: 36px;
+  padding: 0 12px;
+}
+
+.collect-btn .collect-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.picker-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  flex: none;
+}
+
+.save-all {
+  width: 100%;
+}
+
+.save-all .icon {
+  margin-top: -1px;
+}
+
+.mode-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--accent-soft-border);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.mode-bar .icon {
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+}
+
+.reading-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.reading-note .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.task-well {
+  margin-top: 12px;
+  padding: 11px 12px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+
+.task-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.section-label {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 18px;
+}
+
+.state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-window);
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.state-pill::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-3);
+  content: "";
+}
+
+.state-pill--active {
+  color: var(--accent);
+}
+
+.state-pill--active::before {
+  background: var(--accent);
+}
+
+.state-pill--paused {
+  border-color: var(--border);
+  color: var(--text-2);
+}
+
+.state-pill--paused::before {
+  border-radius: 1px;
+  background: var(--warning);
+  box-shadow: 3px 0 0 var(--warning);
+  transform: translateX(-1.5px);
+}
+
+.pause-button {
+  flex: none;
+  height: 26px;
+  padding: 0 6px;
+}
+
+.progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.progress-head strong {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-track {
+  position: relative;
+  height: 6px;
+  margin-top: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-inset);
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 180ms ease;
+}
+
+.task-note {
+  margin: 7px 0 0;
+  color: var(--warning);
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.task-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.metric-group {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.metric-key {
+  flex: none;
+  width: 48px;
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 17px;
+}
+
+.metric-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 9px;
+  min-width: 0;
+}
+
+.metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  color: var(--text-2);
+  font-size: 10.5px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.metric strong {
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric--danger strong,
+.metric--danger {
+  color: var(--danger);
+}
+
+.metric--success strong {
+  color: var(--success);
+}
+
+.task-disclaimer {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 9px 0 0;
+  color: var(--text-3);
+  font-size: 10px;
+  line-height: 15px;
+}
+
+.task-disclaimer .icon {
+  width: 12px;
+  height: 12px;
+  margin-top: 1px;
+}
+
+.review-block {
+  margin-top: 14px;
+}
+
+.section-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.section-heading .count {
+  color: var(--text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.section-heading .heading-spacer {
+  flex: 1;
+}
+
+.thumb-rail {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  padding: 1px 1px 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+.rail-item {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--thumb-bg);
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+
+.rail-item:hover {
+  border-color: var(--border-strong);
+}
+
+.rail-item:active {
+  background: var(--bg-active);
+}
+
+.rail-item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.rail-state {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--bg-window);
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.rail-state.is-saved {
+  background: var(--success);
+}
+
+.rail-state.is-active {
+  background: var(--accent);
+}
+
+.rail-state.is-error {
+  background: var(--danger);
+}
+
+.rail-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 7px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.rail-empty .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.disclosures {
+  margin-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.disclosure + .disclosure {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.disclosure-trigger {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 38px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.disclosure-trigger:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.disclosure-trigger:active {
+  background: var(--bg-active);
+}
+
+.disclosure-trigger > .icon:first-child {
+  width: 15px;
+  height: 15px;
+  color: var(--text-3);
+}
+
+.disclosure-label {
+  flex: none;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.disclosure-summary {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.disclosure-chevron {
+  width: 14px !important;
+  height: 14px !important;
+  flex: none;
+  color: var(--text-3);
+  transition: transform 150ms ease;
+}
+
+.disclosure-trigger[aria-expanded="true"] .disclosure-chevron {
+  transform: rotate(180deg);
+}
+
+.disclosure-body {
+  padding: 0 2px 12px;
+}
+
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.setting-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 17px;
+  cursor: pointer;
+}
+
+.check-row--nested {
+  margin-left: 22px;
+}
+
+.setting-helper {
+  margin: 0 0 0 24px;
+}
+
+.setting-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.setting-field-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.setting-field-top label,
+.setting-field > label {
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.setting-field-top .select-control {
+  width: 82px;
+  height: 28px;
+  font-size: 11.5px;
+}
+
+.setting-field .text-input {
+  height: 30px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.token-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  margin-top: 1px;
+  color: var(--text-3);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.token {
+  padding: 0 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  font-size: 9.5px;
+}
+
+.log-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+
+.log-body {
+  max-height: 156px;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-inset);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+.log-entry {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 9px;
+  color: var(--text-2);
+  font-size: 10.5px;
+  line-height: 15.5px;
+  overflow-wrap: anywhere;
+}
+
+.log-entry + .log-entry {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.log-dot {
+  width: 5px;
+  height: 5px;
+  margin-top: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.log-entry[data-level="success"] .log-dot {
+  background: var(--success);
+}
+
+.log-entry[data-level="error"] .log-dot {
+  background: var(--danger);
+}
+
+.log-entry[data-level="info"] .log-dot {
+  background: var(--accent);
+}
+
+.log-entry[data-level="warning"] .log-dot {
+  background: var(--warning);
+}
+
+.log-entry[data-level="error"] {
+  color: var(--danger);
+}
+
+.log-empty {
+  padding: 14px 10px;
+  color: var(--text-3);
+  font-size: 11px;
+  text-align: center;
+}
+
+.launcher {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  height: 40px;
+  padding: 0 12px 0 8px;
+  pointer-events: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-window);
+  color: var(--text);
+  box-shadow: var(--shadow-window);
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.launcher:hover {
+  background: var(--bg-subtle);
+}
+
+.launcher:active {
+  background: var(--bg-active);
+}
+
+.launcher:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.launcher .brand-mark {
+  width: 26px;
+  height: 26px;
+}
+
+.launcher-label {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.launcher-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.launcher-meta[data-tone="danger"] {
+  color: var(--danger);
+}
+
+.launcher-meta[data-tone="accent"] {
+  color: var(--accent);
+}
+
+.launcher-meta:empty {
+  display: none;
+}
+
+/* Overlays */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  pointer-events: auto;
+  background: var(--overlay);
+}
+
+.preview-overlay {
+  z-index: 30;
+}
+
+.confirm-overlay {
+  z-index: 40;
+}
+
+.manager-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  max-width: 1200px;
+  max-height: 860px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-window);
+  color: var(--text);
+  box-shadow: var(--shadow-dialog);
+  outline: none;
+  container: pud-manager / inline-size;
+}
+
+.manager-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 10px 8px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.manager-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.manager-heading h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.manager-total {
+  color: var(--text-3);
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-tabs {
+  display: flex;
+  min-width: 0;
+  margin-left: 8px;
+}
+
+.tab-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-inset);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.tab:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.tab:active {
+  background: var(--bg-active);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--seg-active);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.tab .tab-count {
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.tab[aria-selected="true"] .tab-count {
+  color: var(--text-2);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.manager-header .close-manager {
+  margin-left: auto;
+  flex: none;
+}
+
+.manager-toolbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-height: 42px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tool-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tool-separator {
+  width: 1px;
+  height: 16px;
+  margin: 0 5px;
+  background: var(--border);
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.sort-control .select-control {
+  width: 128px;
+  height: 28px;
+  padding-left: 8px;
+  font-size: 11.5px;
+}
+
+.filter-toggle {
+  height: 28px;
+}
+
+.filter-toggle .count-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.filter-toggle[aria-expanded="true"] .count-badge {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.filter-summary {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.filter-summary .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+}
+
+.filter-summary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manager-content {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.manager-content.filters-open {
+  grid-template-columns: minmax(0, 1fr) 296px;
+}
+
+.grid-viewport {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px 16px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+.grid-viewport:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.thumb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  gap: 14px 12px;
+  align-items: start;
+}
+
+.art-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-window);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.art-card:hover {
+  border-color: var(--border-strong);
+}
+
+.art-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.media-stage {
+  position: relative;
+  flex: none;
+}
+
+.media-button {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: var(--thumb-bg);
+  color: var(--text);
+  cursor: zoom-in;
+  transition: background-color 140ms ease;
+}
+
+.media-button:hover {
+  background: var(--bg-hover);
+}
+
+.media-button:active {
+  background: var(--bg-active);
+}
+
+.media-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.media-button img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.card-select {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+}
+
+.card-select.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.card-select input {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid rgba(29, 29, 31, 0.36);
+  border-radius: 5px;
+  background-color: #ffffff;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 15px 15px;
+  cursor: inherit;
+}
+
+.card-select input:checked {
+  border-color: var(--accent-fill);
+  background-color: var(--accent-fill);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 4.5 4.5L19 7'/%3E%3C/svg%3E");
+}
+
+.card-select input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.rating-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 6px;
+  pointer-events: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.rating-badge.is-r18g {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.media-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.38);
+}
+
+.media-progress > span {
+  display: block;
+  height: 100%;
+  background: #67b2ff;
+  transition: width 180ms linear;
+}
+
+.media-chip {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 21px;
+  max-width: calc(100% - 16px);
+  padding: 0 6px;
+  border-radius: 5px;
+  background: rgba(16, 17, 20, 0.8);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.media-chip .icon {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2;
+}
+
+.media-chip.is-error {
+  background: var(--danger-fill);
+  color: #ffffff;
+}
+
+.card-caption {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 9px 7px;
+}
+
+.card-title {
+  display: -webkit-box;
+  min-height: 36px;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 18px;
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.card-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 17px;
+}
+
+.card-author {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-id {
+  flex: none;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.card-statusline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 5px;
+  min-height: 17px;
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.card-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-weight: 550;
+}
+
+.card-status .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.9;
+}
+
+.card-status.is-saved {
+  color: var(--success);
+}
+
+.card-status.is-active {
+  color: var(--accent);
+}
+
+.card-status.is-error {
+  color: var(--danger);
+}
+
+.card-facts {
+  margin-left: auto;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bookmark-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--warning);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.bookmark-warning .icon {
+  width: 11px;
+  height: 11px;
+}
+
+.card-file-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  margin-top: 1px;
+}
+
+.card-filename {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 9.75px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon-button--card {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  flex: none;
+  color: var(--text-3);
+}
+
+.icon-button--card:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.icon-button--card .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  grid-column: 1 / -1;
+  min-height: 390px;
+  padding: 36px 24px;
+  text-align: center;
+}
+
+.empty-state-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  color: var(--text-3);
+}
+
+.empty-state-icon .icon {
+  width: 21px;
+  height: 21px;
+}
+
+.empty-state h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 20px;
+}
+
+.empty-state p {
+  max-width: 350px;
+  margin: 5px 0 0;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 18px;
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* Filter inspector — in-flow, never overlays thumbnails */
+
+.filter-inspector {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg-window);
+}
+
+.inspector-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 8px 8px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inspector-title {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.inspector-title h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.inspector-kicker {
+  color: var(--text-3);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.065em;
+  white-space: nowrap;
+}
+
+.inspector-header .icon-button {
+  width: 28px;
+  height: 28px;
+}
+
+.inspector-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 14px 12px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+.filter-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 0 12px;
+}
+
+.filter-section + .filter-section {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.filter-section h4 {
+  margin: 0 0 1px;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 17px;
+}
+
+.filter-section .field-label {
+  color: var(--text-3);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 15px;
+}
+
+.filter-section .select-control,
+.filter-section .text-input {
+  width: 100%;
+  height: 30px;
+  font-size: 11.5px;
+}
+
+.search-field {
+  position: relative;
+}
+
+.search-field > .icon {
+  position: absolute;
+  top: 8px;
+  left: 9px;
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+.search-field .text-input {
+  padding-left: 28px;
+}
+
+.check-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 8px;
+}
+
+.check-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 27px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.check-option:hover {
+  color: var(--text);
+}
+
+.check-option input {
+  width: 15px;
+  height: 15px;
+  background-size: 12px 12px;
+}
+
+.check-option .option-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dimension-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dimension-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 10px;
+  line-height: 15px;
+}
+
+.dimension-field .number-input {
+  height: 30px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dimension-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 6px 7px;
+  border-radius: 5px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 10px;
+  line-height: 15px;
+}
+
+.dimension-warning .icon {
+  width: 12px;
+  height: 12px;
+  margin-top: 1px;
+}
+
+.inspector-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: 8px;
+  min-height: 44px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-window);
+}
+
+.inspector-footer .helper {
+  font-size: 9.5px;
+}
+
+.invite-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-3);
+  font-size: 10px;
+  line-height: 15px;
+}
+
+.invite-note .icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.manager-footer {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 9px 12px 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.selection-summary {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 190px;
+  color: var(--text-2);
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.selection-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 5px;
+  color: var(--text-2);
+}
+
+.selection-counts strong {
+  color: var(--text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.selection-counts .sep {
+  color: var(--border-strong);
+}
+
+.hidden-selection {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.footer-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  color: var(--text-3);
+  font-size: 9.75px;
+  line-height: 14px;
+}
+
+.footer-note .icon {
+  width: 11px;
+  height: 11px;
+  margin-top: 1px;
+}
+
+.manager-footer .save-manager {
+  flex: none;
+  min-width: 152px;
+  height: 34px;
+}
+
+/* Image preview layer */
+
+.preview-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1040px, 100%);
+  height: min(820px, 100%);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-window);
+  color: var(--text);
+  box-shadow: var(--shadow-dialog);
+  outline: none;
+}
+
+.preview-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.preview-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-3);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.055em;
+  white-space: nowrap;
+}
+
+.preview-kicker .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.preview-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 0;
+  padding: 18px;
+  overflow: hidden;
+  background: var(--bg-inset);
+}
+
+.preview-canvas img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.2);
+}
+
+.preview-footer {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-window);
+}
+
+.preview-copy {
+  flex: 1;
+  min-width: 180px;
+}
+
+.preview-copy strong {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-copy span {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 10.5px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preview-actions a {
+  text-decoration: none;
+}
+
+.preview-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.preview-status.is-saved {
+  color: var(--success);
+}
+
+.preview-status.is-error {
+  color: var(--danger);
+}
+
+/* Destructive confirmation */
+
+.confirm-dialog {
+  width: min(420px, 100%);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-window);
+  color: var(--text);
+  box-shadow: var(--shadow-dialog);
+  outline: none;
+}
+
+.confirm-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 18px 18px 8px;
+}
+
+.confirm-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.confirm-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.confirm-copy {
+  min-width: 0;
+}
+
+.confirm-copy h3 {
+  margin: 2px 0 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 20px;
+}
+
+.confirm-copy p {
+  margin: 5px 0 0;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 18px;
+}
+
+.confirm-assurance {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 18px 0 59px;
+  padding: 8px 9px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.confirm-assurance .icon {
+  width: 13px;
+  height: 13px;
+  margin-top: 1px;
+  color: var(--text-3);
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 16px 18px 16px;
+}
+
+/* Container-driven responsiveness inside the product dialog */
+
+@container pud-manager (max-width: 960px) {
+  .manager-content.filters-open {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .manager-content.filters-open .filter-inspector {
+    grid-column: 1;
+    grid-row: 1;
+    max-height: min(43vh, 350px);
+    border-bottom: 1px solid var(--border);
+    border-left: 0;
+  }
+
+  .manager-content.filters-open .grid-viewport {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .thumb-grid {
+    grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+  }
+}
+
+@container pud-manager (max-width: 760px) {
+  .manager-header {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 9px 8px 8px 14px;
+  }
+
+  .status-tabs {
+    order: 3;
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  .tab-list {
+    display: flex;
+    width: 100%;
+  }
+
+  .tab {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .manager-header .close-manager {
+    margin-left: auto;
+  }
+
+  .manager-toolbar {
+    padding: 6px 9px;
+  }
+
+  .toolbar-right {
+    width: 100%;
+    justify-content: space-between;
+    margin-left: 0;
+    padding-top: 1px;
+  }
+
+  .filter-summary {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .grid-viewport {
+    padding: 12px;
+  }
+
+  .thumb-grid {
+    gap: 12px 10px;
+  }
+
+  .manager-footer {
+    align-items: stretch;
+    padding: 9px 11px 10px;
+  }
+
+  .selection-summary {
+    flex-basis: 100%;
+  }
+
+  .manager-footer .save-manager {
+    width: 100%;
+  }
+}
+
+@container pud-manager (max-width: 430px) {
+  .sort-control {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .sort-control .select-control {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .thumb-grid {
+    grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
+    gap: 10px 8px;
+  }
+
+  .card-title {
+    font-size: 12px;
+  }
+
+  .card-facts {
+    flex-basis: 100%;
+    margin-left: 16px;
+  }
+
+  .check-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Host viewport-specific layout: manager filters already use container queries */
+
+@media (max-height: 650px) {
+  .overlay {
+    padding: 8px;
+  }
+
+  .manager-dialog {
+    border-radius: 12px;
+  }
+
+  .manager-header {
+    min-height: 48px;
+  }
+
+  .manager-footer {
+    padding-top: 7px;
+    padding-bottom: 8px;
+  }
+}
+
+@media (max-width: 480px) {
+  .floating-panel {
+    right: 8px;
+    bottom: 8px;
+    width: calc(100% - 16px);
+    max-height: calc(100% - 16px);
+  }
+
+  .launcher {
+    right: 8px;
+    bottom: 8px;
+  }
+
+  .overlay {
+    padding: 8px;
+  }
+
+  .manager-dialog,
+  .preview-dialog {
+    border-radius: 11px;
+  }
+
+  .manager-footer .save-manager {
+    min-width: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .btn--sm,
+  .tool-button {
+    min-height: 44px;
+  }
+
+  .icon-button--card {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+
+  .icon.is-spinning {
+    animation: none;
+  }
+}
+`;
+  // ---------------------------------------------------------------------------
+  // Redesigned UI resources (inlined, no external stylesheets, fonts or scripts).
+  // Lucide icon geometry is used under the ISC License (https://lucide.dev/license).
+  // ---------------------------------------------------------------------------
+
+  const UI_ICONS = {
+    download: '<path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    crosshair: '<circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+    play: '<path d="m8 5 11 7-11 7V5Z"/>',
+    sliders: '<path d="M21 4h-7M10 4H3m18 8h-9M8 12H3m18 8h-5m-4 0H3"/><path d="M14 2v4m-6 6v4m8 6v4"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/>',
+    chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    chevronRight: '<path d="m9 18 6-6-6-6"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+    images: '<path d="M18 22H4a2 2 0 0 1-2-2V6"/><path d="m22 13-1.3-1.3a2.4 2.4 0 0 0-3.4 0L8 21"/><rect x="6" y="2" width="16" height="16" rx="2"/><circle cx="13" cy="8" r="1.5"/>',
+    check: '<path d="m5 12 4.5 4.5L19 7"/>',
+    circle: '<circle cx="12" cy="12" r="9"/>',
+    circleCheck: '<circle cx="12" cy="12" r="9"/><path d="m8.2 12 2.4 2.4 5.2-5.3"/>',
+    circleAlert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4.5M12 16h.01"/>',
+    loader: '<path d="M21 12a9 9 0 1 1-6.22-8.56"/>',
+    trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4.2-4.2"/>',
+    funnel: '<path d="M4 5h16l-6 7v6l-4 2v-8L4 5Z"/>',
+    eye: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>',
+    externalLink: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/>',
+    minus: '<path d="M5 12h14"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    rotateCcw: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>',
+  };
+
+  const UI_TEXT = {
+    'zh-CN': {
+      hideDownloader: '隐藏下载器',
+      collect: '加入下载清单',
+      primaryActionsAria: '主要操作',
+      pickerLabel: '鼠标拾取作品',
+      pickerTitleOff: '鼠标拾取作品：左键切换加入/移除，右键退出',
+      pickerTitleOn: '拾取模式已开启：左键切换作品，右键退出',
+      pickerModeOn: '拾取模式已开启 · 左键切换作品，右键退出',
+      saveSelected: '保存所选图片（{n}）',
+      saveTipReady: '保存所有已勾选的记录，包括其他筛选中的已选项',
+      saveTipEmpty: '先勾选要保存的图片',
+      readingItems: '正在读取当前页面已加载的作品…',
+      taskQueue: '任务队列',
+      phaseIdle: '空闲',
+      phaseWaiting: '待处理',
+      phaseActive: '获取中',
+      phasePaused: '已暂停',
+      pause: '暂停',
+      resume: '继续',
+      pauseAria: '暂停下载队列',
+      resumeAria: '继续下载队列',
+      taskProgress: '本次任务进度',
+      progressAria: '本次任务进度',
+      progressValueText: '已完成 {finished} 次处理，共 {total} 次',
+      currentQueue: '当前队列',
+      waiting: '待处理',
+      fetching: '获取中',
+      sessionResults: '本次结果',
+      saveTriggered: '已触发保存',
+      failed: '失败',
+      skipped: '跳过',
+      pausedNote: '暂停只阻止新任务启动；已经开始的请求会继续，直到发送完成或失败。',
+      saveDisclaimer: '保存仅触发浏览器下载，最终写入由浏览器决定。',
+      reviewList: '审核清单',
+      openManager: '打开管理器',
+      railEmpty: '审核清单为空。在 Pixiv 作品页使用“加入下载清单”或鼠标拾取器开始收集。',
+      settings: '设置',
+      settingsSummary: '并发 {concurrency} · {privacy}',
+      privacyPrivate: '私密收藏',
+      privacyPublic: '公开收藏',
+      autoBookmarkOff: '自动收藏关',
+      autoBookmark: '保存成功后自动收藏作品',
+      privateBookmark: '使用私密收藏（推荐）',
+      bookmarkHelp: '私密设置仅在自动收藏开启时生效；自动收藏偏好为本次页面会话状态。',
+      concurrency: '下载并发数',
+      concurrencyOption: '{n} 路',
+      safariConcurrencyHelp: 'Safari 实际最多同时获取 2 张图片。并发数保存在本机。',
+      filenameTemplate: '文件命名模板',
+      varArtist: '作者',
+      varTitle: '标题',
+      varId: '作品 ID',
+      varPage: '页码',
+      varPageCount: '总页数',
+      varPageSuffix: '多页后缀',
+      templateHint: '模板在触发保存时计算；待保存项的预览名称随输入即时更新。',
+      sizeHeading: '图片尺寸（px）',
+      runtimeLog: '运行日志',
+      clearLog: '清空日志',
+      noLogs: '暂无日志',
+      openDownloader: '打开下载器',
+      pickerActiveShort: '拾取中',
+      activeShort: '{n} 获取中',
+      waitingShort: '{n} 待处理',
+      failedShort: '失败 {n}',
+      pausedShort: '已暂停',
+      launcherAria: '打开下载器，{meta}',
+      tabListAria: '按保存状态筛选',
+      managerTitle: '图片管理器',
+      itemsCount: '共 {n} 项',
+      tabAll: '全部',
+      tabPending: '未保存',
+      tabSaved: '已保存',
+      closeManager: '关闭图片管理器',
+      selectAll: '全选',
+      invertSelection: '反选',
+      clearSelection: '清空选择',
+      batchDelete: '批量删除',
+      batchDeleteAria: '批量删除当前筛选中的 {n} 条已选记录',
+      sort: '排序',
+      sortAddedDesc: '加入时间（新→旧）',
+      sortAddedAsc: '加入时间（旧→新）',
+      sortArtist: '作者名称',
+      sortId: '作品 ID',
+      sortPage: '页码（按作品）',
+      sortFilename: '文件名',
+      advancedFilters: '高级筛选',
+      hideFilters: '收起筛选',
+      filterGroupKeyword: '关键词',
+      filterGroupScope: '检索范围',
+      filterGroupType: '作品类型',
+      filterGroupRating: '内容分级',
+      filterGroupOrientation: '图片方向',
+      filterGroupSize: '图片尺寸',
+      filtersEnabledSummary: '高级筛选已启用 {count} 组：{names}',
+      inspectorKicker: '仅筛选当前清单',
+      matchMode: '匹配方式',
+      matchAll: '包含全部关键词（AND）',
+      matchAny: '包含任意关键词（OR）',
+      matchNot: '排除包含关键词的图片（NOT）',
+      keywordPlaceholder: '输入关键词，多个关键词用空格分隔',
+      keywordHelper: '空格分词，在下列已选检索范围中匹配。',
+      scopeTitle: '作品标题',
+      scopeArtist: '作者名称',
+      scopeId: '作品 ID',
+      scopeTags: '作品标签',
+      scopeFilename: '文件名',
+      typeIllustration: '插画',
+      typeManga: '漫画',
+      typeUgoira: '动图（Ugoira）',
+      ratingGeneral: '全年龄',
+      orientationLandscape: '横版',
+      orientationPortrait: '竖版',
+      orientationSquare: '正方形',
+      minWidth: '最小宽度',
+      maxWidth: '最大宽度',
+      minHeight: '最小高度',
+      maxHeight: '最大高度',
+      sizeUnlimited: '不限',
+      dimensionHelper: '无法取得宽高的作品在尺寸或方向受限时不会命中。',
+      dimensionWarningWidth: '最小宽度大于最大宽度，当前不会匹配任何图片。',
+      dimensionWarningHeight: '最小高度大于最大高度，当前不会匹配任何图片。',
+      filterInvite: '筛选只作用于已加入审核清单的图片，不会访问 Pixiv 新搜索，也不会提前获取原图。',
+      conditionsLive: '条件即时生效',
+      resetFilters: '重置筛选',
+      visibleLabel: '显示',
+      visibleUnit: '项',
+      visibleSelectedLabel: '当前筛选已选',
+      totalSelectedLabel: '全部已选',
+      hiddenSelection: '· 含其他筛选中的 {n} 项',
+      footerNote: '保存仅触发浏览器下载，最终写入由浏览器决定。已获取的图片再次保存时会复用缓存。',
+      emptyNoItemsTitle: '审核清单还是空的',
+      emptyNoMatchTitle: '没有符合当前条件的图片',
+      emptyNoItemsDesc: '关闭图片管理器后，在 Pixiv 页面点击“加入下载清单”，或开启准星拾取器选择已加载的作品。',
+      emptyNoMatchDesc: '可以直接调整筛选或重置高级条件。筛选只影响显示，不会删除记录，也不会改变全量已选数量。',
+      emptyResetFilters: '重置筛选',
+      emptyViewAll: '查看全部状态',
+      emptyClose: '关闭图片管理器',
+      statusSaved: '已触发保存',
+      statusDownloading: '正在获取原图 · {p}%',
+      statusDownloadingWaiting: '正在获取原图 · 等待数据',
+      statusDownloadingUnknown: '正在获取原图 · 已接收 {kb} KB',
+      statusFetched: '原图获取完成 · 100%',
+      statusQueued: '等待获取原图',
+      statusError: '获取失败 · 可重新保存',
+      statusPending: '等待选择保存',
+      mediaFetching: '获取中 {p}%',
+      mediaWaiting: '等待获取',
+      mediaFailed: '获取失败',
+      dimsPending: '尺寸待获取',
+      sizePending: '尚未获取',
+      unknownArtist: '未知作者',
+      keepTitle: '保留这张图片',
+      keepLocked: '正在获取原图，暂时不能选择',
+      keepAria: '保留：{title}',
+      removeTitle: '仅移除管理器记录，不删除磁盘文件',
+      removeLockedTitle: '正在获取原图，暂时不能删除记录',
+      removeAria: '移除记录：{title}',
+      previewAria: '预览 {title}，第 {page} 页，共 {total} 页',
+      bookmarkFailed: '收藏失败',
+      previewModeCached: '已缓存原图 · 本地预览',
+      previewModeThumb: '预览图 · 尚未获取原图',
+      closePreview: '关闭图片预览',
+      openInNewTab: '在新标签页打开当前图像',
+      previewMeta: '{artist} · #{id} · 第 {page} 页，共 {total} 页',
+      previewAltOriginal: '{title} 的原图',
+      previewAltThumb: '{title} 的预览图',
+      confirmSingleTitle: '移除这张图片记录？',
+      confirmBatchTitle: '移除 {n} 张图片记录？',
+      confirmSingleDesc: '“{title}”的记录将从审核清单中移除。',
+      confirmBatchDesc: '这些记录会从当前审核清单中移除。此操作只影响当前筛选内已选中的可操作记录。',
+      confirmAssurance: '只会移除管理器记录，不会删除已经写入磁盘的文件。尚未保存的临时原图缓存会一并释放。',
+      cancel: '取消',
+      removeRecord: '移除记录',
+      removeRecords: '移除 {n} 条记录',
+      pickerModeAria: '拾取模式已开启',
+      recordKept: '已保留：{title}',
+      recordUnkept: '已取消选择：{title}',
+      recordRemoved: '记录已移除',
+      recordsRemoved: '已移除 {n} 条记录',
+    },
+    'zh-TW': {
+      hideDownloader: '隱藏下載器',
+      collect: '加入下載清單',
+      primaryActionsAria: '主要操作',
+      pickerLabel: '滑鼠拾取作品',
+      pickerTitleOff: '滑鼠拾取作品：左鍵切換加入／移除，右鍵退出',
+      pickerTitleOn: '拾取模式已開啟：左鍵切換作品，右鍵退出',
+      pickerModeOn: '拾取模式已開啟 · 左鍵切換作品，右鍵退出',
+      saveSelected: '儲存所選圖片（{n}）',
+      saveTipReady: '儲存所有已勾選的記錄，包括其他篩選中的已選項',
+      saveTipEmpty: '先勾選要儲存的圖片',
+      readingItems: '正在讀取目前頁面已載入的作品…',
+      taskQueue: '任務佇列',
+      phaseIdle: '閒置',
+      phaseWaiting: '待處理',
+      phaseActive: '取得中',
+      phasePaused: '已暫停',
+      pause: '暫停',
+      resume: '繼續',
+      pauseAria: '暫停下載佇列',
+      resumeAria: '繼續下載佇列',
+      taskProgress: '本次任務進度',
+      progressAria: '本次任務進度',
+      progressValueText: '已完成 {finished} 次處理，共 {total} 次',
+      currentQueue: '目前佇列',
+      waiting: '待處理',
+      fetching: '取得中',
+      sessionResults: '本次結果',
+      saveTriggered: '已觸發儲存',
+      failed: '失敗',
+      skipped: '略過',
+      pausedNote: '暫停只會阻止新任務啟動；已經開始的請求會繼續，直到傳送完成或失敗。',
+      saveDisclaimer: '儲存僅觸發瀏覽器下載，最終寫入由瀏覽器決定。',
+      reviewList: '審核清單',
+      openManager: '開啟管理器',
+      railEmpty: '審核清單為空。在 Pixiv 作品頁使用「加入下載清單」或滑鼠拾取器開始收集。',
+      settings: '設定',
+      settingsSummary: '並行 {concurrency} · {privacy}',
+      privacyPrivate: '私密收藏',
+      privacyPublic: '公開收藏',
+      autoBookmarkOff: '自動收藏關',
+      autoBookmark: '儲存成功後自動收藏作品',
+      privateBookmark: '使用私密收藏（推薦）',
+      bookmarkHelp: '私密設定僅在自動收藏開啟時生效；自動收藏偏好為本次頁面工作階段狀態。',
+      concurrency: '下載並行數',
+      concurrencyOption: '{n} 路',
+      safariConcurrencyHelp: 'Safari 實際最多同時取得 2 張圖片。並行數儲存在本機。',
+      filenameTemplate: '檔案命名範本',
+      varArtist: '作者',
+      varTitle: '標題',
+      varId: '作品 ID',
+      varPage: '頁碼',
+      varPageCount: '總頁數',
+      varPageSuffix: '多頁後綴',
+      templateHint: '範本在觸發儲存時計算；待儲存項目的預覽名稱會隨輸入即時更新。',
+      sizeHeading: '圖片尺寸（px）',
+      runtimeLog: '執行日誌',
+      clearLog: '清空日誌',
+      noLogs: '暫無日誌',
+      openDownloader: '開啟下載器',
+      pickerActiveShort: '拾取中',
+      activeShort: '{n} 取得中',
+      waitingShort: '{n} 待處理',
+      failedShort: '失敗 {n}',
+      pausedShort: '已暫停',
+      launcherAria: '開啟下載器，{meta}',
+      tabListAria: '依儲存狀態篩選',
+      managerTitle: '圖片管理器',
+      itemsCount: '共 {n} 項',
+      tabAll: '全部',
+      tabPending: '未儲存',
+      tabSaved: '已儲存',
+      closeManager: '關閉圖片管理器',
+      selectAll: '全選',
+      invertSelection: '反選',
+      clearSelection: '清除選取',
+      batchDelete: '批次刪除',
+      batchDeleteAria: '批次刪除目前篩選中的 {n} 條已選記錄',
+      sort: '排序',
+      sortAddedDesc: '加入時間（新→舊）',
+      sortAddedAsc: '加入時間（舊→新）',
+      sortArtist: '作者名稱',
+      sortId: '作品 ID',
+      sortPage: '頁碼（依作品）',
+      sortFilename: '檔案名稱',
+      advancedFilters: '進階篩選',
+      hideFilters: '收起篩選',
+      filterGroupKeyword: '關鍵字',
+      filterGroupScope: '檢索範圍',
+      filterGroupType: '作品類型',
+      filterGroupRating: '內容分級',
+      filterGroupOrientation: '圖片方向',
+      filterGroupSize: '圖片尺寸',
+      filtersEnabledSummary: '進階篩選已啟用 {count} 組：{names}',
+      inspectorKicker: '僅篩選目前清單',
+      matchMode: '比對方式',
+      matchAll: '包含全部關鍵字（AND）',
+      matchAny: '包含任意關鍵字（OR）',
+      matchNot: '排除包含關鍵字的圖片（NOT）',
+      keywordPlaceholder: '輸入關鍵字，多個關鍵字以空格分隔',
+      keywordHelper: '以空格分詞，在下列已選檢索範圍中比對。',
+      scopeTitle: '作品標題',
+      scopeArtist: '作者名稱',
+      scopeId: '作品 ID',
+      scopeTags: '作品標籤',
+      scopeFilename: '檔案名稱',
+      typeIllustration: '插畫',
+      typeManga: '漫畫',
+      typeUgoira: '動圖（Ugoira）',
+      ratingGeneral: '全年齡',
+      orientationLandscape: '橫版',
+      orientationPortrait: '直版',
+      orientationSquare: '正方形',
+      minWidth: '最小寬度',
+      maxWidth: '最大寬度',
+      minHeight: '最小高度',
+      maxHeight: '最大高度',
+      sizeUnlimited: '不限',
+      dimensionHelper: '無法取得寬高的作品在尺寸或方向受限時不會命中。',
+      dimensionWarningWidth: '最小寬度大於最大寬度，目前不會比對任何圖片。',
+      dimensionWarningHeight: '最小高度大於最大高度，目前不會比對任何圖片。',
+      filterInvite: '篩選只作用於已加入審核清單的圖片，不會存取 Pixiv 新搜尋，也不會提前取得原圖。',
+      conditionsLive: '條件即時生效',
+      resetFilters: '重設篩選',
+      visibleLabel: '顯示',
+      visibleUnit: '項',
+      visibleSelectedLabel: '目前篩選已選',
+      totalSelectedLabel: '全部已選',
+      hiddenSelection: '· 含其他篩選中的 {n} 項',
+      footerNote: '儲存僅觸發瀏覽器下載，最終寫入由瀏覽器決定。已取得的圖片再次儲存時會重複使用快取。',
+      emptyNoItemsTitle: '審核清單還是空的',
+      emptyNoMatchTitle: '沒有符合目前條件的圖片',
+      emptyNoItemsDesc: '關閉圖片管理器後，在 Pixiv 頁面點擊「加入下載清單」，或開啟準星拾取器選擇已載入的作品。',
+      emptyNoMatchDesc: '可以直接調整篩選或重設進階條件。篩選只影響顯示，不會刪除記錄，也不會改變全部已選數量。',
+      emptyResetFilters: '重設篩選',
+      emptyViewAll: '查看全部狀態',
+      emptyClose: '關閉圖片管理器',
+      statusSaved: '已觸發儲存',
+      statusDownloading: '正在取得原圖 · {p}%',
+      statusDownloadingWaiting: '正在取得原圖 · 等待資料',
+      statusDownloadingUnknown: '正在取得原圖 · 已接收 {kb} KB',
+      statusFetched: '原圖取得完成 · 100%',
+      statusQueued: '等待取得原圖',
+      statusError: '取得失敗 · 可重新儲存',
+      statusPending: '等待選擇儲存',
+      mediaFetching: '取得中 {p}%',
+      mediaWaiting: '等待取得',
+      mediaFailed: '取得失敗',
+      dimsPending: '尺寸待取得',
+      sizePending: '尚未取得',
+      unknownArtist: '未知作者',
+      keepTitle: '保留這張圖片',
+      keepLocked: '正在取得原圖，暫時不能選擇',
+      keepAria: '保留：{title}',
+      removeTitle: '僅移除管理器記錄，不刪除磁碟檔案',
+      removeLockedTitle: '正在取得原圖，暫時不能刪除記錄',
+      removeAria: '移除記錄：{title}',
+      previewAria: '預覽 {title}，第 {page} 頁，共 {total} 頁',
+      bookmarkFailed: '收藏失敗',
+      previewModeCached: '已快取原圖 · 本機預覽',
+      previewModeThumb: '預覽圖 · 尚未取得原圖',
+      closePreview: '關閉圖片預覽',
+      openInNewTab: '在新分頁開啟目前影像',
+      previewMeta: '{artist} · #{id} · 第 {page} 頁，共 {total} 頁',
+      previewAltOriginal: '{title} 的原圖',
+      previewAltThumb: '{title} 的預覽圖',
+      confirmSingleTitle: '移除這張圖片記錄？',
+      confirmBatchTitle: '移除 {n} 張圖片記錄？',
+      confirmSingleDesc: '「{title}」的記錄將從審核清單中移除。',
+      confirmBatchDesc: '這些記錄會從目前審核清單中移除。此操作只影響目前篩選內已選取的可操作記錄。',
+      confirmAssurance: '只會移除管理器記錄，不會刪除已經寫入磁碟的檔案。尚未儲存的暫存原圖快取會一併釋放。',
+      cancel: '取消',
+      removeRecord: '移除記錄',
+      removeRecords: '移除 {n} 條記錄',
+      pickerModeAria: '拾取模式已開啟',
+      recordKept: '已保留：{title}',
+      recordUnkept: '已取消選擇：{title}',
+      recordRemoved: '記錄已移除',
+      recordsRemoved: '已移除 {n} 條記錄',
+    },
+    ja: {
+      hideDownloader: 'ダウンローダーを隠す',
+      collect: 'ダウンロードリストに追加',
+      primaryActionsAria: '主な操作',
+      pickerLabel: 'マウスで作品を選択',
+      pickerTitleOff: 'マウスで作品を選択：左クリックで追加／解除、右クリックで終了',
+      pickerTitleOn: '選択モード中：左クリックで作品を切り替え、右クリックで終了',
+      pickerModeOn: '選択モード中 · 左クリックで作品を切り替え、右クリックで終了',
+      saveSelected: '選択した画像を保存（{n}）',
+      saveTipReady: '他のフィルターで選択した項目も含め、チェック済みをすべて保存',
+      saveTipEmpty: '先に保存する画像を選択してください',
+      readingItems: '現在のページに読み込まれた作品を取得中…',
+      taskQueue: 'タスクキュー',
+      phaseIdle: '待機なし',
+      phaseWaiting: '待機中',
+      phaseActive: '取得中',
+      phasePaused: '一時停止中',
+      pause: '一時停止',
+      resume: '再開',
+      pauseAria: 'ダウンロードキューを一時停止',
+      resumeAria: 'ダウンロードキューを再開',
+      taskProgress: '今回のタスク進捗',
+      progressAria: '今回のタスク進捗',
+      progressValueText: '{total} 件中 {finished} 件の処理が完了',
+      currentQueue: '現在のキュー',
+      waiting: '待機中',
+      fetching: '取得中',
+      sessionResults: '今回の結果',
+      saveTriggered: '保存を開始済み',
+      failed: '失敗',
+      skipped: 'スキップ',
+      pausedNote: '一時停止すると新しいタスクは始まりません。開始済みのリクエストは完了または失敗するまで続きます。',
+      saveDisclaimer: '保存はブラウザーのダウンロードを開始するだけで、最終的な書き込みはブラウザーが行います。',
+      reviewList: '確認リスト',
+      openManager: 'マネージャーを開く',
+      railEmpty: '確認リストは空です。Pixiv の作品ページで「ダウンロードリストに追加」またはマウスの選択ツールを使い始めてください。',
+      settings: '設定',
+      settingsSummary: '並列 {concurrency} · {privacy}',
+      privacyPrivate: '非公開ブックマーク',
+      privacyPublic: '公開ブックマーク',
+      autoBookmarkOff: '自動ブックマークOFF',
+      autoBookmark: '保存成功後に作品を自動ブックマーク',
+      privateBookmark: '非公開でブックマーク（推奨）',
+      bookmarkHelp: '非公開設定は自動ブックマークが有効な場合のみ適用されます。自動ブックマークの設定はこのページを開いている間だけ保持されます。',
+      concurrency: 'ダウンロード並列数',
+      concurrencyOption: '{n} 並列',
+      safariConcurrencyHelp: 'Safari では実際に最大 2 枚まで同時取得します。並列数はこの端末に保存されます。',
+      filenameTemplate: 'ファイル名テンプレート',
+      varArtist: '作者',
+      varTitle: 'タイトル',
+      varId: '作品 ID',
+      varPage: 'ページ',
+      varPageCount: '総ページ数',
+      varPageSuffix: '複数ページの接尾辞',
+      templateHint: 'テンプレートは保存時に計算されます。未保存項目のプレビュー名は入力に合わせて更新されます。',
+      sizeHeading: '画像サイズ（px）',
+      runtimeLog: '実行ログ',
+      clearLog: 'ログを消去',
+      noLogs: 'ログはありません',
+      openDownloader: 'ダウンローダーを開く',
+      pickerActiveShort: '選択中',
+      activeShort: '{n} 取得中',
+      waitingShort: '{n} 待機中',
+      failedShort: '失敗 {n}',
+      pausedShort: '一時停止中',
+      launcherAria: 'ダウンローダーを開く、{meta}',
+      tabListAria: '保存状態で絞り込む',
+      managerTitle: '画像マネージャー',
+      itemsCount: '全 {n} 件',
+      tabAll: 'すべて',
+      tabPending: '未保存',
+      tabSaved: '保存済み',
+      closeManager: '画像マネージャーを閉じる',
+      selectAll: 'すべて選択',
+      invertSelection: '選択反転',
+      clearSelection: '選択解除',
+      batchDelete: '一括削除',
+      batchDeleteAria: '現在のフィルターで選択中の {n} 件を一括削除',
+      sort: '並び替え',
+      sortAddedDesc: '追加日時（新しい順）',
+      sortAddedAsc: '追加日時（古い順）',
+      sortArtist: '作者名',
+      sortId: '作品 ID',
+      sortPage: 'ページ（作品ごと）',
+      sortFilename: 'ファイル名',
+      advancedFilters: '詳細フィルター',
+      hideFilters: 'フィルターを隠す',
+      filterGroupKeyword: 'キーワード',
+      filterGroupScope: '検索範囲',
+      filterGroupType: '作品タイプ',
+      filterGroupRating: 'コンテンツ区分',
+      filterGroupOrientation: '画像の向き',
+      filterGroupSize: '画像サイズ',
+      filtersEnabledSummary: '詳細フィルター {count} 件が有効：{names}',
+      inspectorKicker: '現在のリストのみ',
+      matchMode: '一致方法',
+      matchAll: 'すべてのキーワードを含む（AND）',
+      matchAny: 'いずれかのキーワードを含む（OR）',
+      matchNot: 'キーワードを含む画像を除外（NOT）',
+      keywordPlaceholder: 'キーワードを入力（複数はスペース区切り）',
+      keywordHelper: 'スペースで区切り、下で選んだ範囲から検索します。',
+      scopeTitle: '作品タイトル',
+      scopeArtist: '作者名',
+      scopeId: '作品 ID',
+      scopeTags: '作品タグ',
+      scopeFilename: 'ファイル名',
+      typeIllustration: 'イラスト',
+      typeManga: '漫画',
+      typeUgoira: 'うごイラ（Ugoira）',
+      ratingGeneral: '全年齢',
+      orientationLandscape: '横向き',
+      orientationPortrait: '縦向き',
+      orientationSquare: '正方形',
+      minWidth: '最小幅',
+      maxWidth: '最大幅',
+      minHeight: '最小高さ',
+      maxHeight: '最大高さ',
+      sizeUnlimited: '指定なし',
+      dimensionHelper: '幅・高さが不明な作品は、サイズまたは向きを制限すると一致しません。',
+      dimensionWarningWidth: '最小幅が最大幅を超えているため、現在どの画像にも一致しません。',
+      dimensionWarningHeight: '最小高さが最大高さを超えているため、現在どの画像にも一致しません。',
+      filterInvite: 'フィルターは確認リストに追加済みの画像だけに適用されます。Pixiv で新たに検索せず、元画像も先に取得しません。',
+      conditionsLive: '条件は即時反映',
+      resetFilters: 'フィルターをリセット',
+      visibleLabel: '表示',
+      visibleUnit: '件',
+      visibleSelectedLabel: '現在のフィルターで選択',
+      totalSelectedLabel: '全体で選択',
+      hiddenSelection: '· 他のフィルターで選択中の {n} 件を含む',
+      footerNote: '保存はブラウザーのダウンロードを開始するだけで、最終的な書き込みはブラウザーが行います。取得済み画像の再保存ではキャッシュを再利用します。',
+      emptyNoItemsTitle: '確認リストはまだ空です',
+      emptyNoMatchTitle: '現在の条件に一致する画像がありません',
+      emptyNoItemsDesc: '画像マネージャーを閉じて Pixiv ページの「ダウンロードリストに追加」を押すか、選択ツールで読み込み済みの作品を選んでください。',
+      emptyNoMatchDesc: 'フィルターを調整するか詳細条件をリセットしてください。表示だけが変わり、記録は削除されず、全体の選択数も変わりません。',
+      emptyResetFilters: 'フィルターをリセット',
+      emptyViewAll: 'すべての状態を表示',
+      emptyClose: '画像マネージャーを閉じる',
+      statusSaved: '保存を開始済み',
+      statusDownloading: '元画像を取得中 · {p}%',
+      statusDownloadingWaiting: '元画像を取得中 · データ待ち',
+      statusDownloadingUnknown: '元画像を取得中 · 受信済み {kb} KB',
+      statusFetched: '元画像の取得完了 · 100%',
+      statusQueued: '元画像の取得待ち',
+      statusError: '取得失敗 · 再保存で再試行可能',
+      statusPending: '保存の選択待ち',
+      mediaFetching: '取得中 {p}%',
+      mediaWaiting: '取得待ち',
+      mediaFailed: '取得失敗',
+      dimsPending: 'サイズは未取得',
+      sizePending: '未取得',
+      unknownArtist: '作者不明',
+      keepTitle: 'この画像を残す',
+      keepLocked: '元画像を取得中のため選択できません',
+      keepAria: '残す：{title}',
+      removeTitle: 'マネージャーの記録だけを削除し、ディスク上のファイルは削除しません',
+      removeLockedTitle: '元画像を取得中のため記録を削除できません',
+      removeAria: '記録を削除：{title}',
+      previewAria: '{title} をプレビュー、{page} / {total} ページ',
+      bookmarkFailed: 'ブックマーク失敗',
+      previewModeCached: 'キャッシュ済み元画像 · ローカルプレビュー',
+      previewModeThumb: 'プレビュー画像 · 元画像は未取得',
+      closePreview: '画像プレビューを閉じる',
+      openInNewTab: '現在の画像を新しいタブで開く',
+      previewMeta: '{artist} · #{id} · {page} / {total} ページ',
+      previewAltOriginal: '{title} の元画像',
+      previewAltThumb: '{title} のプレビュー画像',
+      confirmSingleTitle: 'この画像の記録を削除しますか？',
+      confirmBatchTitle: '{n} 件の画像記録を削除しますか？',
+      confirmSingleDesc: '「{title}」の記録を確認リストから削除します。',
+      confirmBatchDesc: 'これらの記録を現在の確認リストから削除します。操作できるのは現在のフィルターで選択中の項目だけです。',
+      confirmAssurance: 'マネージャーの記録だけを削除し、ディスクに保存済みのファイルは削除しません。未保存の一時的な元画像キャッシュも解放されます。',
+      cancel: 'キャンセル',
+      removeRecord: '記録を削除',
+      removeRecords: '{n} 件の記録を削除',
+      pickerModeAria: '選択モード中',
+      recordKept: '保持しました：{title}',
+      recordUnkept: '選択を解除しました：{title}',
+      recordRemoved: '記録を削除しました',
+      recordsRemoved: '{n} 件の記録を削除しました',
+    },
+    en: {
+      hideDownloader: 'Hide downloader',
+      collect: 'Add works to download list',
+      primaryActionsAria: 'Primary actions',
+      pickerLabel: 'Pick artworks with the mouse',
+      pickerTitleOff: 'Pick artworks with the mouse: left-click to add/remove, right-click to exit',
+      pickerTitleOn: 'Picker mode is on: left-click toggles works, right-click exits',
+      pickerModeOn: 'Picker mode on · left-click toggles a work, right-click exits',
+      saveSelected: 'Save selected images ({n})',
+      saveTipReady: 'Save every selected record, including selections outside the current filter',
+      saveTipEmpty: 'Select at least one image to save',
+      readingItems: 'Reading works loaded on this page…',
+      taskQueue: 'Task queue',
+      phaseIdle: 'Idle',
+      phaseWaiting: 'Waiting',
+      phaseActive: 'Fetching',
+      phasePaused: 'Paused',
+      pause: 'Pause',
+      resume: 'Resume',
+      pauseAria: 'Pause download queue',
+      resumeAria: 'Resume download queue',
+      taskProgress: 'Current task progress',
+      progressAria: 'Current task progress',
+      progressValueText: '{finished} of {total} processing attempts finished',
+      currentQueue: 'Current queue',
+      waiting: 'Waiting',
+      fetching: 'Fetching',
+      sessionResults: 'This session',
+      saveTriggered: 'Save triggered',
+      failed: 'Failed',
+      skipped: 'Skipped',
+      pausedNote: 'Pausing only stops new tasks from starting; requests already in progress continue until they finish or fail.',
+      saveDisclaimer: 'Saving only triggers a browser download. Final writing is decided by the browser.',
+      reviewList: 'Review list',
+      openManager: 'Open manager',
+      railEmpty: 'The review list is empty. Use Add works to download list on a Pixiv artwork page, or the mouse picker to collect loaded works.',
+      settings: 'Settings',
+      settingsSummary: 'Concurrency {concurrency} · {privacy}',
+      privacyPrivate: 'Private bookmarks',
+      privacyPublic: 'Public bookmarks',
+      autoBookmarkOff: 'Auto-bookmark off',
+      autoBookmark: 'Automatically bookmark after a successful save',
+      privateBookmark: 'Use private bookmarks (recommended)',
+      bookmarkHelp: 'The private option applies only when auto-bookmark is on. Auto-bookmark and privacy preferences last for this page session.',
+      concurrency: 'Download concurrency',
+      concurrencyOption: '{n}',
+      safariConcurrencyHelp: 'Safari fetches at most 2 images at once in practice. Concurrency is stored on this device.',
+      filenameTemplate: 'Filename template',
+      varArtist: 'artist',
+      varTitle: 'title',
+      varId: 'artwork ID',
+      varPage: 'page',
+      varPageCount: 'page count',
+      varPageSuffix: 'multi-page suffix',
+      templateHint: 'The template is evaluated when saving is triggered; pending filename previews update as you type.',
+      sizeHeading: 'Image dimensions (px)',
+      runtimeLog: 'Runtime log',
+      clearLog: 'Clear log',
+      noLogs: 'No log entries',
+      openDownloader: 'Open downloader',
+      pickerActiveShort: 'Picking',
+      activeShort: '{n} fetching',
+      waitingShort: '{n} waiting',
+      failedShort: '{n} failed',
+      pausedShort: 'Paused',
+      launcherAria: 'Open downloader, {meta}',
+      tabListAria: 'Filter by save status',
+      managerTitle: 'Image manager',
+      itemsCount: '{n} items',
+      tabAll: 'All',
+      tabPending: 'Pending',
+      tabSaved: 'Saved',
+      closeManager: 'Close image manager',
+      selectAll: 'Select all',
+      invertSelection: 'Invert selection',
+      clearSelection: 'Clear selection',
+      batchDelete: 'Delete selected',
+      batchDeleteAria: 'Delete {n} selected records in the current filter',
+      sort: 'Sort',
+      sortAddedDesc: 'Added (newest first)',
+      sortAddedAsc: 'Added (oldest first)',
+      sortArtist: 'Artist',
+      sortId: 'Artwork ID',
+      sortPage: 'Page (by artwork)',
+      sortFilename: 'Filename',
+      advancedFilters: 'Advanced filters',
+      hideFilters: 'Hide filters',
+      filterGroupKeyword: 'Keywords',
+      filterGroupScope: 'Search fields',
+      filterGroupType: 'Artwork type',
+      filterGroupRating: 'Content rating',
+      filterGroupOrientation: 'Orientation',
+      filterGroupSize: 'Image dimensions',
+      filtersEnabledSummary: 'Advanced filters active: {count} group(s) — {names}',
+      inspectorKicker: 'Filters this list only',
+      matchMode: 'Match mode',
+      matchAll: 'Contains all keywords (AND)',
+      matchAny: 'Contains any keyword (OR)',
+      matchNot: 'Exclude images matching keywords (NOT)',
+      keywordPlaceholder: 'Enter keywords separated by spaces',
+      keywordHelper: 'Keywords are split on spaces and matched across the selected fields below.',
+      scopeTitle: 'Artwork title',
+      scopeArtist: 'Artist',
+      scopeId: 'Artwork ID',
+      scopeTags: 'Artwork tags',
+      scopeFilename: 'Filename',
+      typeIllustration: 'Illustration',
+      typeManga: 'Manga',
+      typeUgoira: 'Ugoira',
+      ratingGeneral: 'General audience',
+      orientationLandscape: 'Landscape',
+      orientationPortrait: 'Portrait',
+      orientationSquare: 'Square',
+      minWidth: 'Minimum width',
+      maxWidth: 'Maximum width',
+      minHeight: 'Minimum height',
+      maxHeight: 'Maximum height',
+      sizeUnlimited: 'Any',
+      dimensionHelper: 'Works with unknown dimensions never match when size or orientation is restricted.',
+      dimensionWarningWidth: 'Minimum width is greater than maximum width; nothing will match.',
+      dimensionWarningHeight: 'Minimum height is greater than maximum height; nothing will match.',
+      filterInvite: 'Filters apply only to images already in the review list. They do not search Pixiv or fetch originals.',
+      conditionsLive: 'Changes apply instantly',
+      resetFilters: 'Reset filters',
+      visibleLabel: 'Showing',
+      visibleUnit: 'items',
+      visibleSelectedLabel: 'Selected in current filter',
+      totalSelectedLabel: 'Selected overall',
+      hiddenSelection: '· Includes {n} selected outside this filter',
+      footerNote: 'Saving only triggers a browser download. Final writing is decided by the browser. Saving a fetched image again reuses its cached Blob.',
+      emptyNoItemsTitle: 'The review list is empty',
+      emptyNoMatchTitle: 'No images match the current criteria',
+      emptyNoItemsDesc: 'Close the image manager, then use Add works to download list on a Pixiv page or turn on the crosshair picker to select loaded works.',
+      emptyNoMatchDesc: 'Adjust the filters or reset the advanced criteria. Filtering only changes what is shown; it never removes records or changes the overall selection.',
+      emptyResetFilters: 'Reset filters',
+      emptyViewAll: 'Show all statuses',
+      emptyClose: 'Close image manager',
+      statusSaved: 'Save triggered',
+      statusDownloading: 'Fetching original · {p}%',
+      statusDownloadingWaiting: 'Fetching original · waiting for data',
+      statusDownloadingUnknown: 'Fetching original · {kb} KB received',
+      statusFetched: 'Original fetched · 100%',
+      statusQueued: 'Waiting to fetch original',
+      statusError: 'Fetch failed · save again to retry',
+      statusPending: 'Waiting for selection',
+      mediaFetching: 'Fetching {p}%',
+      mediaWaiting: 'Waiting',
+      mediaFailed: 'Fetch failed',
+      dimsPending: 'Dimensions pending',
+      sizePending: 'Not fetched yet',
+      unknownArtist: 'Unknown artist',
+      keepTitle: 'Keep this image',
+      keepLocked: 'Fetching the original; selection is temporarily unavailable',
+      keepAria: 'Keep: {title}',
+      removeTitle: 'Remove only this manager record; files on disk are not deleted',
+      removeLockedTitle: 'Fetching the original; this record cannot be removed yet',
+      removeAria: 'Remove record: {title}',
+      previewAria: 'Preview {title}, page {page} of {total}',
+      bookmarkFailed: 'Bookmark failed',
+      previewModeCached: 'Cached original · local preview',
+      previewModeThumb: 'Preview image · original not fetched yet',
+      closePreview: 'Close image preview',
+      openInNewTab: 'Open current image in a new tab',
+      previewMeta: '{artist} · #{id} · page {page} of {total}',
+      previewAltOriginal: 'Original image for {title}',
+      previewAltThumb: 'Preview image for {title}',
+      confirmSingleTitle: 'Remove this image record?',
+      confirmBatchTitle: 'Remove {n} image records?',
+      confirmSingleDesc: 'The record for “{title}” will be removed from the review list.',
+      confirmBatchDesc: 'These records will be removed from the review list. This affects only selected, operable records in the current filter.',
+      confirmAssurance: 'This removes only manager records. Files already written to disk stay. Temporary original-image caches that were not saved are released.',
+      cancel: 'Cancel',
+      removeRecord: 'Remove record',
+      removeRecords: 'Remove {n} records',
+      pickerModeAria: 'Picker mode on',
+      recordKept: 'Kept: {title}',
+      recordUnkept: 'Selection removed: {title}',
+      recordRemoved: 'Record removed',
+      recordsRemoved: 'Removed {n} records',
+    },
+  };
+
+  function u(key, values = {}) {
+    const locale = UI_TEXT[state.language] || UI_TEXT['zh-CN'];
+    let value = locale[key] ?? UI_TEXT['zh-CN'][key] ?? key;
+    for (const [name, replacement] of Object.entries(values)) {
+      value = value.replaceAll(`{${name}}`, String(replacement));
+    }
+    return value;
+  }
+
+  function uiEsc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[char]));
+  }
+
+  function uiIcon(name, extraClass = '') {
+    return `<svg class="icon${extraClass ? ` ${extraClass}` : ''}" viewBox="0 0 24 24" aria-hidden="true"><use href="#pud-i-${name}"></use></svg>`;
+  }
+
+  function uiSprite() {
+    return Object.entries(UI_ICONS).map(([name, body]) => (
+      `<symbol id="pud-i-${name}" viewBox="0 0 24 24">${body}</symbol>`
+    )).join('');
+  }
+  // ---------------------------------------------------------------------------
+  // Redesigned UI: Shadow DOM, event delegation and view adapters.
+  // Core metadata, download, bookmark, picker and scheduler logic stay intact.
+  // ---------------------------------------------------------------------------
+
+  const ui = {
+    host: null,
+    shadow: null,
+    panel: null,
+    launcher: null,
+    logHistory: [],
+    collectInFlight: 0,
+    panelHidden: false,
+    settingsOpen: false,
+    logOpen: false,
+    advancedOpen: false,
+    bootLogged: false,
+    pickerInstalled: false,
+    managerReturnFocus: null,
+    previewReturnFocus: null,
+    confirmReturnFocus: null,
+    previewItemId: null,
+    previewObjectUrl: null,
+    previewBlobRef: null,
+    confirmItems: [],
+    confirmKind: null,
+  };
+
+  const uiById = (id) => ui.shadow.getElementById(id);
+  const uiAll = (selector) => Array.from(ui.shadow.querySelectorAll(selector));
+  const uiFocus = (element) => {
+    if (!element || typeof element.focus !== 'function') return;
+    const apply = () => {
+      if (!element.isConnected) return;
+      try { element.focus({ preventScroll: true }); } catch { element.focus(); }
+    };
+    apply();
+    setTimeout(apply, 0);
+  };
+
+  function uiCheckboxOptions(group, entries) {
+    return entries.map(([value, label]) => (
+      `<label class="check-option"><input class="input-check" type="checkbox" data-filter-group="${group}" data-value="${uiEsc(value)}"><span class="option-label">${uiEsc(label)}</span></label>`
+    )).join('');
+  }
+
+  function uiSortOptions() {
+    return [
+      ['added-desc', u('sortAddedDesc')], ['added-asc', u('sortAddedAsc')],
+      ['artist', u('sortArtist')], ['id', u('sortId')], ['page', u('sortPage')], ['filename', u('sortFilename')],
+    ].map(([value, label]) => `<option value="${value}">${uiEsc(label)}</option>`).join('');
+  }
+
+  function uiBuildMarkup() {
+    const scopes = uiCheckboxOptions('scopes', [
+      ['title', u('scopeTitle')], ['artist', u('scopeArtist')], ['id', u('scopeId')],
+      ['tags', u('scopeTags')], ['filename', u('scopeFilename')],
+    ]);
+    const types = uiCheckboxOptions('types', [
+      ['illustration', u('typeIllustration')], ['manga', u('typeManga')], ['ugoira', u('typeUgoira')],
+    ]);
+    const ratings = uiCheckboxOptions('contentRatings', [
+      [0, u('ratingGeneral')], [1, 'R-18'], [2, 'R-18G'],
+    ]);
+    const orientations = uiCheckboxOptions('orientations', [
+      ['landscape', u('orientationLandscape')], ['portrait', u('orientationPortrait')], ['square', u('orientationSquare')],
+    ]);
+    return `
+      <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">${uiSprite()}</svg>
+
+      <section class="floating-panel" id="pud-panel" aria-label="Pixiv Ultimate Downloader">
+        <header class="panel-header">
+          <span class="brand-mark">${uiIcon('download')}</span>
+          <div class="panel-brand">
+            <div class="panel-title"><strong>Pixiv Ultimate Downloader</strong><span class="panel-version">v${VERSION}</span></div>
+          </div>
+          <button class="icon-button" type="button" data-action="hide-panel" aria-label="${uiEsc(u('hideDownloader'))}" title="${uiEsc(u('hideDownloader'))}">${uiIcon('minus')}</button>
+        </header>
+
+        <div class="panel-scroll">
+          <section class="primary-actions" aria-label="${uiEsc(u('primaryActionsAria'))}">
+            <div class="collect-row">
+              <button class="btn btn--subtle btn--md collect-btn" id="ui-collect-btn" type="button" data-action="collect">
+                <span id="ui-collect-icon">${uiIcon('plus')}</span><span class="collect-label">${uiEsc(u('collect'))}</span>
+              </button>
+              <button class="btn btn--subtle picker-btn" id="ui-picker-btn" type="button" data-action="toggle-picker" aria-label="${uiEsc(u('pickerLabel'))}" aria-pressed="false" title="${uiEsc(u('pickerTitleOff'))}">${uiIcon('crosshair')}</button>
+            </div>
+            <div class="mode-bar" id="ui-mode-bar" hidden>
+              ${uiIcon('crosshair')}<span>${uiEsc(u('pickerModeOn'))}</span>
+            </div>
+            <button class="btn btn--primary btn--md save-all" id="ui-save-btn" type="button" data-action="save">${uiIcon('download')}<span>${uiEsc(u('saveSelected', { n: 0 }))}</span></button>
+            <div class="reading-note" id="ui-reading-note" hidden>${uiIcon('loader', 'is-spinning')}<span>${uiEsc(u('readingItems'))}</span></div>
+          </section>
+
+          <section class="task-well" id="ui-task-zone" aria-label="${uiEsc(u('taskQueue'))}"></section>
+          <section class="review-block" id="ui-review-section" aria-label="${uiEsc(u('reviewList'))}"></section>
+
+          <div class="disclosures">
+            <section class="disclosure">
+              <button class="disclosure-trigger" id="ui-settings-trigger" type="button" data-action="toggle-settings" aria-expanded="false" aria-controls="ui-settings-content">
+                ${uiIcon('sliders')}<span class="disclosure-label">${uiEsc(u('settings'))}</span><span class="disclosure-summary" id="ui-settings-summary"></span>${uiIcon('chevronDown', 'disclosure-chevron')}
+              </button>
+              <div class="disclosure-body settings-body" id="ui-settings-content" hidden>
+                <div class="setting-checks">
+                  <label class="check-row"><input class="input-check" type="checkbox" id="ui-setting-auto" data-setting="autoBookmark"><span>${uiEsc(u('autoBookmark'))}</span></label>
+                  <label class="check-row check-row--nested"><input class="input-check" type="checkbox" id="ui-setting-private" data-setting="privateBookmark"><span>${uiEsc(u('privateBookmark'))}</span></label>
+                  <p class="helper setting-helper">${uiEsc(u('bookmarkHelp'))}</p>
+                </div>
+                <div class="setting-field">
+                  <div class="setting-field-top">
+                    <label for="ui-setting-concurrency">${uiEsc(u('concurrency'))}</label>
+                    <select class="select-control" id="ui-setting-concurrency" data-setting="maxConcurrent">
+                      ${Array.from({ length: MAX_CONCURRENT_LIMIT }, (_, index) => `<option value="${index + 1}">${uiEsc(u('concurrencyOption', { n: index + 1 }))}</option>`).join('')}
+                    </select>
+                  </div>
+                  <p class="helper">${uiEsc(u('safariConcurrencyHelp'))}</p>
+                </div>
+                <div class="setting-field">
+                  <label for="ui-setting-template">${uiEsc(u('filenameTemplate'))}</label>
+                  <input class="text-input" id="ui-setting-template" type="text" data-setting="template" value="${uiEsc(state.filenameTemplate)}" placeholder="${DEFAULT_TEMPLATE}" spellcheck="false" autocomplete="off">
+                  <div class="token-list" aria-label="${uiEsc(u('filenameTemplate'))}">
+                    <span><code class="token">{artist}</code> ${uiEsc(u('varArtist'))}</span>
+                    <span><code class="token">{title}</code> ${uiEsc(u('varTitle'))}</span>
+                    <span><code class="token">{id}</code> ${uiEsc(u('varId'))}</span>
+                    <span><code class="token">{page}</code> ${uiEsc(u('varPage'))}</span>
+                    <span><code class="token">{pageCount}</code> ${uiEsc(u('varPageCount'))}</span>
+                    <span><code class="token">{pageSuffix}</code> ${uiEsc(u('varPageSuffix'))}</span>
+                  </div>
+                  <p class="helper">${uiEsc(u('templateHint'))}</p>
+                </div>
+              </div>
+            </section>
+
+            <section class="disclosure">
+              <button class="disclosure-trigger" id="ui-log-trigger" type="button" data-action="toggle-log" aria-expanded="false" aria-controls="ui-log-content">
+                ${uiIcon('list')}<span class="disclosure-label">${uiEsc(u('runtimeLog'))}</span><span class="disclosure-summary" id="ui-log-summary"></span>${uiIcon('chevronDown', 'disclosure-chevron')}
+              </button>
+              <div class="disclosure-body" id="ui-log-content" hidden>
+                <div class="log-actions"><button class="btn btn--ghost btn--sm" type="button" data-action="clear-log">${uiIcon('trash')}${uiEsc(u('clearLog'))}</button></div>
+                <div class="log-body" id="ui-log-entries" role="log" aria-label="${uiEsc(u('runtimeLog'))}"></div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <button class="launcher" id="ui-launcher" type="button" data-action="show-panel" aria-label="${uiEsc(u('openDownloader'))}" hidden>
+        <span class="brand-mark">${uiIcon('download')}</span>
+        <span class="launcher-label">${uiEsc(u('openDownloader'))}</span>
+        <span class="launcher-meta" id="ui-launcher-meta"></span>
+      </button>
+
+      <div class="overlay manager-overlay" id="pud-review-modal" hidden>
+        <section class="manager-dialog" id="ui-manager-dialog" role="dialog" aria-modal="true" aria-labelledby="ui-manager-title" tabindex="-1">
+          <header class="manager-header">
+            <div class="manager-heading">
+              <h2 id="ui-manager-title">${uiEsc(u('managerTitle'))}</h2>
+              <span class="manager-total" id="ui-manager-total"></span>
+            </div>
+            <div class="status-tabs" role="tablist" aria-label="${uiEsc(u('tabListAria'))}">
+              <div class="tab-list">
+                <button class="tab" type="button" role="tab" data-action="set-status-filter" data-value="all" aria-selected="true"><span>${uiEsc(u('tabAll'))}</span><span class="tab-count" data-tab-count="all">0</span></button>
+                <button class="tab" type="button" role="tab" data-action="set-status-filter" data-value="pending" aria-selected="false"><span>${uiEsc(u('tabPending'))}</span><span class="tab-count" data-tab-count="pending">0</span></button>
+                <button class="tab" type="button" role="tab" data-action="set-status-filter" data-value="saved" aria-selected="false"><span>${uiEsc(u('tabSaved'))}</span><span class="tab-count" data-tab-count="saved">0</span></button>
+              </div>
+            </div>
+            <button class="icon-button close-manager" type="button" data-action="close-manager" aria-label="${uiEsc(u('closeManager'))}" title="${uiEsc(u('closeManager'))}">${uiIcon('x')}</button>
+          </header>
+
+          <div class="manager-toolbar" role="toolbar" aria-label="${uiEsc(u('managerTitle'))}">
+            <div class="tool-group">
+              <button class="btn btn--ghost btn--sm" id="ui-select-all-btn" type="button" data-action="select-all">${uiIcon('circle')}${uiEsc(u('selectAll'))}</button>
+              <button class="btn btn--ghost btn--sm" id="ui-invert-btn" type="button" data-action="invert">${uiEsc(u('invertSelection'))}</button>
+              <button class="btn btn--ghost btn--sm" id="ui-clear-selection-btn" type="button" data-action="clear-selection">${uiEsc(u('clearSelection'))}</button>
+              <span class="tool-separator" aria-hidden="true"></span>
+              <button class="btn btn--ghost btn--sm btn--danger-ghost" id="ui-batch-delete-btn" type="button" data-action="delete-selected">${uiIcon('trash')}${uiEsc(u('batchDelete'))}</button>
+            </div>
+            <div class="toolbar-right">
+              <label class="sort-control" for="ui-sort-select"><span>${uiEsc(u('sort'))}</span><select class="select-control" id="ui-sort-select" data-setting="sort">${uiSortOptions()}</select></label>
+              <button class="btn btn--secondary btn--sm filter-toggle" id="ui-filter-toggle" type="button" data-action="toggle-advanced" aria-expanded="false" aria-controls="ui-filter-inspector">
+                ${uiIcon('funnel')}<span data-filter-toggle-label>${uiEsc(u('advancedFilters'))}</span><span class="count-badge" id="ui-filter-count" hidden>0</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="filter-summary" id="ui-filter-summary" hidden>${uiIcon('funnel')}<span id="ui-filter-summary-text"></span></div>
+
+          <div class="manager-content" id="ui-manager-content">
+            <div class="grid-viewport" id="ui-grid-viewport" role="region" aria-label="${uiEsc(u('reviewList'))}" tabindex="0">
+              <div class="thumb-grid" id="ui-thumb-grid"></div>
+            </div>
+
+            <aside class="filter-inspector" id="ui-filter-inspector" aria-label="${uiEsc(u('advancedFilters'))}" hidden>
+              <header class="inspector-header">
+                <div class="inspector-title"><h3>${uiEsc(u('advancedFilters'))}</h3><span class="inspector-kicker">${uiEsc(u('inspectorKicker'))}</span></div>
+                <button class="icon-button" type="button" data-action="close-advanced" aria-label="${uiEsc(u('hideFilters'))}" title="${uiEsc(u('hideFilters'))}">${uiIcon('x')}</button>
+              </header>
+              <div class="inspector-scroll">
+                <section class="filter-section">
+                  <h4>${uiEsc(u('filterGroupKeyword'))}</h4>
+                  <label class="field-label" for="ui-filter-keyword-mode">${uiEsc(u('matchMode'))}</label>
+                  <select class="select-control" id="ui-filter-keyword-mode" data-filter="keywordMode">
+                    <option value="all">${uiEsc(u('matchAll'))}</option>
+                    <option value="any">${uiEsc(u('matchAny'))}</option>
+                    <option value="not">${uiEsc(u('matchNot'))}</option>
+                  </select>
+                  <label class="sr-only" for="ui-filter-keyword">${uiEsc(u('filterGroupKeyword'))}</label>
+                  <div class="search-field">${uiIcon('search')}<input class="text-input" id="ui-filter-keyword" type="search" data-filter="keywords" placeholder="${uiEsc(u('keywordPlaceholder'))}" autocomplete="off"></div>
+                  <p class="helper">${uiEsc(u('keywordHelper'))}</p>
+                </section>
+                <section class="filter-section">
+                  <h4>${uiEsc(u('filterGroupScope'))}</h4>
+                  <div class="check-grid">${scopes}</div>
+                </section>
+                <section class="filter-section">
+                  <h4>${uiEsc(u('filterGroupType'))}</h4>
+                  <div class="check-grid">${types}</div>
+                </section>
+                <section class="filter-section">
+                  <h4>${uiEsc(u('filterGroupRating'))}</h4>
+                  <div class="check-grid">${ratings}</div>
+                </section>
+                <section class="filter-section">
+                  <h4>${uiEsc(u('filterGroupOrientation'))}</h4>
+                  <div class="check-grid">${orientations}</div>
+                </section>
+                <section class="filter-section">
+                  <h4>${uiEsc(u('sizeHeading'))}</h4>
+                  <div class="dimension-grid">
+                    <label class="dimension-field">${uiEsc(u('minWidth'))}<input class="number-input" type="number" min="1" inputmode="numeric" placeholder="${uiEsc(u('sizeUnlimited'))}" data-filter="minWidth"></label>
+                    <label class="dimension-field">${uiEsc(u('maxWidth'))}<input class="number-input" type="number" min="1" inputmode="numeric" placeholder="${uiEsc(u('sizeUnlimited'))}" data-filter="maxWidth"></label>
+                    <label class="dimension-field">${uiEsc(u('minHeight'))}<input class="number-input" type="number" min="1" inputmode="numeric" placeholder="${uiEsc(u('sizeUnlimited'))}" data-filter="minHeight"></label>
+                    <label class="dimension-field">${uiEsc(u('maxHeight'))}<input class="number-input" type="number" min="1" inputmode="numeric" placeholder="${uiEsc(u('sizeUnlimited'))}" data-filter="maxHeight"></label>
+                  </div>
+                  <div class="dimension-warning" id="ui-dimension-warning" hidden>${uiIcon('circleAlert')}<span id="ui-dimension-warning-text"></span></div>
+                  <p class="helper">${uiEsc(u('dimensionHelper'))}</p>
+                </section>
+                <div class="invite-note">${uiIcon('info')}<span>${uiEsc(u('filterInvite'))}</span></div>
+              </div>
+              <footer class="inspector-footer">
+                <span class="helper">${uiEsc(u('conditionsLive'))}</span>
+                <button class="btn btn--secondary btn--sm" type="button" data-action="reset-advanced">${uiEsc(u('resetFilters'))}</button>
+              </footer>
+            </aside>
+          </div>
+
+          <footer class="manager-footer">
+            <div class="selection-summary">
+              <div class="selection-counts">
+                <span>${uiEsc(u('visibleLabel'))} <strong id="ui-visible-count">0</strong> ${uiEsc(u('visibleUnit'))}</span><span class="sep">·</span>
+                <span>${uiEsc(u('visibleSelectedLabel'))} <strong id="ui-visible-selected-count">0</strong> ${uiEsc(u('visibleUnit'))}</span><span class="sep">·</span>
+                <span>${uiEsc(u('totalSelectedLabel'))} <strong id="ui-total-selected-count">0</strong> ${uiEsc(u('visibleUnit'))}</span>
+                <span class="hidden-selection" id="ui-hidden-selection-note" hidden></span>
+              </div>
+              <p class="footer-note">${uiIcon('info')}<span>${uiEsc(u('footerNote'))}</span></p>
+            </div>
+            <button class="btn btn--primary save-manager" id="ui-save-manager-btn" type="button" data-action="save">${uiIcon('download')}<span>${uiEsc(u('saveSelected', { n: 0 }))}</span></button>
+          </footer>
+        </section>
+      </div>
+
+      <div class="overlay preview-overlay" id="ui-preview-overlay" hidden>
+        <section class="preview-dialog" id="ui-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="ui-preview-title" tabindex="-1">
+          <header class="preview-header">
+            <span class="preview-kicker" id="ui-preview-mode"></span>
+            <span class="preview-title" id="ui-preview-title"></span>
+            <button class="icon-button" type="button" data-action="close-preview" aria-label="${uiEsc(u('closePreview'))}" title="${uiEsc(u('closePreview'))}">${uiIcon('x')}</button>
+          </header>
+          <div class="preview-canvas"><img id="ui-preview-image" alt=""></div>
+          <footer class="preview-footer">
+            <div class="preview-copy"><strong id="ui-preview-title-main"></strong><span id="ui-preview-meta"></span></div>
+            <div class="preview-actions">
+              <span class="preview-status" id="ui-preview-status"></span>
+              <a class="btn btn--secondary btn--sm" id="ui-preview-external" target="_blank" rel="noopener noreferrer">${uiIcon('externalLink')}${uiEsc(u('openInNewTab'))}</a>
+            </div>
+          </footer>
+        </section>
+      </div>
+
+      <div class="overlay confirm-overlay" id="ui-confirm-overlay" hidden>
+        <section class="confirm-dialog" id="ui-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="ui-confirm-title" aria-describedby="ui-confirm-description" tabindex="-1">
+          <div class="confirm-body">
+            <span class="confirm-icon">${uiIcon('trash')}</span>
+            <div class="confirm-copy">
+              <h3 id="ui-confirm-title"></h3>
+              <p id="ui-confirm-description"></p>
+            </div>
+          </div>
+          <div class="confirm-assurance">${uiIcon('info')}<span id="ui-confirm-assurance"></span></div>
+          <div class="confirm-actions">
+            <button class="btn btn--secondary btn--md" type="button" data-action="cancel-confirm" id="ui-confirm-cancel-btn">${uiEsc(u('cancel'))}</button>
+            <button class="btn btn--danger btn--md" type="button" data-action="confirm-delete" id="ui-confirm-delete-btn">${uiEsc(u('removeRecord'))}</button>
+          </div>
+        </section>
+      </div>
+
+      <div class="sr-only" id="ui-announcer" role="status" aria-live="polite"></div>
+    `;
+  }
+  function uiBindRefs() {
+    const s = ui.shadow;
+    const get = (id) => s.getElementById(id);
+    Object.assign(ui, {
+      panel: get('pud-panel'),
+      collectBtn: get('ui-collect-btn'),
+      collectIcon: get('ui-collect-icon'),
+      pickerBtn: get('ui-picker-btn'),
+      modeBar: get('ui-mode-bar'),
+      saveBtn: get('ui-save-btn'),
+      readingNote: get('ui-reading-note'),
+      taskZone: get('ui-task-zone'),
+      reviewSection: get('ui-review-section'),
+      settingsTrigger: get('ui-settings-trigger'),
+      settingsSummary: get('ui-settings-summary'),
+      settingsContent: get('ui-settings-content'),
+      autoBookmarkCheck: get('ui-setting-auto'),
+      privateBookmarkCheck: get('ui-setting-private'),
+      concurrencySelect: get('ui-setting-concurrency'),
+      templateInput: get('ui-setting-template'),
+      logTrigger: get('ui-log-trigger'),
+      logSummary: get('ui-log-summary'),
+      logContent: get('ui-log-content'),
+      logEntries: get('ui-log-entries'),
+      launcher: get('ui-launcher'),
+      launcherMeta: get('ui-launcher-meta'),
+      managerOverlay: get('pud-review-modal'),
+      managerDialog: get('ui-manager-dialog'),
+      managerTotal: get('ui-manager-total'),
+      sortSelect: get('ui-sort-select'),
+      selectAllButton: get('ui-select-all-btn'),
+      invertButton: get('ui-invert-btn'),
+      clearSelectionButton: get('ui-clear-selection-btn'),
+      batchDeleteButton: get('ui-batch-delete-btn'),
+      filterToggle: get('ui-filter-toggle'),
+      filterToggleLabel: s.querySelector('[data-filter-toggle-label]'),
+      filterCount: get('ui-filter-count'),
+      filterSummary: get('ui-filter-summary'),
+      filterSummaryText: get('ui-filter-summary-text'),
+      managerContent: get('ui-manager-content'),
+      gridViewport: get('ui-grid-viewport'),
+      grid: get('ui-thumb-grid'),
+      filterInspector: get('ui-filter-inspector'),
+      filterKeywordMode: get('ui-filter-keyword-mode'),
+      filterKeyword: get('ui-filter-keyword'),
+      dimensionWarning: get('ui-dimension-warning'),
+      dimensionWarningText: get('ui-dimension-warning-text'),
+      visibleCount: get('ui-visible-count'),
+      visibleSelectedCount: get('ui-visible-selected-count'),
+      totalSelectedCount: get('ui-total-selected-count'),
+      hiddenSelectionNote: get('ui-hidden-selection-note'),
+      saveManagerBtn: get('ui-save-manager-btn'),
+      previewOverlay: get('ui-preview-overlay'),
+      previewDialog: get('ui-preview-dialog'),
+      previewMode: get('ui-preview-mode'),
+      previewTitle: get('ui-preview-title'),
+      previewImage: get('ui-preview-image'),
+      previewTitleMain: get('ui-preview-title-main'),
+      previewMeta: get('ui-preview-meta'),
+      previewStatus: get('ui-preview-status'),
+      previewExternal: get('ui-preview-external'),
+      confirmOverlay: get('ui-confirm-overlay'),
+      confirmDialog: get('ui-confirm-dialog'),
+      confirmTitle: get('ui-confirm-title'),
+      confirmDescription: get('ui-confirm-description'),
+      confirmAssurance: get('ui-confirm-assurance'),
+      confirmCancel: get('ui-confirm-cancel-btn'),
+      confirmDelete: get('ui-confirm-delete-btn'),
+      announcer: get('ui-announcer'),
+      tabButtons: uiAll('.status-tabs .tab'),
+      filterChecks: uiAll('[data-filter-group]'),
+      tabCounts: {},
+    });
+    for (const button of ui.tabButtons) {
+      ui.tabCounts[button.dataset.value] = button.querySelector('.tab-count');
+    }
+    Object.assign(state, {
+      panel: ui.panel,
+      log: ui.logEntries,
+      status: ui.taskZone,
+      progress: null,
+      manualSaveButton: ui.saveBtn,
+      pickerButton: ui.pickerBtn,
+      reviewModal: ui.managerOverlay,
+      reviewGrid: ui.grid,
+    });
+  }
+
+  function uiAnnounce(message) {
+    if (!ui.announcer) return;
+    ui.announcer.textContent = '';
+    setTimeout(() => { ui.announcer.textContent = message; }, 20);
+  }
+
+  function uiApplyDisclosureState() {
+    if (!ui.panel) return;
+    ui.settingsTrigger.setAttribute('aria-expanded', String(ui.settingsOpen));
+    ui.settingsContent.hidden = !ui.settingsOpen;
+    ui.logTrigger.setAttribute('aria-expanded', String(ui.logOpen));
+    ui.logContent.hidden = !ui.logOpen;
+  }
+
+  function uiInferLogLevel(message) {
+    const text = String(message || '');
+    if (/失败|错误|失败。|onerror|Error|error|unable|failed/i.test(text)) return 'error';
+    if (/已触发浏览器保存|已下载|已自动收藏|已跳过|已将 |原图获取完成|onload：下载完成|成功/.test(text)) {
+      return /跳过/.test(text) ? 'warning' : 'success';
+    }
+    if (/超时|跳过|暂停|请先|不可用|暂存|警告|需要/.test(text)) return 'warning';
+    return 'info';
+  }
+
+  function uiBuildLogEntry(entry) {
+    const line = document.createElement('div');
+    line.className = 'log-entry';
+    line.dataset.level = entry.level || 'info';
+    const dot = document.createElement('span');
+    dot.className = 'log-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.textContent = entry.message;
+    line.append(dot, text);
+    return line;
+  }
+
+  function uiUpdateLogSummary() {
+    if (!ui.logSummary) return;
+    const latest = ui.logHistory[0];
+    ui.logSummary.textContent = latest ? latest.message : u('noLogs');
+    ui.logSummary.title = latest ? latest.message : '';
+  }
+
+  function uiRenderLogHistory() {
+    if (!state.log) return;
+    state.log.replaceChildren();
+    if (!ui.logHistory.length) {
+      const empty = document.createElement('div');
+      empty.className = 'log-empty';
+      empty.textContent = u('noLogs');
+      state.log.append(empty);
+    } else {
+      for (const entry of ui.logHistory) state.log.append(uiBuildLogEntry(entry));
+    }
+    uiUpdateLogSummary();
+  }
+
+  function uiSyncFilterControls() {
+    if (!ui.filterKeywordMode) return;
+    const filters = state.reviewAdvancedFilters;
+    ui.filterKeywordMode.value = filters.keywordMode;
+    ui.filterKeyword.value = filters.keywords;
+    for (const input of ui.filterChecks) {
+      const group = input.dataset.filterGroup;
+      const value = group === 'contentRatings' ? Number(input.dataset.value) : input.dataset.value;
+      input.checked = filters[group].includes(value);
+    }
+    for (const key of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight']) {
+      const input = ui.shadow.querySelector(`[data-filter="${key}"]`);
+      if (input) input.value = filters[key] ?? '';
+    }
+    uiUpdateDimensionWarning();
+  }
+
+  function uiSyncControls() {
+    if (!ui.panel) return;
+    ui.autoBookmarkCheck.checked = state.autoBookmark;
+    ui.privateBookmarkCheck.checked = state.bookmarkPrivate;
+    ui.concurrencySelect.value = String(state.maxConcurrent);
+    ui.templateInput.value = state.filenameTemplate;
+    ui.sortSelect.value = state.reviewSort;
+    uiSyncFilterControls();
+    uiRenderSettingsSummary();
+  }
+
+  function uiApplyStyles(shadow) {
+    try {
+      if ('adoptedStyleSheets' in shadow && typeof CSSStyleSheet === 'function' && 'replaceSync' in CSSStyleSheet.prototype) {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(UI_CSS);
+        shadow.adoptedStyleSheets = [sheet];
+        return;
+      }
+    } catch { /* fall back to a scoped style element */ }
+    const style = document.createElement('style');
+    style.textContent = UI_CSS;
+    shadow.appendChild(style);
   }
 
   function mountPanel() {
-    if (state.panel || !document.body) return;
-    const panel = document.createElement('section');
-    panel.id = 'pud-panel';
-    Object.assign(panel.style, {
-      position: 'fixed', right: '18px', bottom: '18px', zIndex: '2147483647',
-      width: 'min(360px, calc(100vw - 24px))', maxWidth: 'calc(100vw - 24px)', maxHeight: '82vh', overflowY: 'auto',
-      background: '#171717', color: '#f5f5f5', border: '1px solid #555',
-      borderRadius: '12px', boxShadow: '0 4px 24px #0008',
-      font: '13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif',
-    });
-
-    const header = document.createElement('div');
-    header.textContent = t('title') + ' · v' + VERSION;
-    Object.assign(header.style, { padding: '10px 12px', fontWeight: '700', borderBottom: '1px solid #444' });
-    let reopenButton = null;
-    const controls = document.createElement('div');
-    Object.assign(controls.style, { display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: '7px', padding: '10px 12px' });
-    const status = document.createElement('div');
-    status.style.cssText = 'margin:0 12px 6px;padding:8px 9px;border:1px solid #3d3d3d;border-radius:8px;background:#222;color:#e6e6e6;font-size:11px;line-height:1.7;overflow-wrap:anywhere;';
-    const progress = document.createElement('div');
-    progress.style.cssText = 'padding:0 12px 9px;color:#9eb6ca;font-size:11px;';
-    const logBox = document.createElement('div');
-    Object.assign(logBox.style, {
-      padding: '8px 12px', borderTop: '1px solid #444', maxHeight: '145px',
-      overflowY: 'auto', overflowWrap: 'anywhere', color: '#ccc', fontSize: '11px',
-    });
-
-    const saveNextButton = button('保存所选图片（0）', manualSavePending);
-    saveNextButton.disabled = true;
-    saveNextButton.style.opacity = '0.55';
-    state.manualSaveButton = saveNextButton;
-    const autoBookmarkLabel = document.createElement('label');
-    autoBookmarkLabel.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:12px;color:#ddd;';
-    const autoBookmarkCheck = document.createElement('input');
-    autoBookmarkCheck.type = 'checkbox'; autoBookmarkCheck.checked = state.autoBookmark;
-    autoBookmarkCheck.addEventListener('change', () => { state.autoBookmark = autoBookmarkCheck.checked; log('[设置] 自动收藏已' + (state.autoBookmark ? '开启' : '关闭') + '。'); });
-    autoBookmarkLabel.append(autoBookmarkCheck, document.createTextNode(L("保存成功后自动收藏作品")));
-    const privateBookmarkLabel = document.createElement('label');
-    privateBookmarkLabel.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:12px;color:#ddd;';
-    const privateBookmarkCheck = document.createElement('input');
-    privateBookmarkCheck.type = 'checkbox'; privateBookmarkCheck.checked = state.bookmarkPrivate;
-    privateBookmarkCheck.addEventListener('change', () => { state.bookmarkPrivate = privateBookmarkCheck.checked; log('[设置] 收藏可见性：' + (state.bookmarkPrivate ? '私密' : '公开') + '。'); });
-    privateBookmarkLabel.append(privateBookmarkCheck, document.createTextNode(L("使用私密收藏（推荐）")));
-    controls.append(
-      saveNextButton,
-      (() => {
-        const group = document.createElement('div');
-        group.style.cssText = 'display:flex;align-items:stretch;gap:6px;width:100%;min-width:0;';
-        const collectButton = button(t('collect'), async () => {
-          const id = artworkIdFromUrl(location.href);
-          if (id) await addCurrentArtwork(); else await addVisibleWorks();
-        });
-        collectButton.style.cssText += ';flex:1;min-width:0;';
-        const pickerButton = button('⌖', () => setPickerActive(!state.pickerActive));
-        pickerButton.style.cssText += ';width:42px;min-width:42px;flex:none;align-self:stretch;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0;padding-bottom:4px;font-size:20px;line-height:1;';
-        pickerButton.setAttribute('aria-label', '鼠标拾取作品');
-        pickerButton.title = '鼠标拾取作品：左键切换加入/移除，右键退出';
-        state.pickerButton = pickerButton;
-        group.append(collectButton, pickerButton);
-        return group;
-      })(),
-      button(t('pause'), () => {
-        state.paused = !state.paused;
-        log(t(state.paused ? 'pausedLog' : 'resumedLog'));
-        renderStatus();
-        if (!state.paused) pump();
-      }),
-      button(t('hide'), () => {
-        panel.style.display = 'none';
-        if (!reopenButton) {
-          reopenButton = button(L("打开下载器"), () => {
-            panel.style.display = 'block';
-            reopenButton.remove();
-            reopenButton = null;
-          });
-          Object.assign(reopenButton.style, {
-            position: 'fixed', right: '18px', bottom: '18px', zIndex: '2147483647',
-            background: '#171717', color: '#fff', border: '1px solid #777',
-            borderRadius: '999px', padding: '9px 14px', boxShadow: '0 4px 18px #0008',
-          });
-          document.body.append(reopenButton);
-        }
-      }),
-    );
-    const filenameLabel = document.createElement('label'); filenameLabel.textContent = L("文件命名模板");
-    filenameLabel.style.cssText = 'display:block;padding:4px 12px;font-size:12px;color:#ddd;';
-    const filenameInput = document.createElement('input'); filenameInput.type = 'text'; filenameInput.value = state.filenameTemplate;
-    filenameInput.placeholder = '{artist}_{id}_p{page}';
-    filenameInput.style.cssText = 'display:block;box-sizing:border-box;width:calc(100% - 24px);margin:3px 12px 8px;padding:6px;border-radius:5px;border:1px solid #666;background:#252525;color:#fff;font-size:11px;';
-    const updateFilenameTemplate = () => {
-      state.filenameTemplate = filenameInput.value.trim() || '{artist}_{id}_p{page}';
-      persistSettings(); refreshQueuedFilenames();
-    };
-    filenameInput.addEventListener('input', updateFilenameTemplate);
-    filenameInput.addEventListener('change', updateFilenameTemplate);
-    const namingHelp = document.createElement('div'); namingHelp.textContent = '变量：{artist} 作者 · {title} 标题 · {id} 作品ID · {page} 页码 · {pageCount} 总页数 · {pageSuffix} 多页后缀';
-    namingHelp.style.cssText = 'padding:0 12px 8px;color:#999;font-size:10px;overflow-wrap:anywhere;';
-    const concurrencyLabel = document.createElement('label'); concurrencyLabel.textContent = L("下载并发数：");
-    concurrencyLabel.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 12px 8px;font-size:12px;';
-    const concurrency = document.createElement('select');
-    for (let n=1;n<=MAX_CONCURRENT_LIMIT;n+=1) { const option=document.createElement('option'); option.value=String(n); option.textContent=n+' 路'; concurrency.append(option); }
-    concurrency.value=String(state.maxConcurrent); concurrency.addEventListener('change',()=>{state.maxConcurrent=Number(concurrency.value);persistSettings();pump();});
-    concurrencyLabel.append(concurrency);
-    const reviewTitle = document.createElement('div'); reviewTitle.textContent = L("图片预览");
-    reviewTitle.style.cssText = 'padding:8px 10px 4px;font-weight:700;border-top:1px solid #444;';
-    const previewRail = document.createElement('div'); previewRail.style.cssText='display:flex;gap:6px;overflow-x:auto;padding:6px 10px;align-items:center;';
-    const reviewModal = document.createElement('div'); reviewModal.style.cssText='display:none;position:fixed;inset:0;z-index:2147483647;background:#000d;align-items:center;justify-content:center;padding:3vh 3vw;';
-    const modalBox=document.createElement('div'); modalBox.style.cssText='width:min(1000px,94vw);height:90vh;background:#171717;color:#fff;border:1px solid #666;border-radius:12px;display:flex;flex-direction:column;overflow:hidden;';
-    const modalHeader=document.createElement('div'); modalHeader.style.cssText='display:flex;flex:0 0 auto;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #444;flex-wrap:wrap;';
-    const modalTitle=document.createElement('strong'); modalTitle.textContent=L("图片管理"); modalHeader.append(modalTitle);
-    const filterButtons=[];
-    for (const [value,label] of [['all',L("全部")],['pending',L("未保存")],['saved',L("已保存")]]) {
-      const b=button(label,()=>{state.reviewFilter=value;renderReviewList();});
-      filterButtons.push({value,element:b}); modalHeader.append(b);
+    if (!document.body) return;
+    if (ui.host && ui.host.isConnected && ui.panel && ui.shadow === ui.host.shadowRoot) return;
+    const existing = document.getElementById('pud-root');
+    if (existing) existing.remove();
+    if (ui.previewObjectUrl) {
+      const oldUrl = ui.previewObjectUrl;
+      ui.previewObjectUrl = null;
+      ui.previewBlobRef = null;
+      setTimeout(() => URL.revokeObjectURL(oldUrl), 30000);
     }
-    const advancedToggle=button(L("高级筛选"),()=>{const hidden=advancedPanel.style.display==='none';advancedPanel.style.display=hidden?'block':'none';advancedToggle.textContent=hidden?L("收起筛选"):L("高级筛选");});
-    modalHeader.append(advancedToggle);
-    const closeButton=button('关闭',()=>{reviewModal.style.display='none';});
-    modalHeader.append(closeButton);
-    const toolbar=document.createElement('div');
-    toolbar.style.cssText='display:flex;flex:0 0 auto;gap:7px;align-items:center;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid #333;';
-    const sortLabel=document.createElement('label'); sortLabel.textContent=L("排序");
-    sortLabel.style.cssText='display:flex;gap:5px;align-items:center;font-size:12px;color:#ddd;';
-    const sortSelect=document.createElement('select');
-    sortSelect.style.cssText='max-width:170px;padding:5px;border-radius:5px;background:#252525;color:#fff;border:1px solid #666;font-size:12px;';
-    for (const [value,label] of [['added-desc',L("加入时间（新→旧）")],['added-asc',L("加入时间（旧→新）")],['artist',L("作者名称")],['id',L("作品 ID")],['page',L("页码（按作品）")],['filename',L("文件名")]]) {
-      const option=document.createElement('option'); option.value=value; option.textContent=label; sortSelect.append(option);
-    }
-    sortSelect.value=state.reviewSort;
-    sortSelect.addEventListener('change',()=>{state.reviewSort=sortSelect.value;renderReviewList();});
-    sortLabel.append(sortSelect);
-    const selectionCount=document.createElement('span'); selectionCount.style.cssText='font-size:11px;color:#bbb;';
-    const selectAllButton=button(L("全选"),()=>changeVisibleSelection('all'));
-    const invertButton=button(L("反选"),()=>changeVisibleSelection('invert'));
-    const clearSelectionButton=button(L("清空选择"),()=>changeVisibleSelection('clear'));
-    const deleteSelectedButton=button(L("批量删除"),deleteSelectedReviewItems);
-    deleteSelectedButton.style.color='#ff9999';
-    toolbar.append(sortLabel,selectAllButton,invertButton,clearSelectionButton,deleteSelectedButton,selectionCount);
-    const advancedPanel=document.createElement('div'); advancedPanel.style.cssText='display:none;flex:0 0 auto;box-sizing:border-box;width:100%;position:relative;z-index:2;padding:12px;border-bottom:1px solid #333;background:#1d1d1d;max-height:42vh;overflow:auto;font-size:12px;';
-    const filterGrid=document.createElement('div'); filterGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;align-items:stretch;';
-    const advancedControls={scopeChecks:[],typeChecks:[],orientationChecks:[],sizeInputs:{}};
-    const makeSection=(heading,wide=false)=>{const box=document.createElement('section');box.style.cssText='display:flex;flex-direction:column;gap:9px;min-width:0;box-sizing:border-box;padding:11px;border:1px solid #3d3d3d;border-radius:9px;background:#262626;';if(wide)box.style.gridColumn='1 / -1';const title=document.createElement('strong');title.textContent=heading;title.style.cssText='font-size:12px;color:#f2f2f2;';box.append(title);filterGrid.append(box);return box;};
-    const makeSelect=(parent,options,value,onChange)=>{const el=document.createElement('select');el.style.cssText='box-sizing:border-box;width:100%;max-width:100%;padding:7px;border-radius:6px;background:#181818;color:#fff;border:1px solid #555;';for(const [v,label] of options){const opt=document.createElement('option');opt.value=v;opt.textContent=label;el.append(opt);}el.value=value;el.addEventListener('change',()=>{onChange(el.value);renderReviewList();});parent.append(el);return el;};
-    const makeCheck=(parent,label,checked,onChange,collection)=>{const wrap=document.createElement('label');wrap.style.cssText='display:flex;gap:7px;align-items:center;color:#ddd;min-height:25px;cursor:pointer;';const el=document.createElement('input');el.type='checkbox';el.checked=checked;el.style.cssText='accent-color:#79b8ff;margin:0;';el.addEventListener('change',()=>{onChange(el.checked);renderReviewList();});wrap.append(el,document.createTextNode(label));parent.append(wrap);if(collection)collection.push({key:label,element:el});return el;};
-    const keywordSection=makeSection(L("01 · 关键词筛选"),true);
-    const keywordModeLabel=document.createElement('label');keywordModeLabel.textContent=L("匹配方式");keywordModeLabel.style.cssText='color:#aaa;font-size:11px;';
-    const keywordModeSelect=makeSelect(keywordSection,[['all',L("包含全部关键词（AND）")],['any',L("包含任意关键词（OR）")],['not',L("排除包含关键词的图片（NOT）")]],state.reviewAdvancedFilters.keywordMode,value=>{state.reviewAdvancedFilters.keywordMode=value;});
-    keywordSection.insertBefore(keywordModeLabel,keywordModeSelect);
-    const keywordInput=document.createElement('input');keywordInput.type='search';keywordInput.placeholder=L("输入关键词，多个关键词用空格分隔");keywordInput.value=state.reviewAdvancedFilters.keywords;keywordInput.style.cssText='box-sizing:border-box;width:100%;padding:8px;border-radius:6px;background:#181818;color:#fff;border:1px solid #555;min-width:0;';keywordInput.addEventListener('input',()=>{state.reviewAdvancedFilters.keywords=keywordInput.value;renderReviewList();});keywordSection.append(keywordInput);advancedControls.keywordInput=keywordInput;advancedControls.keywordModeSelect=keywordModeSelect;
-    const scopeSection=makeSection(L("02 · 检索范围"),true);
-    const scopeGrid=document.createElement('div');scopeGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:3px 12px;';scopeSection.append(scopeGrid);
-    for(const [key,label] of [['title',L("作品标题")],['artist',L("作者名称")],['id',L("作品 ID")],['tags',L("作品标签")],['filename',L("文件名")]]){const el=makeCheck(scopeGrid,label,state.reviewAdvancedFilters.scopes.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.scopes);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.scopes=[...set];});advancedControls.scopeChecks.push({key,element:el});}
-    const typeSection=makeSection(L("03 · 作品类型"));
-    for(const [key,label] of [['illustration',L("插画")],['manga',L("漫画")],['ugoira',L("动图（Ugoira）")]]){const el=makeCheck(typeSection,label,state.reviewAdvancedFilters.types.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.types);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.types=[...set];});advancedControls.typeChecks.push({key,element:el});}
-    const ratingSection=makeSection(L("04 · 内容分级"));
-    for(const [key,label] of [[0,L("全年龄")],[1,'R-18'],[2,'R-18G']]){const el=makeCheck(ratingSection,label,state.reviewAdvancedFilters.contentRatings.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.contentRatings);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.contentRatings=[...set].sort((a,b)=>a-b);});advancedControls.ratingChecks ||= [];advancedControls.ratingChecks.push({key,element:el});}
-    const orientationSection=makeSection(L("05 · 图片方向"));
-    for(const [key,label] of [['landscape',L("横版")],['portrait',L("竖版")],['square',L("正方形")]]){const el=makeCheck(orientationSection,label,state.reviewAdvancedFilters.orientations.includes(key),checked=>{const set=new Set(state.reviewAdvancedFilters.orientations);checked?set.add(key):set.delete(key);state.reviewAdvancedFilters.orientations=[...set];});advancedControls.orientationChecks.push({key,element:el});}
-    const sizeSection=makeSection(L("06 · 图片尺寸（px）"));
-    const sizeGrid=document.createElement('div');sizeGrid.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;';
-    for(const [key,label] of [['minWidth',L("最小宽度")],['maxWidth',L("最大宽度")],['minHeight',L("最小高度")],['maxHeight',L("最大高度")]]){const field=document.createElement('label');field.style.cssText='display:flex;flex-direction:column;gap:4px;min-width:0;color:#aaa;font-size:11px;';field.append(document.createTextNode(label));const input=document.createElement('input');input.type='number';input.min='1';input.placeholder=L("不限");input.value=state.reviewAdvancedFilters[key];input.style.cssText='box-sizing:border-box;width:100%;min-width:0;padding:7px;border-radius:6px;background:#181818;color:#fff;border:1px solid #555;';input.addEventListener('input',()=>{state.reviewAdvancedFilters[key]=input.value;renderReviewList();});field.append(input);sizeGrid.append(field);advancedControls.sizeInputs[key]=input;}sizeSection.append(sizeGrid);
-    const advancedFooter=document.createElement('div');advancedFooter.style.cssText='display:flex;justify-content:flex-end;align-items:center;padding-top:10px;';
-    const resetAdvancedButton=button(L("重置筛选"),()=>{state.reviewAdvancedFilters={keywordMode:'all',keywords:'',scopes:['title','artist','id','tags','filename'],types:['illustration','manga','ugoira'],contentRatings:[0,1,2],minWidth:'',maxWidth:'',minHeight:'',maxHeight:'',orientations:['landscape','portrait','square']};keywordModeSelect.value='all';keywordInput.value='';for(const {key,element} of advancedControls.scopeChecks)element.checked=true;for(const {key,element} of advancedControls.typeChecks)element.checked=true;for(const {key,element} of (advancedControls.ratingChecks||[]))element.checked=true;for(const {key,element} of advancedControls.orientationChecks)element.checked=true;for(const input of Object.values(advancedControls.sizeInputs))input.value='';renderReviewList();log('[筛选] 已恢复默认筛选条件。');});
-    resetAdvancedButton.style.cssText+=';background:#292929;border-color:#666;';
-    sizeSection.style.minHeight='205px';typeSection.style.minHeight='205px';orientationSection.style.minHeight='205px';
-    advancedFooter.append(resetAdvancedButton);
-    advancedPanel.append(filterGrid,advancedFooter);
-    const reviewGrid=document.createElement('div'); reviewGrid.style.cssText='display:grid;flex:1 1 0;min-height:0;min-width:0;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:10px;overflow:auto;align-content:start;';
-    modalBox.append(modalHeader,toolbar,advancedPanel,reviewGrid); reviewModal.append(modalBox); document.body.append(reviewModal);
-    Object.assign(state,{reviewToolbar:toolbar,reviewFilterButtons:filterButtons,reviewSelectionCount:selectionCount,reviewSelectAllButton:selectAllButton,reviewInvertButton:invertButton,reviewClearSelectionButton:clearSelectionButton,reviewDeleteSelectedButton:deleteSelectedButton});
-    // Close only when the backdrop is clicked; clicks inside the manager remain active.
-    reviewModal.addEventListener('click', (event) => {
-      if (event.target === reviewModal) reviewModal.style.display = 'none';
-    });
-    const logHeader=document.createElement('div'); logHeader.style.cssText='display:flex;justify-content:space-between;align-items:center;padding:5px 12px;border-top:1px solid #444;';
-    const logTitle=document.createElement('span'); logTitle.textContent=L("运行日志");
-    const logActions=document.createElement('div');logActions.style.cssText='display:flex;align-items:center;gap:6px;';
-    const clearLogButton=button(t('clear'),()=>logBox.replaceChildren());
-    const logToggle=button(L("收起"),()=>{const hidden=logBox.style.display==='none';logBox.style.display=hidden?'block':'none';logToggle.textContent=hidden?L("收起"):L("展开");});
-    logActions.append(clearLogButton,logToggle);
-    logHeader.append(logTitle,logActions);
-    panel.append(header, controls, autoBookmarkLabel, privateBookmarkLabel, concurrencyLabel, filenameLabel, filenameInput, namingHelp, status, reviewTitle, previewRail, logHeader, logBox);
-    document.body.append(panel);
-    Object.assign(state, { panel, status, progress, log: logBox, reviewList: previewRail, previewRail, reviewModal, reviewGrid, logBody: logBox });
+    ui.panel = null;
+    const host = document.createElement('div');
+    host.id = 'pud-root';
+    host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;display:block;';
+    document.body.append(host);
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = uiBuildMarkup();
+    uiApplyStyles(shadow);
+    ui.host = host;
+    ui.shadow = shadow;
+    state.host = host;
+    state.panel = null;
+    uiBindRefs();
+
+    shadow.addEventListener('click', uiHandleClick);
+    shadow.addEventListener('change', uiHandleChange);
+    shadow.addEventListener('input', uiHandleInput);
+    shadow.addEventListener('keydown', uiHandleKeydown);
+
+    ui.panel.hidden = ui.panelHidden;
+    ui.launcher.hidden = !ui.panelHidden;
+    ui.managerOverlay.hidden = true;
+    ui.previewOverlay.hidden = true;
+    ui.confirmOverlay.hidden = true;
+    uiSyncControls();
+    uiApplyDisclosureState();
+    uiRenderLogHistory();
     renderStatus();
-    log('[诊断] 浏览器类型：' + (isSafariBrowser() ? 'Safari 原生保存' : 'GM_download') + '。');
-    log(t('started'));
-    log(t('safari'));
-    log('加入下载清单只读取作品信息和缩略图；点击“保存所选图片”后才请求原图并自动触发浏览器保存。');
-    log(t('ready'));
+
+    if (!ui.bootLogged) {
+      ui.bootLogged = true;
+      log('[诊断] 浏览器类型：' + (isSafariBrowser() ? 'Safari 原生保存' : 'GM_download') + '。', 'info');
+      log(t('started'), 'info');
+      log(t('safari'), 'warning');
+      log('加入下载清单只读取作品信息和缩略图；点击“保存所选图片”后才请求原图并自动触发浏览器保存。', 'info');
+      log(t('ready'), 'info');
+    }
+  }
+  function uiSelectedSaveEntries() {
+    return state.pendingSave.filter((entry) => (
+      entry && entry.selected && (entry.status === 'pending' || entry.status === 'saved')
+    ));
   }
 
-  function boot() {
-    mountPanel();
-    installArtworkPicker();
-    if (!state.observer && document.body) {
-      state.observer = new MutationObserver(() => {
-        if (!state.panel && document.body) mountPanel();
-      });
-      state.observer.observe(document.body, { childList: true, subtree: true });
+  function uiSelectedTotal() {
+    return uiSelectedSaveEntries().length;
+  }
+
+  function uiRenderSettingsSummary() {
+    if (!ui.settingsSummary) return;
+    const privacy = state.autoBookmark
+      ? (state.bookmarkPrivate ? u('privacyPrivate') : u('privacyPublic'))
+      : u('autoBookmarkOff');
+    ui.settingsSummary.textContent = u('settingsSummary', { concurrency: state.maxConcurrent, privacy });
+  }
+
+  function uiRenderLauncher() {
+    if (!ui.launcher) return;
+    const parts = [];
+    if (state.pickerActive) parts.push(u('pickerActiveShort'));
+    if (state.paused) parts.push(u('pausedShort'));
+    else if (state.active > 0) parts.push(u('activeShort', { n: state.active }));
+    else if (state.queue.length > 0) parts.push(u('waitingShort', { n: state.queue.length }));
+    if (state.failed > 0) parts.push(u('failedShort', { n: state.failed }));
+    const meta = parts.join(' · ');
+    ui.launcherMeta.textContent = meta;
+    ui.launcherMeta.dataset.tone = state.failed > 0
+      ? 'danger'
+      : (state.pickerActive || state.active > 0 || state.queue.length > 0) ? 'accent' : '';
+    ui.launcher.setAttribute('aria-label', meta ? u('launcherAria', { meta }) : u('openDownloader'));
+  }
+
+  function uiRenderMainActions() {
+    if (!ui.panel) return;
+    const selected = uiSelectedTotal();
+    ui.saveBtn.querySelector('span').textContent = u('saveSelected', { n: selected });
+    ui.saveBtn.disabled = selected === 0;
+    ui.saveBtn.title = selected ? u('saveTipReady') : u('saveTipEmpty');
+    ui.saveBtn.setAttribute('aria-label', u('saveSelected', { n: selected }));
+
+    const busy = ui.collectInFlight > 0;
+    ui.collectBtn.setAttribute('aria-busy', String(busy));
+    ui.collectIcon.innerHTML = busy ? uiIcon('loader', 'is-spinning') : uiIcon('plus');
+    ui.readingNote.hidden = !busy;
+
+    ui.pickerBtn.setAttribute('aria-pressed', String(state.pickerActive));
+    ui.pickerBtn.title = state.pickerActive ? u('pickerTitleOn') : u('pickerTitleOff');
+    ui.pickerBtn.classList.toggle('is-pressed', state.pickerActive);
+    ui.modeBar.hidden = !state.pickerActive;
+    ui.panel.hidden = ui.panelHidden;
+    ui.launcher.hidden = !ui.panelHidden;
+    uiRenderLauncher();
+  }
+
+  function uiItemStatus(item) {
+    if (item.status === 'saved') {
+      return { text: u('statusSaved'), cls: 'is-saved', icon: 'circleCheck' };
+    }
+    if (item.status === 'downloading') {
+      if (item.progressTotal > 0) {
+        const p = Math.min(100, Math.round((item.progressLoaded || 0) / item.progressTotal * 100));
+        return { text: u('statusDownloading', { p }), cls: 'is-active', icon: 'loader', spin: true };
+      }
+      if (item.progressLoaded > 0) {
+        return { text: u('statusDownloadingUnknown', { kb: (item.progressLoaded / 1024).toFixed(0) }), cls: 'is-active', icon: 'loader', spin: true };
+      }
+      return { text: u('statusDownloadingWaiting'), cls: 'is-active', icon: 'loader', spin: true };
+    }
+    if (item.status === 'queued') return { text: u('statusQueued'), cls: '', icon: 'clock' };
+    if (item.lastError) return { text: u('statusError'), cls: 'is-error', icon: 'circleAlert' };
+    return { text: u('statusPending'), cls: '', icon: 'circle' };
+  }
+
+  function uiRenderTask() {
+    if (!ui.taskZone) return;
+    const queue = state.queue.length;
+    const active = state.active;
+    const failed = state.failed;
+    const finished = state.done + state.failed + state.skipped;
+    const total = queue + active + state.done + state.failed + state.skipped;
+    const pct = total ? Math.round((finished / total) * 100) : 0;
+    let phase = 'idle';
+    if (state.paused) phase = 'paused';
+    else if (active > 0) phase = 'active';
+    else if (queue > 0) phase = 'waiting';
+    const phaseLabel = u(phase === 'idle' ? 'phaseIdle' : phase === 'waiting' ? 'phaseWaiting' : phase === 'active' ? 'phaseActive' : 'phasePaused');
+    const phaseClass = phase === 'paused' ? ' state-pill--paused' : phase === 'active' ? ' state-pill--active' : '';
+    const pauseLabel = state.paused ? u('resume') : u('pause');
+    const pauseAria = state.paused ? u('resumeAria') : u('pauseAria');
+    const note = state.paused ? `<p class="task-note">${uiEsc(u('pausedNote'))}</p>` : '';
+    const valueText = u('progressValueText', { finished, total });
+    ui.taskZone.innerHTML = `
+      <div class="task-head">
+        <div class="task-title"><span class="section-label">${uiEsc(u('taskQueue'))}</span><span class="state-pill${phaseClass}">${uiEsc(phaseLabel)}</span></div>
+        <button class="btn btn--ghost btn--sm pause-button" type="button" data-action="toggle-pause" aria-label="${uiEsc(pauseAria)}">${uiIcon(state.paused ? 'play' : 'pause')}<span>${uiEsc(pauseLabel)}</span></button>
+      </div>
+      <div class="progress-head"><span>${uiEsc(u('taskProgress'))}</span><strong>${pct}%</strong></div>
+      <div class="progress-track" role="progressbar" aria-label="${uiEsc(u('progressAria'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="${uiEsc(valueText)}">
+        <div class="progress-fill"></div>
+      </div>
+      ${note}
+      <div class="task-metrics">
+        <div class="metric-group">
+          <span class="metric-key">${uiEsc(u('currentQueue'))}</span>
+          <div class="metric-values"><span class="metric"><strong>${queue}</strong>${uiEsc(u('waiting'))}</span><span class="metric"><strong>${active}</strong>${uiEsc(u('fetching'))}</span></div>
+        </div>
+        <div class="metric-group">
+          <span class="metric-key">${uiEsc(u('sessionResults'))}</span>
+          <div class="metric-values">
+            <span class="metric metric--success"><strong>${state.done}</strong>${uiEsc(u('saveTriggered'))}</span>
+            <span class="metric${failed ? ' metric--danger' : ''}"><strong>${failed}</strong>${uiEsc(u('failed'))}</span>
+            <span class="metric"><strong>${state.skipped}</strong>${uiEsc(u('skipped'))}</span>
+          </div>
+        </div>
+      </div>
+      <p class="task-disclaimer">${uiIcon('info')}<span>${uiEsc(u('saveDisclaimer'))}</span></p>
+    `;
+    const progressFill = ui.taskZone.querySelector('.progress-fill');
+    if (progressFill) progressFill.style.width = pct + '%';
+  }
+
+  function uiRenderRail() {
+    if (!ui.reviewSection) return;
+    const section = ui.reviewSection;
+    const previousRail = section.querySelector('.thumb-rail');
+    const previousScrollLeft = previousRail ? previousRail.scrollLeft : 0;
+    const recent = state.reviewItems.slice(-14);
+    let content = '';
+    if (recent.length) {
+      content = `<div class="thumb-rail">${recent.map((item) => {
+        const status = uiItemStatus(item);
+        let stateClass = '';
+        if (item.status === 'saved') stateClass = 'is-saved';
+        else if (item.status === 'queued' || item.status === 'downloading') stateClass = 'is-active';
+        else if (item.lastError) stateClass = 'is-error';
+        const label = `${item.title} — ${status.text} — ${u('openManager')}`;
+        return `<button class="rail-item" type="button" data-action="open-manager" data-target-id="${uiEsc(uiItemKey(item))}" aria-label="${uiEsc(label)}" title="${uiEsc(item.filename)}"><img src="${uiEsc(item.previewUrl || item.url)}" alt=""><span class="rail-state ${stateClass}" aria-hidden="true"></span></button>`;
+      }).join('')}</div>`;
+    } else {
+      content = `<div class="rail-empty">${uiIcon('image')}<span>${uiEsc(u('railEmpty'))}</span></div>`;
+    }
+    section.innerHTML = `
+      <div class="section-heading">
+        <span class="section-label">${uiEsc(u('reviewList'))}</span><span class="count">${state.reviewItems.length}</span>
+        <span class="heading-spacer"></span>
+        <button class="btn btn--text" type="button" data-action="open-manager">${uiEsc(u('openManager'))}${uiIcon('chevronRight')}</button>
+      </div>
+      ${content}
+    `;
+    const nextRail = section.querySelector('.thumb-rail');
+    if (nextRail) nextRail.scrollLeft = previousScrollLeft;
+  }
+
+  function uiListSeparator() {
+    return state.language === 'en' ? ', ' : '、';
+  }
+
+  function uiActiveFilterInfo() {
+    const filters = state.reviewAdvancedFilters;
+    const names = [];
+    if (String(filters.keywords || '').trim()) names.push(u('filterGroupKeyword'));
+    if (!sameList(filters.scopes, ['title', 'artist', 'id', 'tags', 'filename'])) names.push(u('filterGroupScope'));
+    if (!sameList(filters.types, ['illustration', 'manga', 'ugoira'])) names.push(u('filterGroupType'));
+    if (!sameList(filters.contentRatings, [0, 1, 2])) names.push(u('filterGroupRating'));
+    if (!sameList(filters.orientations, ['landscape', 'portrait', 'square'])) names.push(u('filterGroupOrientation'));
+    if (['minWidth', 'maxWidth', 'minHeight', 'maxHeight'].some((key) => filters[key] !== '' && filters[key] != null)) names.push(u('filterGroupSize'));
+    return { count: names.length, names };
+  }
+
+  function uiDimensionWarningText() {
+    const filters = state.reviewAdvancedFilters;
+    if (filters.minWidth !== '' && filters.maxWidth !== '' && Number(filters.minWidth) > Number(filters.maxWidth)) return u('dimensionWarningWidth');
+    if (filters.minHeight !== '' && filters.maxHeight !== '' && Number(filters.minHeight) > Number(filters.maxHeight)) return u('dimensionWarningHeight');
+    return '';
+  }
+
+  function uiUpdateDimensionWarning() {
+    if (!ui.dimensionWarning) return;
+    const warning = uiDimensionWarningText();
+    ui.dimensionWarning.hidden = !warning;
+    ui.dimensionWarningText.textContent = warning;
+  }
+
+  function uiUpdateFilterMeta() {
+    if (!ui.filterToggle) return;
+    const active = uiActiveFilterInfo();
+    ui.filterCount.hidden = active.count === 0;
+    ui.filterCount.textContent = active.count;
+    ui.filterSummary.hidden = active.count === 0;
+    ui.filterSummaryText.textContent = active.count
+      ? u('filtersEnabledSummary', { count: active.count, names: active.names.join(uiListSeparator()) })
+      : '';
+    ui.filterToggle.setAttribute('aria-expanded', String(ui.advancedOpen));
+    ui.filterToggleLabel.textContent = u(ui.advancedOpen ? 'hideFilters' : 'advancedFilters');
+    ui.filterInspector.hidden = !ui.advancedOpen;
+    ui.managerContent.classList.toggle('filters-open', ui.advancedOpen);
+    uiUpdateDimensionWarning();
+  }
+  function uiEmptyActions() {
+    const actions = [];
+    if (uiActiveFilterInfo().count) {
+      actions.push(`<button class="btn btn--secondary btn--sm" type="button" data-action="reset-advanced">${uiIcon('rotateCcw')}${uiEsc(u('emptyResetFilters'))}</button>`);
+    }
+    if (state.reviewFilter !== 'all') {
+      actions.push(`<button class="btn btn--secondary btn--sm" type="button" data-action="set-status-filter" data-value="all">${uiIcon('images')}${uiEsc(u('emptyViewAll'))}</button>`);
+    }
+    if (!state.reviewItems.length) {
+      actions.push(`<button class="btn btn--secondary btn--sm" type="button" data-action="close-manager">${uiIcon('x')}${uiEsc(u('emptyClose'))}</button>`);
+    }
+    return actions.join('');
+  }
+
+  function uiRenderManagerGrid(visible = getFilteredReviewItems()) {
+    if (!ui.grid || !ui.gridViewport) return;
+    const grid = ui.grid;
+    const viewport = ui.gridViewport;
+    const previousScrollTop = viewport.scrollTop;
+    const previousScrollLeft = viewport.scrollLeft;
+    const restoreViewportScroll = () => {
+      const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      viewport.scrollTop = Math.min(previousScrollTop, maxScrollTop);
+      viewport.scrollLeft = previousScrollLeft;
+    };
+    for (const item of state.reviewItems) {
+      uiItemKey(item);
+      item.progressFillElement = null;
+      item.progressStatusElement = null;
+    }
+    if (!visible.length) {
+      const hasItems = state.reviewItems.length > 0;
+      grid.innerHTML = `
+        <div class="empty-state">
+          <span class="empty-state-icon">${uiIcon(hasItems ? 'funnel' : 'images')}</span>
+          <h3>${uiEsc(hasItems ? u('emptyNoMatchTitle') : u('emptyNoItemsTitle'))}</h3>
+          <p>${uiEsc(hasItems ? u('emptyNoMatchDesc') : u('emptyNoItemsDesc'))}</p>
+          <div class="empty-actions">${uiEmptyActions()}</div>
+        </div>
+      `;
+      restoreViewportScroll();
+      return;
+    }
+    grid.innerHTML = visible.map((item) => {
+      const locked = isLocked(item);
+      const status = uiItemStatus(item);
+      const selected = Boolean(item.selected);
+      const dims = item.width > 0 && item.height > 0
+        ? `${item.width} × ${item.height} px`
+        : u('dimsPending');
+      const size = Number(item.originalSize) > 0 ? formatFileSize(item.originalSize) : u('sizePending');
+      const facts = `${dims} · ${size}`;
+      let rating = '';
+      if (item.contentRating === 1) rating = '<span class="rating-badge">R-18</span>';
+      if (item.contentRating === 2) rating = '<span class="rating-badge is-r18g">R-18G</span>';
+
+      const percent = item.progressTotal > 0
+        ? Math.min(100, (item.progressLoaded || 0) / item.progressTotal * 100)
+        : 0;
+      let chip = '';
+      if (item.status === 'downloading') {
+        const label = item.progressTotal > 0 ? u('mediaFetching', { p: Math.round(percent) }) : u('mediaWaiting');
+        chip = `<span class="media-chip">${uiIcon('loader', 'is-spinning')}${uiEsc(label)}</span>`;
+      } else if (item.status === 'queued') {
+        chip = `<span class="media-chip">${uiIcon('clock')}${uiEsc(u('mediaWaiting'))}</span>`;
+      } else if (item.status === 'pending' && item.lastError) {
+        chip = `<span class="media-chip is-error">${uiIcon('circleAlert')}${uiEsc(u('mediaFailed'))}</span>`;
+      }
+
+      const progress = (item.status === 'queued' || item.status === 'downloading')
+        ? `<div class="media-progress" role="progressbar" aria-label="${uiEsc(u('taskProgress'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}" aria-valuetext="${uiEsc(item.status === 'downloading' && item.progressTotal > 0 ? `${Math.round(percent)}%` : u('mediaWaiting'))}"><span data-progress-fill="${uiEsc(item.uiKey)}"></span></div>`
+        : '';
+      const bookmarkWarning = item.bookmarkError
+        ? `<span class="bookmark-warning" title="${uiEsc(item.bookmarkError)}">${uiIcon('bookmark')}${uiEsc(u('bookmarkFailed'))}</span>`
+        : '';
+      const selectTitle = locked ? u('keepLocked') : u('keepTitle');
+      const removeTitle = locked ? u('removeLockedTitle') : u('removeTitle');
+      const filename = item.filename || item.id;
+
+      return `
+        <article class="art-card${selected ? ' is-selected' : ''}" data-card-id="${uiEsc(item.uiKey)}">
+          <div class="media-stage">
+            <button class="media-button" type="button" data-action="open-preview" data-id="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('previewAria', { title: item.title, page: item.page, total: item.pageCount }))}">
+              <img src="${uiEsc(item.previewUrl || item.url)}" alt="" loading="lazy" decoding="async">
+            </button>
+            <label class="card-select${locked ? ' is-disabled' : ''}" title="${uiEsc(selectTitle)}">
+              <input class="input-check" type="checkbox" data-card-select="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('keepAria', { title: item.title }))}"${selected ? ' checked' : ''}${locked ? ' disabled' : ''}>
+            </label>
+            ${rating}
+            ${chip}
+            ${progress}
+          </div>
+          <div class="card-caption">
+            <h3 class="card-title" title="${uiEsc(item.title)}">${uiEsc(item.title)}</h3>
+            <div class="card-meta"><span class="card-author" title="${uiEsc(item.artist)}">${uiEsc(item.artist || u('unknownArtist'))}</span><span class="card-id">#${uiEsc(item.id)} · ${item.page}/${item.pageCount}</span></div>
+            <div class="card-statusline">
+              <span class="card-status ${status.cls}"${item.lastError ? ` title="${uiEsc(item.lastError)}"` : ''}>${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}<span data-progress-text="${uiEsc(item.uiKey)}">${uiEsc(status.text)}</span></span>
+              <span class="card-facts">${uiEsc(facts)}</span>
+              ${bookmarkWarning}
+            </div>
+            <div class="card-file-row">
+              <span class="card-filename" title="${uiEsc(filename)}">${uiEsc(filename)}</span>
+              <button class="icon-button icon-button--card" type="button" data-action="delete-one" data-id="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('removeAria', { title: item.title }))}" title="${uiEsc(removeTitle)}"${locked ? ' disabled' : ''}>${uiIcon('trash')}</button>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+    for (const item of visible) {
+      const card = grid.querySelector(`[data-card-id="${item.uiKey}"]`);
+      if (!card) continue;
+      item.progressFillElement = card.querySelector(`[data-progress-fill="${item.uiKey}"]`);
+      item.progressStatusElement = card.querySelector(`[data-progress-text="${item.uiKey}"]`);
+      if (item.progressFillElement) {
+        const pct = item.progressTotal > 0 ? Math.min(100, (item.progressLoaded || 0) / item.progressTotal * 100) : 0;
+        item.progressFillElement.style.width = (item.status === 'downloading' ? pct : 0) + '%';
+      }
+    }
+    restoreViewportScroll();
+  }
+
+  function uiRenderManagerChrome(visible = getFilteredReviewItems()) {
+    if (!ui.managerTotal) return;
+    const totalItems = state.reviewItems.length;
+    const pendingCount = state.reviewItems.filter((item) => item.status !== 'saved').length;
+    const savedCount = totalItems - pendingCount;
+    ui.managerTotal.textContent = u('itemsCount', { n: totalItems });
+    if (ui.tabCounts.all) ui.tabCounts.all.textContent = totalItems;
+    if (ui.tabCounts.pending) ui.tabCounts.pending.textContent = pendingCount;
+    if (ui.tabCounts.saved) ui.tabCounts.saved.textContent = savedCount;
+    for (const button of ui.tabButtons) {
+      button.setAttribute('aria-selected', String(button.dataset.value === state.reviewFilter));
+    }
+    ui.sortSelect.value = state.reviewSort;
+
+    const selectable = visible.filter((item) => !isLocked(item));
+    const selectedVisible = selectable.filter((item) => item.selected).length;
+    const totalSelected = uiSelectedTotal();
+    const hiddenSelected = Math.max(0, totalSelected - selectedVisible);
+    ui.selectAllButton.disabled = selectable.length === 0 || selectedVisible === selectable.length;
+    ui.invertButton.disabled = selectable.length === 0;
+    ui.clearSelectionButton.disabled = selectedVisible === 0;
+    ui.batchDeleteButton.disabled = selectedVisible === 0;
+    ui.batchDeleteButton.innerHTML = `${uiIcon('trash')}${uiEsc(u('batchDelete'))}${selectedVisible ? ` ${selectedVisible}` : ''}`;
+    ui.batchDeleteButton.setAttribute('aria-label', u('batchDeleteAria', { n: selectedVisible }));
+
+    ui.visibleCount.textContent = visible.length;
+    ui.visibleSelectedCount.textContent = selectedVisible;
+    ui.totalSelectedCount.textContent = totalSelected;
+    ui.hiddenSelectionNote.hidden = hiddenSelected === 0;
+    ui.hiddenSelectionNote.textContent = hiddenSelected ? u('hiddenSelection', { n: hiddenSelected }) : '';
+    ui.saveManagerBtn.querySelector('span').textContent = u('saveSelected', { n: totalSelected });
+    ui.saveManagerBtn.disabled = totalSelected === 0;
+    ui.saveManagerBtn.title = totalSelected ? u('saveTipReady') : u('saveTipEmpty');
+
+    uiUpdateFilterMeta();
+  }
+
+  function uiRenderManager() {
+    if (!ui.panel) return;
+    const visible = getFilteredReviewItems();
+    uiRenderManagerChrome(visible);
+    // Keep background downloads cheap while the manager is closed. The grid is
+    // fully reconciled from state whenever the manager opens.
+    if (ui.managerOverlay.hidden) return;
+    uiRenderManagerGrid(visible);
+    uiRefreshPreviewIfOpen();
+  }
+
+  function uiRenderReviewList() {
+    if (!ui.panel) return;
+    uiRenderRail();
+    uiRenderManager();
+  }
+
+  function uiRefreshFromState() {
+    if (!ui.panel) return;
+    uiRenderMainActions();
+    uiRenderTask();
+    uiRenderReviewList();
+  }
+  let uiItemKeySeq = 0;
+
+  function uiItemKey(item) {
+    if (!item.uiKey) item.uiKey = `pud-item-${++uiItemKeySeq}`;
+    return item.uiKey;
+  }
+
+  function uiItemByKey(key) {
+    return state.reviewItems.find((item) => uiItemKey(item) === String(key));
+  }
+
+  function isLocked(item) {
+    return item.status === 'queued' || item.status === 'downloading';
+  }
+
+  function sameList(a, b) {
+    return a.length === b.length && a.every((value, index) => value === b[index]);
+  }
+
+  function uiDefaultAdvancedFilters() {
+    return {
+      keywordMode: 'all', keywords: '', scopes: ['title', 'artist', 'id', 'tags', 'filename'],
+      types: ['illustration', 'manga', 'ugoira'], contentRatings: [0, 1, 2],
+      minWidth: '', maxWidth: '', minHeight: '', maxHeight: '',
+      orientations: ['landscape', 'portrait', 'square'],
+    };
+  }
+
+  function uiSetBackgroundInert(active) {
+    if (ui.panel) ui.panel.inert = active;
+    if (ui.launcher) ui.launcher.inert = active;
+  }
+
+  function uiFocusable(container) {
+    return Array.from(container.querySelectorAll(
+      'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )).filter((element) => (
+      !element.closest('[hidden]')
+      && !element.closest('[inert]')
+      && element.getClientRects().length > 0
+    ));
+  }
+
+  function uiOpenManager(targetId = null, opener = null) {
+    if (!ui.managerOverlay || !ui.managerOverlay.hidden) {
+      if (targetId) uiFocusManagerCard(targetId, true);
+      return;
+    }
+    ui.managerReturnFocus = opener || ui.shadow.activeElement;
+    ui.managerOverlay.hidden = false;
+    ui.managerOverlay.inert = false;
+    uiSetBackgroundInert(true);
+    uiRenderManager();
+    if (targetId) uiFocusManagerCard(targetId, true);
+    else uiFocus(ui.managerDialog);
+  }
+
+  function uiFocusManagerCard(id, scroll = false) {
+    const card = ui.shadow.querySelector(`[data-card-id="${id}"]`);
+    if (!card) {
+      uiFocus(ui.managerDialog);
+      return;
+    }
+    if (scroll) card.scrollIntoView({ block: 'nearest' });
+    uiFocus(card.querySelector('.media-button'));
+  }
+
+  function uiCloseManager(restoreFocus = true) {
+    if (!ui.managerOverlay.hidden) {
+      ui.managerOverlay.hidden = true;
+      ui.managerOverlay.inert = true;
+      uiSetBackgroundInert(false);
+    }
+    const target = ui.managerReturnFocus;
+    ui.managerReturnFocus = null;
+    if (restoreFocus) {
+      uiFocus(target && target.isConnected ? target : (ui.panelHidden ? ui.launcher : ui.collectBtn));
+    }
+  }
+
+  function uiReleasePreviewBlob() {
+    if (!ui.previewObjectUrl) return;
+    const oldUrl = ui.previewObjectUrl;
+    ui.previewObjectUrl = null;
+    ui.previewBlobRef = null;
+    setTimeout(() => URL.revokeObjectURL(oldUrl), 30000);
+  }
+
+  function uiPopulatePreview(item) {
+    if (!item) return;
+    let source;
+    if (item.blob) {
+      if (ui.previewBlobRef !== item.blob || !ui.previewObjectUrl) {
+        uiReleasePreviewBlob();
+        ui.previewObjectUrl = URL.createObjectURL(item.blob);
+        ui.previewBlobRef = item.blob;
+      }
+      source = ui.previewObjectUrl;
+      ui.previewMode.innerHTML = `${uiIcon('image')}${uiEsc(u('previewModeCached'))}`;
+      ui.previewImage.alt = u('previewAltOriginal', { title: item.title });
+    } else {
+      if (ui.previewObjectUrl) uiReleasePreviewBlob();
+      source = item.previewUrl || item.url;
+      ui.previewMode.innerHTML = `${uiIcon('eye')}${uiEsc(u('previewModeThumb'))}`;
+      ui.previewImage.alt = u('previewAltThumb', { title: item.title });
+    }
+    if (ui.previewImage.getAttribute('src') !== source) ui.previewImage.src = source;
+    ui.previewTitle.textContent = item.filename;
+    ui.previewTitle.title = item.filename;
+    ui.previewTitleMain.textContent = item.title;
+    ui.previewTitleMain.title = item.title;
+    ui.previewMeta.textContent = u('previewMeta', { artist: item.artist || u('unknownArtist'), id: item.id, page: item.page, total: item.pageCount });
+    const status = uiItemStatus(item);
+    ui.previewStatus.className = `preview-status${item.status === 'saved' ? ' is-saved' : item.lastError ? ' is-error' : ''}`;
+    ui.previewStatus.innerHTML = `${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}<span>${uiEsc(status.text)}</span>`;
+    ui.previewExternal.href = source;
+  }
+
+  function uiOpenPreview(id, opener = null) {
+    const item = uiItemByKey(id);
+    if (!item) return;
+    ui.previewItemId = item.uiKey;
+    ui.previewReturnFocus = opener || ui.shadow.activeElement;
+    uiPopulatePreview(item);
+    ui.previewOverlay.hidden = false;
+    ui.managerOverlay.inert = true;
+    uiFocus(ui.previewDialog);
+  }
+
+  function uiRefreshPreviewIfOpen() {
+    if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewItemId) return;
+    const item = uiItemByKey(ui.previewItemId);
+    if (!item) {
+      uiClosePreview(false);
+      return;
+    }
+    uiPopulatePreview(item);
+  }
+
+  function uiClosePreview(restoreFocus = true) {
+    if (!ui.previewOverlay || ui.previewOverlay.hidden) return;
+    ui.previewOverlay.hidden = true;
+    ui.previewItemId = null;
+    ui.managerOverlay.inert = false;
+    if (ui.previewObjectUrl) uiReleasePreviewBlob();
+    const target = ui.previewReturnFocus;
+    ui.previewReturnFocus = null;
+    if (restoreFocus) {
+      if (target && target.isConnected) uiFocus(target);
+      else uiFocus(ui.managerDialog);
+    }
+  }
+
+  function uiOpenDeleteConfirm(items, kind, opener = null) {
+    const removable = items.filter((item) => item && !isLocked(item));
+    if (!removable.length) return;
+    ui.confirmItems = removable;
+    ui.confirmKind = kind;
+    ui.confirmReturnFocus = opener || ui.shadow.activeElement;
+    if (kind === 'batch') {
+      ui.confirmTitle.textContent = u('confirmBatchTitle', { n: removable.length });
+      ui.confirmDescription.textContent = u('confirmBatchDesc');
+      ui.confirmDelete.textContent = u('removeRecords', { n: removable.length });
+    } else {
+      const item = removable[0];
+      ui.confirmTitle.textContent = u('confirmSingleTitle');
+      ui.confirmDescription.textContent = u('confirmSingleDesc', { title: item.title });
+      ui.confirmDelete.textContent = u('removeRecord');
+    }
+    ui.confirmAssurance.textContent = u('confirmAssurance');
+    ui.confirmOverlay.hidden = false;
+    ui.managerOverlay.inert = true;
+    uiFocus(ui.confirmCancel);
+    uiAnnounce(ui.confirmTitle.textContent);
+  }
+
+  function uiCloseConfirm(restoreFocus = true) {
+    if (!ui.confirmOverlay || ui.confirmOverlay.hidden) return;
+    ui.confirmOverlay.hidden = true;
+    ui.confirmItems = [];
+    ui.confirmKind = null;
+    ui.managerOverlay.inert = false;
+    const target = ui.confirmReturnFocus;
+    ui.confirmReturnFocus = null;
+    if (restoreFocus) {
+      if (target && target.isConnected) uiFocus(target);
+      else uiFocus(ui.managerDialog);
+    }
+  }
+
+  function uiConfirmDelete() {
+    if (!ui.confirmItems.length) return;
+    const items = ui.confirmItems.slice();
+    const kind = ui.confirmKind;
+    uiCloseConfirm(false);
+    for (const item of items) removeReviewItem(item);
+    if (items.length > 1) log('[审核] 已批量移除 ' + items.length + ' 张图片记录。');
+    uiFocus(ui.managerDialog);
+    uiAnnounce(kind === 'batch' ? u('recordsRemoved', { n: items.length }) : u('recordRemoved'));
+    renderSaveQueue();
+  }
+
+  function uiRequestDeleteSelected() {
+    const selected = getFilteredReviewItems().filter((item) => item.selected && !isLocked(item));
+    if (selected.length) uiOpenDeleteConfirm(selected, 'batch', ui.batchDeleteButton);
+  }
+
+  function uiResetAdvancedFilters() {
+    state.reviewAdvancedFilters = uiDefaultAdvancedFilters();
+    uiSyncFilterControls();
+    log('[筛选] 已恢复默认筛选条件。');
+    uiRenderManager();
+    uiFocus(ui.filterToggle);
+  }
+
+  function uiTogglePause() {
+    state.paused = !state.paused;
+    log(t(state.paused ? 'pausedLog' : 'resumedLog'));
+    renderStatus();
+    if (!state.paused) pump();
+    uiFocus(ui.taskZone.querySelector('[data-action="toggle-pause"]'));
+  }
+
+  function uiSetPanelHidden(hidden) {
+    ui.panelHidden = hidden;
+    uiRenderMainActions();
+    uiFocus(hidden ? ui.launcher : ui.collectBtn);
+  }
+
+  function uiClearLog() {
+    ui.logHistory.length = 0;
+    if (state.log) state.log.replaceChildren();
+    uiRenderLogHistory();
+  }
+
+  async function uiCollectFromPage() {
+    ui.collectInFlight += 1;
+    uiRenderMainActions();
+    try {
+      const id = artworkIdFromUrl(location.href);
+      if (id) await addCurrentArtwork();
+      else await addVisibleWorks();
+    } finally {
+      ui.collectInFlight = Math.max(0, ui.collectInFlight - 1);
+      uiRenderMainActions();
+    }
+  }
+
+  function uiUpdateFilterGroup(target) {
+    const group = target.dataset.filterGroup;
+    if (!group || !Array.isArray(state.reviewAdvancedFilters[group])) return;
+    const numeric = group === 'contentRatings';
+    const value = numeric ? Number(target.dataset.value) : target.dataset.value;
+    const next = new Set(state.reviewAdvancedFilters[group]);
+    if (target.checked) next.add(value);
+    else next.delete(value);
+    state.reviewAdvancedFilters[group] = Array.from(next);
+    if (numeric) state.reviewAdvancedFilters[group].sort((a, b) => a - b);
+    uiRenderManager();
+  }
+
+  function uiHandleClick(event) {
+    if (event.target === ui.managerOverlay) { uiCloseManager(true); return; }
+    if (event.target === ui.previewOverlay) { uiClosePreview(true); return; }
+    if (event.target === ui.confirmOverlay) { uiCloseConfirm(true); return; }
+    const node = event.target instanceof Element ? event.target.closest('[data-action]') : null;
+    if (!node) return;
+    const action = node.dataset.action;
+    switch (action) {
+      case 'hide-panel': uiSetPanelHidden(true); break;
+      case 'show-panel': uiSetPanelHidden(false); break;
+      case 'toggle-picker': setPickerActive(!state.pickerActive); break;
+      case 'collect': uiCollectFromPage(); break;
+      case 'save': manualSavePending(); break;
+      case 'toggle-pause': uiTogglePause(); break;
+      case 'open-manager': uiOpenManager(node.dataset.targetId || null, node); break;
+      case 'close-manager': uiCloseManager(true); break;
+      case 'toggle-settings':
+        ui.settingsOpen = !ui.settingsOpen;
+        uiApplyDisclosureState();
+        break;
+      case 'toggle-log':
+        ui.logOpen = !ui.logOpen;
+        uiApplyDisclosureState();
+        if (ui.logOpen) state.log.scrollTop = 0;
+        break;
+      case 'clear-log': uiClearLog(); break;
+      case 'set-status-filter':
+        state.reviewFilter = node.dataset.value;
+        uiRenderManager();
+        uiFocus(ui.tabButtons.find((button) => button.dataset.value === state.reviewFilter));
+        break;
+      case 'select-all': changeVisibleSelection('all'); break;
+      case 'invert': changeVisibleSelection('invert'); break;
+      case 'clear-selection': changeVisibleSelection('clear'); break;
+      case 'delete-selected': deleteSelectedReviewItems(); break;
+      case 'toggle-advanced':
+        ui.advancedOpen = !ui.advancedOpen;
+        uiUpdateFilterMeta();
+        break;
+      case 'close-advanced':
+        ui.advancedOpen = false;
+        uiUpdateFilterMeta();
+        uiFocus(ui.filterToggle);
+        break;
+      case 'reset-advanced': uiResetAdvancedFilters(); break;
+      case 'open-preview': uiOpenPreview(node.dataset.id, node); break;
+      case 'delete-one': {
+        const item = uiItemByKey(node.dataset.id);
+        if (item && !isLocked(item)) uiOpenDeleteConfirm([item], 'single', node);
+        break;
+      }
+      case 'close-preview': uiClosePreview(true); break;
+      case 'cancel-confirm': uiCloseConfirm(true); break;
+      case 'confirm-delete': uiConfirmDelete(); break;
+      default: break;
+    }
+  }
+
+  function uiHandleChange(event) {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.matches('[data-card-select]')) {
+      const item = uiItemByKey(target.dataset.cardSelect);
+      if (!item || isLocked(item)) return;
+      item.selected = target.checked;
+      renderSaveQueue();
+      const replacement = ui.shadow.querySelector(`[data-card-select="${target.dataset.cardSelect}"]`);
+      uiFocus(replacement);
+      uiAnnounce(item.selected ? u('recordKept', { title: item.title }) : u('recordUnkept', { title: item.title }));
+      return;
+    }
+    if (target.matches('[data-filter-group]')) {
+      uiUpdateFilterGroup(target);
+      return;
+    }
+    if (target.matches('[data-filter="keywordMode"]')) {
+      state.reviewAdvancedFilters.keywordMode = target.value;
+      uiRenderManager();
+      return;
+    }
+    const setting = target.dataset.setting;
+    if (setting === 'autoBookmark') {
+      state.autoBookmark = target.checked;
+      log('[设置] 自动收藏已' + (state.autoBookmark ? '开启' : '关闭') + '。');
+      uiRenderSettingsSummary();
+    } else if (setting === 'privateBookmark') {
+      state.bookmarkPrivate = target.checked;
+      log('[设置] 收藏可见性：' + (state.bookmarkPrivate ? '私密' : '公开') + '。');
+      uiRenderSettingsSummary();
+    } else if (setting === 'maxConcurrent') {
+      state.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT_LIMIT, Number(target.value) || DEFAULT_CONCURRENT));
+      persistSettings();
+      log('[设置] 下载并发数已设为 ' + state.maxConcurrent + ' 路；Safari 实际最多同时获取 2 张。');
+      pump();
+      uiRenderSettingsSummary();
+      renderStatus();
+    } else if (setting === 'sort') {
+      state.reviewSort = target.value;
+      uiRenderManager();
+    }
+  }
+
+  function uiHandleInput(event) {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.matches('[data-setting="template"]')) {
+      state.filenameTemplate = target.value.trim() || DEFAULT_TEMPLATE;
+      persistSettings();
+      refreshQueuedFilenames();
+      return;
+    }
+    if (!target.matches('[data-filter]') || target.tagName === 'SELECT') return;
+    const key = target.dataset.filter;
+    if (key === 'keywords') {
+      state.reviewAdvancedFilters.keywords = target.value;
+    } else if (['minWidth', 'maxWidth', 'minHeight', 'maxHeight'].includes(key)) {
+      state.reviewAdvancedFilters[key] = target.value;
+    } else {
+      return;
+    }
+    uiRenderManager();
+  }
+
+  function uiTopOpenLayer() {
+    if (!ui.confirmOverlay.hidden) return ui.confirmOverlay;
+    if (!ui.previewOverlay.hidden) return ui.previewOverlay;
+    if (!ui.managerOverlay.hidden) return ui.managerOverlay;
+    return null;
+  }
+
+  function uiHandleKeydown(event) {
+    const top = uiTopOpenLayer();
+    if (!top) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (top === ui.confirmOverlay) uiCloseConfirm(true);
+      else if (top === ui.previewOverlay) uiClosePreview(true);
+      else if (top === ui.managerOverlay) uiCloseManager(true);
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = uiFocusable(top);
+    if (!focusable.length) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = ui.shadow.activeElement;
+    if (!top.contains(active) || !focusable.includes(active)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    } else if (event.shiftKey && active === first) {
+      event.preventDefault();
+      last.focus();
     }
   }
 
@@ -1326,6 +5703,9 @@
       lastUrl = location.href;
       log(t('nav', { path: location.pathname }));
     }
-    if (!state.panel) mountPanel();
+    if (!document.getElementById('pud-root') || state.observerBody !== document.body) {
+      state.panel = null;
+      boot();
+    }
   }, 1200);
 })();
