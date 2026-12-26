@@ -7,7 +7,7 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.9.0
+// @version      0.9.1
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.9.0';
+  const VERSION = '0.9.1';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -2732,6 +2732,11 @@ code,
   line-height: 16px;
 }
 
+.card-statusline.is-compact {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
 .card-status {
   display: inline-flex;
   align-items: center;
@@ -2763,6 +2768,19 @@ code,
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.card-statusline.is-compact .card-facts {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+.card-statusline.is-compact .card-status {
+  flex: none;
 }
 
 .bookmark-warning {
@@ -5137,6 +5155,7 @@ code,
     grid.innerHTML = visible.map((item) => {
       const locked = isLocked(item);
       const status = uiItemStatus(item);
+      const compactStatus = item.status === 'saved' || (item.status === 'pending' && !item.lastError);
       const selected = Boolean(item.selected);
       const dims = item.width > 0 && item.height > 0
         ? `${item.width} × ${item.height} px`
@@ -5166,6 +5185,9 @@ code,
       const bookmarkWarning = item.bookmarkError
         ? `<span class="bookmark-warning" title="${uiEsc(item.bookmarkError)}">${uiIcon('bookmark')}${uiEsc(u('bookmarkFailed'))}</span>`
         : '';
+      const statusAttributes = compactStatus
+        ? ` title="${uiEsc(status.text)}" aria-label="${uiEsc(status.text)}"`
+        : item.lastError ? ` title="${uiEsc(item.lastError)}"` : '';
       const selectTitle = locked ? u('keepLocked') : u('keepTitle');
       const removeTitle = locked ? u('removeLockedTitle') : u('removeTitle');
       const filename = item.filename || item.id;
@@ -5186,11 +5208,11 @@ code,
           <div class="card-caption">
             <h3 class="card-title" title="${uiEsc(item.title)}">${uiEsc(item.title)}</h3>
             <div class="card-meta"><span class="card-author" title="${uiEsc(item.artist)}">${uiEsc(item.artist || u('unknownArtist'))}</span><span class="card-id">#${uiEsc(item.id)} · ${item.page}/${item.pageCount}</span></div>
-            <div class="card-statusline">
-              <span class="card-status ${status.cls}"${item.lastError ? ` title="${uiEsc(item.lastError)}"` : ''}>${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}<span data-progress-text="${uiEsc(item.uiKey)}">${uiEsc(status.text)}</span></span>
-              <span class="card-facts">${uiEsc(facts)}</span>
-              ${bookmarkWarning}
+            <div class="card-statusline${compactStatus ? ' is-compact' : ''}">
+              <span class="card-status ${status.cls}"${statusAttributes}>${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}${compactStatus ? '' : `<span data-progress-text="${uiEsc(item.uiKey)}">${uiEsc(status.text)}</span>`}</span>
+              <span class="card-facts" title="${uiEsc(facts)}">${uiEsc(facts)}</span>
             </div>
+            ${bookmarkWarning}
             <div class="card-file-row">
               <span class="card-filename" title="${uiEsc(filename)}">${uiEsc(filename)}</span>
               <button class="icon-button icon-button--card" type="button" data-action="delete-one" data-id="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('removeAria', { title: item.title }))}" title="${uiEsc(removeTitle)}"${locked ? ' disabled' : ''}>${uiIcon('trash')}</button>

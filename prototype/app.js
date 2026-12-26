@@ -625,7 +625,7 @@
       <header class="panel-header">
         <span class="brand-mark">${icon('download')}</span>
         <div class="panel-brand">
-          <div class="panel-title"><strong>Pixiv Ultimate Downloader</strong><span class="panel-version">0.9.0</span></div>
+          <div class="panel-title"><strong>Pixiv Ultimate Downloader</strong><span class="panel-version">0.9.1</span></div>
         </div>
         <button class="icon-button" type="button" data-action="hide-panel" aria-label="隐藏下载器" title="隐藏下载器">${icon('minus')}</button>
       </header>
@@ -1256,6 +1256,7 @@
     grid.innerHTML = visible.map((item) => {
       const locked = isLocked(item);
       const status = itemStatusInfo(item);
+      const compactStatus = item.status === 'saved' || (item.status === 'pending' && !item.lastError);
       const selected = Boolean(item.selected);
       const dims = item.width > 0 && item.height > 0
         ? `${item.width} × ${item.height} px`
@@ -1281,6 +1282,9 @@
       const bookmarkWarning = item.bookmarkError
         ? `<span class="bookmark-warning" title="${escapeHtml(item.bookmarkError)}">${icon('bookmark')}收藏失败</span>`
         : '';
+      const statusAttributes = compactStatus
+        ? ` title="${escapeHtml(status.text)}" aria-label="${escapeHtml(status.text)}"`
+        : item.lastError ? ` title="${escapeHtml(item.lastError)}"` : '';
 
       return `
         <article class="art-card${selected ? ' is-selected' : ''}" data-card-id="${escapeHtml(item.id)}">
@@ -1298,11 +1302,11 @@
           <div class="card-caption">
             <h3 class="card-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</h3>
             <div class="card-meta"><span class="card-author" title="${escapeHtml(item.artist)}">${escapeHtml(item.artist)}</span><span class="card-id">#${escapeHtml(item.id)} · ${item.page}/${item.pageCount}</span></div>
-            <div class="card-statusline">
-              <span class="card-status ${status.cls}"${item.lastError ? ` title="${escapeHtml(item.lastError)}"` : ''}>${icon(status.icon, status.spin ? 'is-spinning' : '')}<span>${escapeHtml(status.text)}</span></span>
-              <span class="card-facts">${escapeHtml(facts)}</span>
-              ${bookmarkWarning}
+            <div class="card-statusline${compactStatus ? ' is-compact' : ''}">
+              <span class="card-status ${status.cls}"${statusAttributes}>${icon(status.icon, status.spin ? 'is-spinning' : '')}${compactStatus ? '' : `<span>${escapeHtml(status.text)}</span>`}</span>
+              <span class="card-facts" title="${escapeHtml(facts)}">${escapeHtml(facts)}</span>
             </div>
+            ${bookmarkWarning}
             <div class="card-file-row">
               <span class="card-filename" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</span>
               <button class="icon-button icon-button--card" type="button" data-action="delete-one" data-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(`移除记录：${item.title}`)}" title="${locked ? '正在获取原图，暂时不能删除记录' : '仅移除管理器记录，不删除磁盘文件'}"${locked ? ' disabled' : ''}>${icon('trash')}</button>
