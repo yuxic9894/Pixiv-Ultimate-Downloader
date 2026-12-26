@@ -723,11 +723,18 @@
             if (now - lastPaint > 250 || (item.progressTotal > 0 && item.progressLoaded >= item.progressTotal)) {
               lastPaint = now;
               const pct = item.progressTotal > 0 ? Math.min(100, item.progressLoaded / item.progressTotal * 100) : 0;
-              if (item.progressFillElement) item.progressFillElement.style.width = pct + '%';
+              const label = item.progressTotal > 0
+                ? u('statusDownloading', { p: Math.round(pct) })
+                : u('statusDownloadingUnknown', { kb: (item.progressLoaded / 1024).toFixed(0) });
+              if (item.progressFillElement) {
+                item.progressFillElement.style.width = pct + '%';
+                const bar = item.progressFillElement.parentElement;
+                if (bar) {
+                  bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+                  bar.setAttribute('aria-valuetext', label);
+                }
+              }
               if (item.progressStatusElement) {
-                const label = item.progressTotal > 0
-                  ? u('statusDownloading', { p: Math.round(pct) })
-                  : u('statusDownloadingUnknown', { kb: (item.progressLoaded / 1024).toFixed(0) });
                 item.progressStatusElement.setAttribute('aria-label', label);
                 item.progressStatusElement.title = label;
               }
@@ -749,7 +756,14 @@
             if (item) {
               item.originalSize = blob.size;
               item.progressLoaded = blob.size; item.progressTotal = blob.size;
-              if (item.progressFillElement) item.progressFillElement.style.width = '100%';
+              if (item.progressFillElement) {
+                item.progressFillElement.style.width = '100%';
+                const bar = item.progressFillElement.parentElement;
+                if (bar) {
+                  bar.setAttribute('aria-valuenow', '100');
+                  bar.setAttribute('aria-valuetext', u('statusFetched'));
+                }
+              }
               if (item.progressStatusElement) {
                 item.progressStatusElement.setAttribute('aria-label', u('statusFetched'));
                 item.progressStatusElement.title = u('statusFetched');
