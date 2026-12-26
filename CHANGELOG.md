@@ -1,3 +1,25 @@
+## 0.9.0
+
+### 简体中文
+- 重设计脚本界面：紧凑的悬浮主面板、以缩略图为主体的图片管理器、内联高级筛选、内置图片预览、删除确认、可折叠设置与运行日志；样式隔离在 Shadow DOM，跟随系统浅色/深色，并支持键盘焦点与四语言。
+- 恢复任务总进度，改进保存触发、获取失败与收藏失败的状态反馈，并修复在图片管理器中勾选图片或更改筛选时滚动位置跳回顶部的问题。
+- 保留原有收集、筛选、选择、保存、收藏、队列、文件命名与鼠标拾取行为，不新增权限或外部依赖。
+
+### 繁體中文
+- 重新設計腳本介面：緊湊的懸浮主面板、以縮圖為主的圖片管理器、內嵌進階篩選、內建圖片預覽、刪除確認、可收合設定與執行日誌；樣式隔離於 Shadow DOM，跟隨系統淺色／深色，並支援鍵盤焦點與四語言。
+- 恢復任務總進度，改進儲存觸發、取得失敗與收藏失敗的狀態回饋，並修復在圖片管理器中選取圖片或變更篩選時捲動位置跳回頂端的問題。
+- 保留原有收集、篩選、選取、儲存、收藏、佇列、檔案命名與滑鼠拾取行為，不新增權限或外部相依。
+
+### 日本語
+- スクリプトの UI を刷新：コンパクトなフローティングパネル、サムネイル中心の画像マネージャー、インライン詳細フィルター、内蔵画像プレビュー、削除確認、折りたたみ式の設定と実行ログ。Shadow DOM で分離し、システムのライト／ダーク、キーボードフォーカス、4 言語に対応。
+- タスク全体の進捗表示を復元し、保存開始・取得失敗・ブックマーク失敗のフィードバックを改善。画像マネージャーで画像を選択したりフィルターを変更したりするとスクロール位置が先頭へ戻る問題を修正。
+- 既存の収集、フィルタリング、選択、保存、ブックマーク、キュー、ファイル名、マウスピッカーの動作を維持。新しい権限や外部依存は追加していない。
+
+### English
+- Redesign the userscript interface with a compact floating main panel, a thumbnail-first image manager, in-flow advanced filters, built-in image preview, delete confirmation, collapsible settings and runtime logs, system light/dark appearance, keyboard focus states, and four-language UI copy. Styles are isolated in Shadow DOM.
+- Restore overall task progress, improve feedback for save triggers, fetch failures and bookmark failures, and fix the image manager jumping back to the top when selecting images or changing filters.
+- Retain existing collection, filtering, selection, saving, bookmarking, queue, filename and mouse-picker behavior, with no new permissions or external dependencies.
+
 ## 0.8.18
 
 ### 简体中文

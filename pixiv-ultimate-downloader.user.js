@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.18';
+  const VERSION = '0.9.0';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;

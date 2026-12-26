@@ -94,7 +94,7 @@
 - 原型内刷新页面会重置全部演示数据；不会验证真实的本地存储。正式实现仍保留并发数和模板的原有持久化方式，以及自动收藏/私密收藏仅会话有效的现状。
 - 任务模拟只用于呈现加载、成功、失败与缓存重存；不能作为并发上限、超时或下载结果的验证。
 - 原型以完整重绘网格和 13 条数据便于审查设计。正式集成保留了单张进度原地更新、重绘时滚动位置/焦点保持和懒加载图片，但尚未实现完整 keyed 节点更新或虚拟化；真实大量图片下的性能仍需继续评估。
-- **整合状态**：原型和滚动修复已获确认并整合进 [`pixiv-ultimate-downloader.user.js`](../pixiv-ultimate-downloader.user.js)。界面运行在脚本自有的 Shadow Root 中，样式通过 `adoptedStyleSheets`（带降级 `<style>`）加载，没有增加外部依赖或下载逻辑改动。集成回归截图 `integration-*.png` 来自真实脚本在模拟 Pixiv 页面中的运行；版本号、README 和 CHANGELOG 尚未作为发布动作更新。
+- **整合状态**：原型和滚动修复已获确认并整合进 [`pixiv-ultimate-downloader.user.js`](../pixiv-ultimate-downloader.user.js)。界面运行在脚本自有的 Shadow Root 中，样式通过 `adoptedStyleSheets`（带降级 `<style>`）加载，没有增加外部依赖或下载逻辑改动。集成回归截图 `integration-*.png` 来自真实脚本在模拟 Pixiv 页面中的运行；当前版本标识已更新为 `0.9.0`，README 和 CHANGELOG 已同步，仍需真机验收后发布。
 
 ## 文件
 

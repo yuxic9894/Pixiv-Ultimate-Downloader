@@ -2,8 +2,14 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.8.18
+- **Version:** 0.9.0
 - **Primary target:** macOS Safari + Tampermonkey
+
+## v0.9.0 interface redesign
+
+The v0.9.0 release integrates the redesigned interface into the userscript: a compact floating main panel, a thumbnail-first image manager, in-flow advanced filters, built-in image preview, delete confirmation, collapsible settings and runtime logs, system light/dark appearance, and accessible keyboard states. The interface is isolated in Shadow DOM, with no new userscript permissions or external dependencies. Existing collection, filtering, selection, saving, bookmarking, queue and mouse-picker behavior is retained.
+
+v0.9.0 将重设计后的界面整合进正式用户脚本：紧凑的悬浮主面板、以缩略图为主体的图片管理器、内联高级筛选、内置图片预览、删除确认、可折叠设置与运行日志、跟随系统浅色/深色外观，以及可访问的键盘状态。界面隔离在 Shadow DOM 中，不增加脚本权限或外部依赖。原有的收集、筛选、选择、保存、收藏、队列与鼠标拾取行为均予以保留。
 
 ## v0.8.18 picker selection display
 
