@@ -7,7 +7,7 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.8.19
+// @version      0.8.18
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.8.19';
+  const VERSION = '0.8.18';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -490,46 +490,36 @@
     }
     for (const item of filtered) {
       const card = document.createElement('div');
-      card.className='pud-art-card';
       card.style.cssText = 'display:flex;gap:9px;padding:8px;border:1px solid #444;border-radius:8px;align-items:flex-start;min-width:0;';
       const image = document.createElement('img');
-      image.className='pud-art-image';
       image.src = item.previewUrl; image.alt = item.filename; image.loading = 'lazy';
       image.style.cssText = 'width:76px;height:92px;object-fit:contain;background:#252525;border-radius:5px;flex:none;';
       const body = document.createElement('div');
-      body.className='pud-art-body';
       body.style.cssText = 'min-width:0;flex:1;font-size:11px;';
       const titleRow = document.createElement('div');
-      titleRow.className='pud-art-title-row';
       titleRow.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;';
       const title = document.createElement('div');
       title.textContent = item.title || item.filename;
-      title.className='pud-art-title';
       title.style.cssText = 'font-weight:600;overflow-wrap:anywhere;min-width:0;flex:1;';
       titleRow.append(title);
       if (item.contentRating === 1 || item.contentRating === 2) {
         const ratingBadge = document.createElement('span');
-        ratingBadge.className='pud-rating-badge '+(item.contentRating===2?'pud-rating-r18g':'pud-rating-r18');
         ratingBadge.textContent = item.contentRating === 2 ? 'R-18G' : 'R-18';
         ratingBadge.title = item.contentRating === 2 ? 'Pixiv R-18G' : 'Pixiv R-18';
         ratingBadge.style.cssText = 'display:inline-block;flex:none;padding:2px 6px;border:1px solid ' + (item.contentRating === 2 ? '#d66b75' : '#c58b48') + ';border-radius:5px;background:' + (item.contentRating === 2 ? '#54272d' : '#49351f') + ';color:' + (item.contentRating === 2 ? '#ffb5bd' : '#ffd49a') + ';font-size:10px;font-weight:700;line-height:1.4;';
         titleRow.append(ratingBadge);
       }
       const meta = document.createElement('div');
-      meta.className='pud-art-meta';
       meta.textContent = (item.artist || L("未知作者")) + ' · ' + item.id + ' · ' + item.page + '/' + item.pageCount;
       meta.style.cssText = 'color:#aaa;margin-bottom:5px;';
       const imageDetails = document.createElement('div');
-      imageDetails.className='pud-art-details';
       imageDetails.textContent = L("原图：") + (item.width > 0 && item.height > 0 ? item.width + ' × ' + item.height + ' px' : L("尺寸待获取")) + ' · ' + L("大小：") + formatFileSize(item.originalSize);
       imageDetails.style.cssText = 'color:#9eb6ca;margin-bottom:5px;overflow-wrap:anywhere;';
       const filename = document.createElement('div');
-      filename.className='pud-art-filename';
       filename.textContent = item.filename;
       filename.style.cssText = 'color:#aaa;overflow-wrap:anywhere;margin-bottom:6px;';
       const status = document.createElement('div');
       const statusText = item.status === 'saved' ? L("已触发保存") : item.status === 'queued' ? L("等待获取原图") : item.status === 'downloading' ? (item.progressTotal > 0 ? '正在获取原图 · ' + Math.round(item.progressLoaded / item.progressTotal * 100) + '%' : '正在获取原图 · 等待数据') : L("等待选择保存");
-      status.className='pud-art-status';
       status.textContent = statusText;
       item.progressStatusElement = status;
       status.style.cssText = 'color:' + (item.status === 'saved' ? '#7bd88f' : '#e6c477') + ';margin-bottom:5px;';
@@ -545,7 +535,6 @@
         body.append(track);
       }
       const actions = document.createElement('div');
-      actions.className='pud-art-actions';
       actions.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;';
       const label = document.createElement('label');
       label.style.cssText = 'display:flex;gap:4px;align-items:center;';
@@ -1126,63 +1115,6 @@
 
   function mountPanel() {
     if (state.panel || !document.body) return;
-    const designStyle=document.createElement('style');
-    designStyle.id='pud-design-system';
-    designStyle.textContent=`
-      #pud-panel,#pud-review-modal{--bg:#171a20;--surface:#20252d;--surface2:#272e38;--line:#3b4552;--fg:#f2f5f8;--muted:#aab4c1;--accent:#48a8f5;--red:#ff8790;color:var(--fg);color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-      #pud-panel{width:min(390px,calc(100vw - 24px))!important;max-height:86vh!important;background:var(--bg)!important;color:var(--fg)!important;border:1px solid var(--line)!important;border-radius:18px!important;box-shadow:0 22px 65px #0009!important;overflow:auto!important}
-      #pud-panel .pud-panel-header{position:sticky;top:0;z-index:3;background:var(--bg);padding:15px 18px!important;border-bottom:1px solid var(--line)!important;font-size:14px!important;letter-spacing:-.02em}
-      #pud-panel button,#pud-review-modal button{font-family:inherit!important;font-size:12px!important;font-weight:600!important;min-height:36px;border-radius:10px!important;transition:background .15s,border-color .15s}
-      #pud-panel button:focus-visible,#pud-review-modal button:focus-visible{outline:3px solid var(--accent)!important;outline-offset:2px}
-      #pud-panel .pud-controls{gap:8px!important;padding:14px 16px 10px!important}
-      #pud-panel .pud-controls>button{background:var(--surface)!important;color:var(--fg)!important;border:1px solid var(--line)!important;padding:10px 12px!important}
-      #pud-panel .pud-controls>button:first-child{grid-column:1/-1;background:var(--accent)!important;border-color:var(--accent)!important;color:white!important;min-height:44px}
-      #pud-panel .pud-status{margin:0 16px 8px!important;padding:12px 13px!important;background:var(--surface)!important;border:1px solid var(--line)!important;border-radius:13px!important;color:var(--muted)!important;font-size:12px!important}
-      #pud-panel .pud-progress{padding:0 17px 12px!important;color:var(--accent)!important}
-      #pud-panel label{color:var(--muted)!important;font-size:12px!important}
-      #pud-panel input[type=text],#pud-panel select{background:var(--surface)!important;color:var(--fg)!important;border:1px solid var(--line)!important;border-radius:9px!important;min-height:34px}
-      #pud-panel input[type=checkbox],#pud-review-modal input[type=checkbox]{accent-color:var(--accent)}
-      #pud-panel #pud-settings{margin:0 16px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
-      #pud-settings summary{cursor:pointer;list-style:none;padding:11px 13px;font-size:12px;font-weight:650;color:var(--muted)}
-      #pud-settings summary::-webkit-details-marker{display:none}#pud-settings summary:after{content:"＋";float:right}#pud-settings[open] summary:after{content:"−"}
-      #pud-settings>label{padding:7px 13px!important}
-      #pud-settings>input,#pud-settings>div{margin-left:13px!important;margin-right:13px!important;max-width:calc(100% - 26px)!important}
-      #pud-panel .pud-preview-title{padding:13px 17px 5px!important;border-top:1px solid var(--line)!important;font-size:12px}
-      #pud-panel .pud-preview-rail{padding:8px 16px 13px!important;gap:8px!important}
-      #pud-panel .pud-preview-rail img{width:52px!important;height:62px!important;border-radius:8px!important;border:1px solid var(--line)}
-      #pud-panel .pud-log-header{padding:9px 16px!important;border-top:1px solid var(--line)!important;color:var(--muted)}
-      #pud-panel .pud-log-header button{min-height:28px!important;padding:4px 9px!important;background:transparent!important;border:1px solid var(--line)!important;color:var(--muted)!important}
-      #pud-panel .pud-log-box{margin:0 14px 14px!important;padding:10px 12px!important;max-height:130px!important;background:var(--surface)!important;border:1px solid var(--line)!important;border-radius:11px;color:var(--muted)!important;font-size:11px!important}
-      #pud-review-modal{background:#080b10ed!important;backdrop-filter:blur(16px);padding:2vh 2vw!important}
-      #pud-review-modal .pud-manager-window{width:min(1180px,96vw)!important;height:min(92vh,940px)!important;background:var(--bg)!important;color:var(--fg)!important;border:1px solid var(--line)!important;border-radius:20px!important;box-shadow:0 28px 90px #0009!important}
-      #pud-review-modal .pud-manager-header{padding:16px 20px!important;gap:9px!important;background:var(--bg);border-bottom:1px solid var(--line)!important}
-      #pud-review-modal .pud-manager-header strong{font-size:18px!important;letter-spacing:-.03em;margin-right:auto}
-      #pud-review-modal .pud-manager-header button,#pud-review-modal .pud-manager-toolbar button{background:var(--surface)!important;color:var(--muted)!important;border:1px solid var(--line)!important;padding:8px 12px!important}
-      #pud-review-modal .pud-manager-toolbar{padding:10px 18px!important;gap:7px!important;background:var(--bg);border-bottom:1px solid var(--line)!important}
-      #pud-review-modal .pud-manager-toolbar label{color:var(--muted)!important}
-      #pud-review-modal select,#pud-review-modal input[type=number]{background:var(--surface)!important;color:var(--fg)!important;border:1px solid var(--line)!important;border-radius:9px!important;min-height:34px}
-      #pud-review-modal .pud-advanced-panel{padding:14px 18px!important;background:var(--surface)!important;border-bottom:1px solid var(--line)!important}
-      #pud-review-modal .pud-filter-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))!important;gap:10px!important}
-      #pud-review-modal .pud-filter-section{background:var(--bg)!important;border:1px solid var(--line)!important;border-radius:12px!important;padding:13px!important}
-      #pud-review-modal .pud-filter-section strong{color:var(--fg)!important}
-      #pud-review-modal .pud-filter-section label{color:var(--muted)!important}
-      #pud-review-modal .pud-review-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))!important;gap:13px!important;padding:16px 18px!important}
-      #pud-review-modal .pud-art-card{display:flex!important;flex-direction:column!important;gap:0!important;padding:0!important;position:relative!important;overflow:hidden!important;background:var(--surface)!important;border:1px solid var(--line)!important;border-radius:13px!important;transition:border-color .15s,transform .15s}
-      #pud-review-modal .pud-art-card:hover{border-color:var(--accent)!important;transform:translateY(-2px)}
-      #pud-review-modal .pud-art-image{width:100%!important;height:auto!important;aspect-ratio:4/5!important;object-fit:contain!important;background:var(--surface2)!important;border-radius:0!important}
-      #pud-review-modal .pud-art-body{padding:11px 12px 12px!important;font-size:12px!important}
-      #pud-review-modal .pud-art-title{font-size:12px!important;color:var(--fg)!important}
-      #pud-review-modal .pud-art-meta,#pud-review-modal .pud-art-filename{font-size:11px!important;color:var(--muted)!important}
-      #pud-review-modal .pud-art-details{font-size:11px!important;color:var(--accent)!important}
-      #pud-review-modal .pud-art-actions{justify-content:space-between!important;border-top:1px solid var(--line);padding-top:9px;margin-top:5px}
-      #pud-review-modal .pud-art-actions button{background:transparent!important;border:0!important;color:var(--red)!important;min-height:28px!important}
-      #pud-review-modal .pud-rating-badge{position:absolute!important;top:10px!important;right:10px!important;z-index:2;padding:5px 8px!important;border:0!important;border-radius:7px!important;color:#fff!important;font-size:10px!important;box-shadow:0 2px 8px #0005}
-      #pud-review-modal .pud-rating-r18{background:#ad3548!important}#pud-review-modal .pud-rating-r18g{background:#945315!important}
-      @media(prefers-color-scheme:light){#pud-panel,#pud-review-modal{--bg:#fff;--surface:#f5f6f8;--surface2:#e9edf2;--line:#d9dee6;--fg:#17191e;--muted:#555d69;--accent:#0879d1}#pud-review-modal{background:#18202a66!important}}
-      @media(max-width:650px){#pud-review-modal{padding:8px!important}#pud-review-modal .pud-manager-window{width:100%!important;height:96vh!important}#pud-review-modal .pud-review-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:9px!important;padding:10px!important}}
-      @media(prefers-reduced-motion:reduce){#pud-panel *,#pud-review-modal *{transition:none!important;animation:none!important}}
-    `;
-    document.head.append(designStyle);
     const panel = document.createElement('section');
     panel.id = 'pud-panel';
     Object.assign(panel.style, {
@@ -1194,21 +1126,16 @@
     });
 
     const header = document.createElement('div');
-    header.className='pud-panel-header';
     header.textContent = t('title') + ' · v' + VERSION;
     Object.assign(header.style, { padding: '10px 12px', fontWeight: '700', borderBottom: '1px solid #444' });
     let reopenButton = null;
     const controls = document.createElement('div');
-    controls.className='pud-controls';
     Object.assign(controls.style, { display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: '7px', padding: '10px 12px' });
     const status = document.createElement('div');
-    status.className='pud-status';
     status.style.cssText = 'margin:0 12px 6px;padding:8px 9px;border:1px solid #3d3d3d;border-radius:8px;background:#222;color:#e6e6e6;font-size:11px;line-height:1.7;overflow-wrap:anywhere;';
     const progress = document.createElement('div');
-    progress.className='pud-progress';
     progress.style.cssText = 'padding:0 12px 9px;color:#9eb6ca;font-size:11px;';
     const logBox = document.createElement('div');
-    logBox.className='pud-log-box';
     Object.assign(logBox.style, {
       padding: '8px 12px', borderTop: '1px solid #444', maxHeight: '145px',
       overflowY: 'auto', overflowWrap: 'anywhere', color: '#ccc', fontSize: '11px',
@@ -1290,12 +1217,12 @@
     for (let n=1;n<=MAX_CONCURRENT_LIMIT;n+=1) { const option=document.createElement('option'); option.value=String(n); option.textContent=n+' 路'; concurrency.append(option); }
     concurrency.value=String(state.maxConcurrent); concurrency.addEventListener('change',()=>{state.maxConcurrent=Number(concurrency.value);persistSettings();pump();});
     concurrencyLabel.append(concurrency);
-    const reviewTitle = document.createElement('div'); reviewTitle.className='pud-preview-title'; reviewTitle.textContent = L("图片预览");
+    const reviewTitle = document.createElement('div'); reviewTitle.textContent = L("图片预览");
     reviewTitle.style.cssText = 'padding:8px 10px 4px;font-weight:700;border-top:1px solid #444;';
-    const previewRail = document.createElement('div'); previewRail.className='pud-preview-rail'; previewRail.style.cssText='display:flex;gap:6px;overflow-x:auto;padding:6px 10px;align-items:center;';
-    const reviewModal = document.createElement('div'); reviewModal.id='pud-review-modal'; reviewModal.style.cssText='display:none;position:fixed;inset:0;z-index:2147483647;background:#000d;align-items:center;justify-content:center;padding:3vh 3vw;';
-    const modalBox=document.createElement('div'); modalBox.className='pud-manager-window'; modalBox.style.cssText='width:min(1000px,94vw);height:90vh;background:#171717;color:#fff;border:1px solid #666;border-radius:12px;display:flex;flex-direction:column;overflow:hidden;';
-    const modalHeader=document.createElement('div'); modalHeader.className='pud-manager-header'; modalHeader.style.cssText='display:flex;flex:0 0 auto;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #444;flex-wrap:wrap;';
+    const previewRail = document.createElement('div'); previewRail.style.cssText='display:flex;gap:6px;overflow-x:auto;padding:6px 10px;align-items:center;';
+    const reviewModal = document.createElement('div'); reviewModal.style.cssText='display:none;position:fixed;inset:0;z-index:2147483647;background:#000d;align-items:center;justify-content:center;padding:3vh 3vw;';
+    const modalBox=document.createElement('div'); modalBox.style.cssText='width:min(1000px,94vw);height:90vh;background:#171717;color:#fff;border:1px solid #666;border-radius:12px;display:flex;flex-direction:column;overflow:hidden;';
+    const modalHeader=document.createElement('div'); modalHeader.style.cssText='display:flex;flex:0 0 auto;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #444;flex-wrap:wrap;';
     const modalTitle=document.createElement('strong'); modalTitle.textContent=L("图片管理"); modalHeader.append(modalTitle);
     const filterButtons=[];
     for (const [value,label] of [['all',L("全部")],['pending',L("未保存")],['saved',L("已保存")]]) {
@@ -1307,7 +1234,6 @@
     const closeButton=button('关闭',()=>{reviewModal.style.display='none';});
     modalHeader.append(closeButton);
     const toolbar=document.createElement('div');
-    toolbar.className='pud-manager-toolbar';
     toolbar.style.cssText='display:flex;flex:0 0 auto;gap:7px;align-items:center;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid #333;';
     const sortLabel=document.createElement('label'); sortLabel.textContent=L("排序");
     sortLabel.style.cssText='display:flex;gap:5px;align-items:center;font-size:12px;color:#ddd;';
@@ -1326,10 +1252,10 @@
     const deleteSelectedButton=button(L("批量删除"),deleteSelectedReviewItems);
     deleteSelectedButton.style.color='#ff9999';
     toolbar.append(sortLabel,selectAllButton,invertButton,clearSelectionButton,deleteSelectedButton,selectionCount);
-    const advancedPanel=document.createElement('div'); advancedPanel.className='pud-advanced-panel'; advancedPanel.style.cssText='display:none;flex:0 0 auto;box-sizing:border-box;width:100%;position:relative;z-index:2;padding:12px;border-bottom:1px solid #333;background:#1d1d1d;max-height:42vh;overflow:auto;font-size:12px;';
-    const filterGrid=document.createElement('div'); filterGrid.className='pud-filter-grid'; filterGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;align-items:stretch;';
+    const advancedPanel=document.createElement('div'); advancedPanel.style.cssText='display:none;flex:0 0 auto;box-sizing:border-box;width:100%;position:relative;z-index:2;padding:12px;border-bottom:1px solid #333;background:#1d1d1d;max-height:42vh;overflow:auto;font-size:12px;';
+    const filterGrid=document.createElement('div'); filterGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;align-items:stretch;';
     const advancedControls={scopeChecks:[],typeChecks:[],orientationChecks:[],sizeInputs:{}};
-    const makeSection=(heading,wide=false)=>{const box=document.createElement('section');box.className='pud-filter-section';box.style.cssText='display:flex;flex-direction:column;gap:9px;min-width:0;box-sizing:border-box;padding:11px;border:1px solid #3d3d3d;border-radius:9px;background:#262626;';if(wide)box.style.gridColumn='1 / -1';const title=document.createElement('strong');title.textContent=heading;title.style.cssText='font-size:12px;color:#f2f2f2;';box.append(title);filterGrid.append(box);return box;};
+    const makeSection=(heading,wide=false)=>{const box=document.createElement('section');box.style.cssText='display:flex;flex-direction:column;gap:9px;min-width:0;box-sizing:border-box;padding:11px;border:1px solid #3d3d3d;border-radius:9px;background:#262626;';if(wide)box.style.gridColumn='1 / -1';const title=document.createElement('strong');title.textContent=heading;title.style.cssText='font-size:12px;color:#f2f2f2;';box.append(title);filterGrid.append(box);return box;};
     const makeSelect=(parent,options,value,onChange)=>{const el=document.createElement('select');el.style.cssText='box-sizing:border-box;width:100%;max-width:100%;padding:7px;border-radius:6px;background:#181818;color:#fff;border:1px solid #555;';for(const [v,label] of options){const opt=document.createElement('option');opt.value=v;opt.textContent=label;el.append(opt);}el.value=value;el.addEventListener('change',()=>{onChange(el.value);renderReviewList();});parent.append(el);return el;};
     const makeCheck=(parent,label,checked,onChange,collection)=>{const wrap=document.createElement('label');wrap.style.cssText='display:flex;gap:7px;align-items:center;color:#ddd;min-height:25px;cursor:pointer;';const el=document.createElement('input');el.type='checkbox';el.checked=checked;el.style.cssText='accent-color:#79b8ff;margin:0;';el.addEventListener('change',()=>{onChange(el.checked);renderReviewList();});wrap.append(el,document.createTextNode(label));parent.append(wrap);if(collection)collection.push({key:label,element:el});return el;};
     const keywordSection=makeSection(L("01 · 关键词筛选"),true);
@@ -1355,24 +1281,21 @@
     sizeSection.style.minHeight='205px';typeSection.style.minHeight='205px';orientationSection.style.minHeight='205px';
     advancedFooter.append(resetAdvancedButton);
     advancedPanel.append(filterGrid,advancedFooter);
-    const reviewGrid=document.createElement('div'); reviewGrid.className='pud-review-grid'; reviewGrid.style.cssText='display:grid;flex:1 1 0;min-height:0;min-width:0;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:10px;overflow:auto;align-content:start;';
+    const reviewGrid=document.createElement('div'); reviewGrid.style.cssText='display:grid;flex:1 1 0;min-height:0;min-width:0;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:10px;overflow:auto;align-content:start;';
     modalBox.append(modalHeader,toolbar,advancedPanel,reviewGrid); reviewModal.append(modalBox); document.body.append(reviewModal);
     Object.assign(state,{reviewToolbar:toolbar,reviewFilterButtons:filterButtons,reviewSelectionCount:selectionCount,reviewSelectAllButton:selectAllButton,reviewInvertButton:invertButton,reviewClearSelectionButton:clearSelectionButton,reviewDeleteSelectedButton:deleteSelectedButton});
     // Close only when the backdrop is clicked; clicks inside the manager remain active.
     reviewModal.addEventListener('click', (event) => {
       if (event.target === reviewModal) reviewModal.style.display = 'none';
     });
-    const logHeader=document.createElement('div'); logHeader.className='pud-log-header'; logHeader.style.cssText='display:flex;justify-content:space-between;align-items:center;padding:5px 12px;border-top:1px solid #444;';
+    const logHeader=document.createElement('div'); logHeader.style.cssText='display:flex;justify-content:space-between;align-items:center;padding:5px 12px;border-top:1px solid #444;';
     const logTitle=document.createElement('span'); logTitle.textContent=L("运行日志");
     const logActions=document.createElement('div');logActions.style.cssText='display:flex;align-items:center;gap:6px;';
     const clearLogButton=button(t('clear'),()=>logBox.replaceChildren());
     const logToggle=button(L("收起"),()=>{const hidden=logBox.style.display==='none';logBox.style.display=hidden?'block':'none';logToggle.textContent=hidden?L("收起"):L("展开");});
     logActions.append(clearLogButton,logToggle);
     logHeader.append(logTitle,logActions);
-    const settingsDetails=document.createElement('details'); settingsDetails.id='pud-settings';
-    const settingsSummary=document.createElement('summary'); settingsSummary.textContent='设置与保存规则';
-    settingsDetails.append(settingsSummary,autoBookmarkLabel,privateBookmarkLabel,concurrencyLabel,filenameLabel,filenameInput,namingHelp);
-    panel.append(header, controls, status, progress, settingsDetails, reviewTitle, previewRail, logHeader, logBox);
+    panel.append(header, controls, autoBookmarkLabel, privateBookmarkLabel, concurrencyLabel, filenameLabel, filenameInput, namingHelp, status, reviewTitle, previewRail, logHeader, logBox);
     document.body.append(panel);
     Object.assign(state, { panel, status, progress, log: logBox, reviewList: previewRail, previewRail, reviewModal, reviewGrid, logBody: logBox });
     renderStatus();
