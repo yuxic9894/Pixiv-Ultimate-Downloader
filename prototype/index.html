@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Pixiv Ultimate Downloader · UI 重设计原型</title>
+  <link rel="stylesheet" href="./prototype.css">
+</head>
+<body>
+  <div class="prototype-shell">
+    <header class="prototype-bar" aria-label="原型评审工具栏">
+      <div class="prototype-brand">
+        <span class="prototype-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg>
+        </span>
+        <div class="prototype-brand-copy">
+          <p class="prototype-kicker">PUD / UI PROTOTYPE</p>
+          <h1>Pixiv Ultimate Downloader 重设计</h1>
+        </div>
+      </div>
+
+      <div class="prototype-controls">
+        <fieldset class="prototype-field">
+          <legend>外观</legend>
+          <div class="prototype-segmented" id="theme-switch" role="group" aria-label="原型评审主题">
+            <button type="button" data-review-theme="auto" aria-pressed="true">跟随系统</button>
+            <button type="button" data-review-theme="light" aria-pressed="false">浅色</button>
+            <button type="button" data-review-theme="dark" aria-pressed="false">深色</button>
+          </div>
+        </fieldset>
+        <fieldset class="prototype-field">
+          <legend>演示任务</legend>
+          <div class="prototype-segmented" id="scenario-switch" role="group" aria-label="原型演示任务状态">
+            <button type="button" data-review-scenario="running" aria-pressed="true">进行中</button>
+            <button type="button" data-review-scenario="paused" aria-pressed="false">已暂停</button>
+            <button type="button" data-review-scenario="idle" aria-pressed="false">空闲</button>
+          </div>
+        </fieldset>
+        <button type="button" class="prototype-button" id="review-open-manager">打开图片管理器</button>
+        <button type="button" class="prototype-icon-button" id="review-reset" aria-label="重置演示" title="重置演示数据">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="prototype-caption">
+      <p><strong>原型评审控件</strong>位于成品界面之外；生产版本只保留“跟随系统”，不显示演示开关。</p>
+      <p>图片均为本地生成的演示素材 · v0.8.18 功能边界不变</p>
+    </div>
+
+    <main class="prototype-stage">
+      <section class="browser-window" aria-label="模拟 Pixiv 浏览器窗口">
+        <div class="browser-chrome" aria-hidden="true">
+          <div class="browser-lights"><span></span><span></span><span></span></div>
+          <div class="browser-address">
+            <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            <span>www.pixiv.net/artworks/128940731</span>
+          </div>
+          <span class="browser-menu">•••</span>
+        </div>
+        <div class="mock-page" id="mock-page">
+          <header class="mock-topbar">
+            <span class="mock-wordmark">pixiv</span>
+            <nav class="mock-nav" aria-label="模拟 Pixiv 主导航">
+              <span>发现作品</span><span>搜索</span><span>排行榜</span><span>关注</span><span>消息</span>
+            </nav>
+            <div class="mock-top-actions"><span>投稿作品</span><span class="mock-avatar">L</span></div>
+          </header>
+          <div class="mock-layout">
+            <aside class="mock-sidebar" aria-label="模拟 Pixiv 侧栏">
+              <span class="mock-side-active">首页</span>
+              <span>发现作品</span><span>搜索</span><span>排行榜</span><span>最新作品</span>
+              <span class="mock-side-gap"></span>
+              <span>关注的用户</span><span>我的收藏</span><span>浏览历史</span>
+            </aside>
+            <div class="mock-main">
+              <div class="mock-crumb">首页 <span>/</span> 发现作品 <span>/</span> 插画</div>
+              <section class="mock-detail" aria-label="模拟当前作品">
+                <div class="mock-hero" data-artwork-id="128940731">
+                  <img data-mock-art="stars" alt="">
+                </div>
+                <div class="mock-info">
+                  <div class="mock-artist-row">
+                    <span class="mock-avatar mock-avatar-large">L</span>
+                    <div><strong>Lumen</strong><small>插画师 · 关注 12.8k</small></div>
+                  </div>
+                  <h2 class="mock-art-title">星屑のアトリエ</h2>
+                  <p class="mock-art-desc">在深夜的工作室里，画下尚未抵达的星空。原创插画系列，共 4 页。</p>
+                  <div class="mock-tags"><span>原创</span><span>星空</span><span>夜景</span><span>插画</span></div>
+                  <div class="mock-info-actions" aria-hidden="true"><span class="mock-primary-chip">加入收藏</span><span>分享</span><span>···</span></div>
+                  <dl class="mock-date"><dt>投稿日</dt><dd>2026年12月26日 02:14</dd></dl>
+                </div>
+              </section>
+              <div class="mock-section-title"><h2>推荐作品</h2><span>根据你的浏览记录</span></div>
+              <div class="mock-rec-grid" id="mock-rec-grid"></div>
+            </div>
+          </div>
+        </div>
+        <div id="pud-host"></div>
+      </section>
+    </main>
+
+    <footer class="prototype-footnote">
+      <span>模拟页面仅用于呈现 Userscript 的悬浮关系，不会被集成到真实脚本。</span>
+      <span>快捷预览：打开管理器时可切换外观；Esc 逐层关闭。</span>
+    </footer>
+  </div>
+
+  <script src="./app.js?v=scroll-fix-1" defer></script>
+</body>
+</html>
