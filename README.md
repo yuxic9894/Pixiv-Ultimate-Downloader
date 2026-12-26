@@ -2,14 +2,8 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.8.19
+- **Version:** 0.8.18
 - **Primary target:** macOS Safari + Tampermonkey
-
-## v0.8.19 interface redesign
-
-The downloader panel and image manager receive a refreshed macOS-inspired visual system. Settings are grouped into a collapsible section, the image manager uses a responsive thumbnail gallery, and content-rating badges are overlaid on thumbnails. Existing collection, picking, filtering, review, save, bookmark, and queue behavior is retained.
-
-下载面板与图片管理器采用新的 macOS 风格视觉系统。设置收纳到可折叠分组，图片管理器改为自适应缩略图网格，内容分级标识显示在缩略图上。保留原有加入清单、拾取、筛选、审核、保存、收藏及队列功能。
 
 ## v0.8.18 picker selection display
 
