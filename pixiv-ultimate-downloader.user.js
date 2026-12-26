@@ -7,7 +7,7 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.9.1
+// @version      0.9.2
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.9.1';
+  const VERSION = '0.9.2';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -724,9 +724,13 @@
               lastPaint = now;
               const pct = item.progressTotal > 0 ? Math.min(100, item.progressLoaded / item.progressTotal * 100) : 0;
               if (item.progressFillElement) item.progressFillElement.style.width = pct + '%';
-              if (item.progressStatusElement) item.progressStatusElement.textContent = item.progressTotal > 0
-                ? u('statusDownloading', { p: Math.round(pct) })
-                : u('statusDownloadingUnknown', { kb: (item.progressLoaded / 1024).toFixed(0) });
+              if (item.progressStatusElement) {
+                const label = item.progressTotal > 0
+                  ? u('statusDownloading', { p: Math.round(pct) })
+                  : u('statusDownloadingUnknown', { kb: (item.progressLoaded / 1024).toFixed(0) });
+                item.progressStatusElement.setAttribute('aria-label', label);
+                item.progressStatusElement.title = label;
+              }
             }
           },
           onload: async (response) => {
@@ -746,7 +750,10 @@
               item.originalSize = blob.size;
               item.progressLoaded = blob.size; item.progressTotal = blob.size;
               if (item.progressFillElement) item.progressFillElement.style.width = '100%';
-              if (item.progressStatusElement) item.progressStatusElement.textContent = u('statusFetched');
+              if (item.progressStatusElement) {
+                item.progressStatusElement.setAttribute('aria-label', u('statusFetched'));
+                item.progressStatusElement.title = u('statusFetched');
+              }
               if (!(item.width > 0 && item.height > 0)) {
                 const dimensions = await readImageDimensions(blob);
                 if (dimensions) { item.width = dimensions.width; item.height = dimensions.height; }
@@ -2641,38 +2648,6 @@ code,
   transition: width 180ms linear;
 }
 
-.media-chip {
-  position: absolute;
-  bottom: 8px;
-  left: 8px;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 21px;
-  max-width: calc(100% - 16px);
-  padding: 0 6px;
-  border-radius: 5px;
-  background: rgba(16, 17, 20, 0.8);
-  color: #ffffff;
-  font-size: 10px;
-  font-weight: 550;
-  line-height: 1;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.media-chip .icon {
-  width: 11px;
-  height: 11px;
-  stroke-width: 2;
-}
-
-.media-chip.is-error {
-  background: var(--danger-fill);
-  color: #ffffff;
-}
-
 .card-caption {
   display: flex;
   flex: 1;
@@ -2725,21 +2700,17 @@ code,
 .card-statusline {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 2px 5px;
+  flex-wrap: nowrap;
+  gap: 6px;
   min-height: 17px;
   font-size: 10.5px;
   line-height: 16px;
 }
 
-.card-statusline.is-compact {
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-
 .card-status {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 4px;
   color: var(--text-2);
   font-weight: 550;
@@ -2764,23 +2735,15 @@ code,
 }
 
 .card-facts {
-  margin-left: auto;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.card-statusline.is-compact .card-facts {
   flex: 1 1 0;
   min-width: 0;
   margin-left: 0;
   overflow: hidden;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
   text-align: left;
   text-overflow: ellipsis;
-}
-
-.card-statusline.is-compact .card-status {
-  flex: none;
+  white-space: nowrap;
 }
 
 .bookmark-warning {
@@ -3504,11 +3467,6 @@ code,
 
   .card-title {
     font-size: 12px;
-  }
-
-  .card-facts {
-    flex-basis: 100%;
-    margin-left: 16px;
   }
 
   .check-grid {
@@ -4979,7 +4937,7 @@ code,
       }
       return { text: u('statusDownloadingWaiting'), cls: 'is-active', icon: 'loader', spin: true };
     }
-    if (item.status === 'queued') return { text: u('statusQueued'), cls: '', icon: 'clock' };
+    if (item.status === 'queued') return { text: u('statusQueued'), cls: 'is-active', icon: 'clock' };
     if (item.lastError) return { text: u('statusError'), cls: 'is-error', icon: 'circleAlert' };
     return { text: u('statusPending'), cls: '', icon: 'circle' };
   }
@@ -5155,7 +5113,6 @@ code,
     grid.innerHTML = visible.map((item) => {
       const locked = isLocked(item);
       const status = uiItemStatus(item);
-      const compactStatus = item.status === 'saved' || (item.status === 'pending' && !item.lastError);
       const selected = Boolean(item.selected);
       const dims = item.width > 0 && item.height > 0
         ? `${item.width} × ${item.height} px`
@@ -5169,25 +5126,12 @@ code,
       const percent = item.progressTotal > 0
         ? Math.min(100, (item.progressLoaded || 0) / item.progressTotal * 100)
         : 0;
-      let chip = '';
-      if (item.status === 'downloading') {
-        const label = item.progressTotal > 0 ? u('mediaFetching', { p: Math.round(percent) }) : u('mediaWaiting');
-        chip = `<span class="media-chip">${uiIcon('loader', 'is-spinning')}${uiEsc(label)}</span>`;
-      } else if (item.status === 'queued') {
-        chip = `<span class="media-chip">${uiIcon('clock')}${uiEsc(u('mediaWaiting'))}</span>`;
-      } else if (item.status === 'pending' && item.lastError) {
-        chip = `<span class="media-chip is-error">${uiIcon('circleAlert')}${uiEsc(u('mediaFailed'))}</span>`;
-      }
-
       const progress = (item.status === 'queued' || item.status === 'downloading')
         ? `<div class="media-progress" role="progressbar" aria-label="${uiEsc(u('taskProgress'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}" aria-valuetext="${uiEsc(item.status === 'downloading' && item.progressTotal > 0 ? `${Math.round(percent)}%` : u('mediaWaiting'))}"><span data-progress-fill="${uiEsc(item.uiKey)}"></span></div>`
         : '';
       const bookmarkWarning = item.bookmarkError
-        ? `<span class="bookmark-warning" title="${uiEsc(item.bookmarkError)}">${uiIcon('bookmark')}${uiEsc(u('bookmarkFailed'))}</span>`
+        ? `<span class="bookmark-warning" title="${uiEsc(item.bookmarkError)}" aria-label="${uiEsc(u('bookmarkFailed'))}">${uiIcon('bookmark')}</span>`
         : '';
-      const statusAttributes = compactStatus
-        ? ` title="${uiEsc(status.text)}" aria-label="${uiEsc(status.text)}"`
-        : item.lastError ? ` title="${uiEsc(item.lastError)}"` : '';
       const selectTitle = locked ? u('keepLocked') : u('keepTitle');
       const removeTitle = locked ? u('removeLockedTitle') : u('removeTitle');
       const filename = item.filename || item.id;
@@ -5202,14 +5146,13 @@ code,
               <input class="input-check" type="checkbox" data-card-select="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('keepAria', { title: item.title }))}"${selected ? ' checked' : ''}${locked ? ' disabled' : ''}>
             </label>
             ${rating}
-            ${chip}
             ${progress}
           </div>
           <div class="card-caption">
             <h3 class="card-title" title="${uiEsc(item.title)}">${uiEsc(item.title)}</h3>
             <div class="card-meta"><span class="card-author" title="${uiEsc(item.artist)}">${uiEsc(item.artist || u('unknownArtist'))}</span><span class="card-id">#${uiEsc(item.id)} · ${item.page}/${item.pageCount}</span></div>
-            <div class="card-statusline${compactStatus ? ' is-compact' : ''}">
-              <span class="card-status ${status.cls}"${statusAttributes}>${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}${compactStatus ? '' : `<span data-progress-text="${uiEsc(item.uiKey)}">${uiEsc(status.text)}</span>`}</span>
+            <div class="card-statusline">
+              <span class="card-status ${status.cls}" title="${uiEsc(item.lastError || status.text)}" aria-label="${uiEsc(status.text)}">${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}</span>
               <span class="card-facts" title="${uiEsc(facts)}">${uiEsc(facts)}</span>
             </div>
             ${bookmarkWarning}
@@ -5225,7 +5168,7 @@ code,
       const card = grid.querySelector(`[data-card-id="${item.uiKey}"]`);
       if (!card) continue;
       item.progressFillElement = card.querySelector(`[data-progress-fill="${item.uiKey}"]`);
-      item.progressStatusElement = card.querySelector(`[data-progress-text="${item.uiKey}"]`);
+      item.progressStatusElement = card.querySelector('.card-status');
       if (item.progressFillElement) {
         const pct = item.progressTotal > 0 ? Math.min(100, (item.progressLoaded || 0) / item.progressTotal * 100) : 0;
         item.progressFillElement.style.width = (item.status === 'downloading' ? pct : 0) + '%';

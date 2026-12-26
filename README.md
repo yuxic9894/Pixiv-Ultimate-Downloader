@@ -2,8 +2,14 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.9.1
+- **Version:** 0.9.2
 - **Primary target:** macOS Safari + Tampermonkey
+
+## v0.9.2 visual-only card status
+
+Image-manager cards now represent every status visually: the status icon retains its state color, queueing and fetching use the progress bar, and no “Fetching”, “Waiting” or “Failed” text labels remain in the card details or over the thumbnail. Image dimensions and file size remain on the same row as the status icon. Each status icon still keeps an accessible label and tooltip, and bookmark failure is shown as an icon-only warning with details on hover.
+
+图片管理器卡片的状态改为纯视觉表达：状态图标保留对应的颜色，等待与获取中通过底部进度条表示，不再在卡片详情或缩略图上显示“正在获取原图”“等待获取”“获取失败”等文字。宽高和文件大小继续与状态图标同行；状态图标仍保留可访问名称与悬停提示，收藏失败也改为仅含警告图标和悬停详情。
 
 ## v0.9.1 image-manager caption density
 
