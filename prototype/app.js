@@ -625,7 +625,7 @@
       <header class="panel-header">
         <span class="brand-mark">${icon('download')}</span>
         <div class="panel-brand">
-          <div class="panel-title"><strong>Pixiv Ultimate Downloader</strong><span class="panel-version">0.9.1</span></div>
+          <div class="panel-title"><strong>Pixiv Ultimate Downloader</strong><span class="panel-version">0.9.2</span></div>
         </div>
         <button class="icon-button" type="button" data-action="hide-panel" aria-label="隐藏下载器" title="隐藏下载器">${icon('minus')}</button>
       </header>
@@ -1100,7 +1100,7 @@
       };
     }
     if (item.status === 'queued') {
-      return { text: '等待获取原图', cls: '', icon: 'clock' };
+      return { text: '等待获取原图', cls: 'is-active', icon: 'clock' };
     }
     if (item.lastError) {
       return { text: '获取失败 · 可重新保存', cls: 'is-error', icon: 'circleAlert' };
@@ -1256,7 +1256,6 @@
     grid.innerHTML = visible.map((item) => {
       const locked = isLocked(item);
       const status = itemStatusInfo(item);
-      const compactStatus = item.status === 'saved' || (item.status === 'pending' && !item.lastError);
       const selected = Boolean(item.selected);
       const dims = item.width > 0 && item.height > 0
         ? `${item.width} × ${item.height} px`
@@ -1266,25 +1265,13 @@
       if (item.rating === 1) rating = '<span class="rating-badge">R-18</span>';
       if (item.rating === 2) rating = '<span class="rating-badge is-r18g">R-18G</span>';
 
-      let chip = '';
-      if (item.status === 'downloading') {
-        chip = `<span class="media-chip">${icon('loader', 'is-spinning')}获取中 ${Math.min(100, Math.round(item.progress || 0))}%</span>`;
-      } else if (item.status === 'queued') {
-        chip = `<span class="media-chip">${icon('clock')}等待获取</span>`;
-      } else if (item.status === 'pending' && item.lastError) {
-        chip = `<span class="media-chip is-error">${icon('circleAlert')}获取失败</span>`;
-      }
-
       const progress = (item.status === 'queued' || item.status === 'downloading')
         ? `<div class="media-progress" role="progressbar" aria-label="原图获取进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${item.status === 'downloading' ? Math.min(100, Math.round(item.progress || 0)) : 0}" aria-valuetext="${item.status === 'downloading' ? `${Math.round(item.progress || 0)}%` : '等待获取'}"><span data-progress-fill="${escapeHtml(item.id)}" style="width:${item.status === 'downloading' ? Math.min(100, item.progress || 0) : 0}%"></span></div>`
         : '';
 
       const bookmarkWarning = item.bookmarkError
-        ? `<span class="bookmark-warning" title="${escapeHtml(item.bookmarkError)}">${icon('bookmark')}收藏失败</span>`
+        ? `<span class="bookmark-warning" title="${escapeHtml(item.bookmarkError)}" aria-label="收藏失败">${icon('bookmark')}</span>`
         : '';
-      const statusAttributes = compactStatus
-        ? ` title="${escapeHtml(status.text)}" aria-label="${escapeHtml(status.text)}"`
-        : item.lastError ? ` title="${escapeHtml(item.lastError)}"` : '';
 
       return `
         <article class="art-card${selected ? ' is-selected' : ''}" data-card-id="${escapeHtml(item.id)}">
@@ -1296,14 +1283,13 @@
               <input class="input-check" type="checkbox" data-card-select="${escapeHtml(item.id)}" aria-label="${escapeHtml(`保留：${item.title}`)}"${selected ? ' checked' : ''}${locked ? ' disabled' : ''}>
             </label>
             ${rating}
-            ${chip}
             ${progress}
           </div>
           <div class="card-caption">
             <h3 class="card-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</h3>
             <div class="card-meta"><span class="card-author" title="${escapeHtml(item.artist)}">${escapeHtml(item.artist)}</span><span class="card-id">#${escapeHtml(item.id)} · ${item.page}/${item.pageCount}</span></div>
-            <div class="card-statusline${compactStatus ? ' is-compact' : ''}">
-              <span class="card-status ${status.cls}"${statusAttributes}>${icon(status.icon, status.spin ? 'is-spinning' : '')}${compactStatus ? '' : `<span>${escapeHtml(status.text)}</span>`}</span>
+            <div class="card-statusline">
+              <span class="card-status ${status.cls}" title="${escapeHtml(item.lastError || status.text)}" aria-label="${escapeHtml(status.text)}">${icon(status.icon, status.spin ? 'is-spinning' : '')}</span>
               <span class="card-facts" title="${escapeHtml(facts)}">${escapeHtml(facts)}</span>
             </div>
             ${bookmarkWarning}
@@ -1654,13 +1640,9 @@
     }
     const status = card.querySelector('.card-status');
     if (status) {
-      const label = status.querySelector('span');
-      if (label) label.textContent = `正在获取原图 · ${pct}%`;
-    }
-    const chip = card.querySelector('.media-chip');
-    if (chip) {
-      const textNode = Array.from(chip.childNodes).find((node) => node.nodeType === Node.TEXT_NODE);
-      if (textNode) textNode.nodeValue = `获取中 ${pct}%`;
+      const label = `正在获取原图 · ${pct}%`;
+      status.setAttribute('aria-label', label);
+      status.title = label;
     }
   }
 

@@ -1658,38 +1658,6 @@ code,
   transition: width 180ms linear;
 }
 
-.media-chip {
-  position: absolute;
-  bottom: 8px;
-  left: 8px;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 21px;
-  max-width: calc(100% - 16px);
-  padding: 0 6px;
-  border-radius: 5px;
-  background: rgba(16, 17, 20, 0.8);
-  color: #ffffff;
-  font-size: 10px;
-  font-weight: 550;
-  line-height: 1;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.media-chip .icon {
-  width: 11px;
-  height: 11px;
-  stroke-width: 2;
-}
-
-.media-chip.is-error {
-  background: var(--danger-fill);
-  color: #ffffff;
-}
-
 .card-caption {
   display: flex;
   flex: 1;
@@ -1742,21 +1710,17 @@ code,
 .card-statusline {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 2px 5px;
+  flex-wrap: nowrap;
+  gap: 6px;
   min-height: 17px;
   font-size: 10.5px;
   line-height: 16px;
 }
 
-.card-statusline.is-compact {
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-
 .card-status {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 4px;
   color: var(--text-2);
   font-weight: 550;
@@ -1781,23 +1745,15 @@ code,
 }
 
 .card-facts {
-  margin-left: auto;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.card-statusline.is-compact .card-facts {
   flex: 1 1 0;
   min-width: 0;
   margin-left: 0;
   overflow: hidden;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
   text-align: left;
   text-overflow: ellipsis;
-}
-
-.card-statusline.is-compact .card-status {
-  flex: none;
+  white-space: nowrap;
 }
 
 .bookmark-warning {
@@ -2521,11 +2477,6 @@ code,
 
   .card-title {
     font-size: 12px;
-  }
-
-  .card-facts {
-    flex-basis: 100%;
-    margin-left: 16px;
   }
 
   .check-grid {
