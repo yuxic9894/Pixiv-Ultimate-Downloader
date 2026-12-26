@@ -625,7 +625,7 @@
       <header class="panel-header">
         <span class="brand-mark">${icon('download')}</span>
         <div class="panel-brand">
-          <div class="panel-title"><strong>Pixiv Ultimate Downloader</strong><span class="panel-version">0.9.2</span></div>
+          <div class="panel-title"><strong>Pixiv Ultimate Downloader</strong><span class="panel-version">0.9.3</span></div>
         </div>
         <button class="icon-button" type="button" data-action="hide-panel" aria-label="隐藏下载器" title="隐藏下载器">${icon('minus')}</button>
       </header>
@@ -953,7 +953,12 @@
     return indexed.map((entry) => entry.item);
   }
 
-  const sameList = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
+  const sameList = (a, b) => {
+    if (!Array.isArray(a) || !Array.isArray(b)) return false;
+    const left = new Set(a);
+    const right = new Set(b);
+    return left.size === right.size && Array.from(left).every((value) => right.has(value));
+  };
 
   function activeFilterInfo() {
     const f = state.filters;

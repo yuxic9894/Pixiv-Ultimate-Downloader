@@ -7,7 +7,7 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.9.2
+// @version      0.9.3
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.9.2';
+  const VERSION = '0.9.3';
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -5267,7 +5267,12 @@ code,
   }
 
   function sameList(a, b) {
-    return a.length === b.length && a.every((value, index) => value === b[index]);
+    // Re-checking a checkbox appends its value to the state array. Compare
+    // membership instead of click order so a full selection counts as default.
+    if (!Array.isArray(a) || !Array.isArray(b)) return false;
+    const left = new Set(a);
+    const right = new Set(b);
+    return left.size === right.size && Array.from(left).every((value) => right.has(value));
   }
 
   function uiDefaultAdvancedFilters() {
