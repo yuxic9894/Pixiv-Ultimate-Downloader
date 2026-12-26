@@ -1,29 +1,3 @@
-## 0.8.19
-
-### 简体中文
-- 重设计下载面板与图片管理器的视觉样式，统一颜色、字体、圆角、边框和交互反馈。
-- 将收藏、并发、文件命名等设置收纳到可折叠区域；补充显示任务进度。
-- 图片管理器改为自适应缩略图网格，R-18 / R-18G 标识显示在缩略图右上角。
-- 保留现有下载、拾取、高级筛选、审核、自动收藏及队列逻辑。
-
-### 繁體中文
-- 重新設計下載面板與圖片管理器的視覺樣式，統一色彩、字體、圓角、邊框與互動回饋。
-- 將收藏、並發及檔案命名等設定收納至可摺疊區域，並補充顯示任務進度。
-- 圖片管理器改為自適應縮圖網格，R-18 / R-18G 標示顯示於縮圖右上角。
-- 保留既有下載、拾取、進階篩選、審核、自動收藏及佇列邏輯。
-
-### 日本語
-- ダウンロードパネルと画像管理画面のデザインを刷新し、色、文字、角丸、境界線、操作フィードバックを統一。
-- ブックマーク、並列数、ファイル名などの設定を折りたたみ可能な領域に整理し、タスク進捗表示を追加。
-- 画像管理画面をレスポンシブなサムネイルグリッドに変更し、R-18 / R-18G バッジを画像右上に表示。
-- ダウンロード、ピッカー、高度なフィルター、レビュー、自動ブックマーク、キューのロジックは維持。
-
-### English
-- Refresh the downloader panel and image manager with a unified macOS-inspired visual system.
-- Group bookmark, concurrency, and filename settings into a collapsible section and surface task progress.
-- Replace the image manager's horizontal cards with a responsive thumbnail grid; display R-18 / R-18G badges on thumbnails.
-- Preserve existing download, picker, advanced-filter, review, auto-bookmark, and queue logic.
-
 ## 0.8.18
 
 ### 简体中文
