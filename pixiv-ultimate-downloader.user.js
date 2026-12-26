@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Pixiv Ultimate Downloader
-// @name:zh-CN   Pixiv Ultimate Downloader（Safari 版）
-// @name:zh-TW   Pixiv Ultimate Downloader（Safari 版）
-// @name:ja      Pixiv Ultimate Downloader（Safari向け）
+// @name:zh-CN   Pixiv Ultimate Downloader
+// @name:zh-TW   Pixiv Ultimate Downloader
+// @name:ja      Pixiv Ultimate Downloader
 // @name:en      Pixiv Ultimate Downloader
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
