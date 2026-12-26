@@ -1,3 +1,21 @@
+## 0.9.1
+
+### 简体中文
+- 优化图片管理器卡片详情：对于“等待选择保存”和“已触发保存”等稳定状态，只保留左侧状态图标，不再显示重复文字。
+- 将图片宽高与文件大小移到状态图标同一行；等待获取、获取中、失败等需要说明的状态仍保留文字提示。
+
+### 繁體中文
+- 最佳化圖片管理器卡片詳情：對於「等待選擇儲存」和「已觸發儲存」等穩定狀態，只保留左側狀態圖示，不再顯示重複文字。
+- 將圖片寬高與檔案大小移到狀態圖示同一行；等待取得、取得中、失敗等需要說明的狀態仍保留文字提示。
+
+### 日本語
+- 画像マネージャーのカード詳細を調整：「保存の選択待ち」や「保存を開始済み」などの安定した状態では、左側の状態アイコンだけを残し、重複するテキストを表示しない。
+- 画像の幅・高さとファイルサイズを状態アイコンと同じ行に移動。取得待ち、取得中、失敗など説明が必要な状態には引き続きテキストを表示する。
+
+### English
+- Refine image-manager card details: stable states such as “Waiting for selection” and “Save triggered” now keep only the left status icon instead of repeating the state in text.
+- Move the image dimensions and file size onto the same line as the status icon; queued, fetching and failed states keep their explanatory text.
+
 ## 0.9.0
 
 ### 简体中文

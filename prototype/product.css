@@ -1749,6 +1749,11 @@ code,
   line-height: 16px;
 }
 
+.card-statusline.is-compact {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
 .card-status {
   display: inline-flex;
   align-items: center;
@@ -1780,6 +1785,19 @@ code,
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.card-statusline.is-compact .card-facts {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+.card-statusline.is-compact .card-status {
+  flex: none;
 }
 
 .bookmark-warning {

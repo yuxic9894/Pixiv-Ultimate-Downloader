@@ -2,8 +2,14 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.9.0
+- **Version:** 0.9.1
 - **Primary target:** macOS Safari + Tampermonkey
+
+## v0.9.1 image-manager caption density
+
+In the image manager, saved and ready-to-save cards now keep only their status icon and show the image dimensions and file size immediately beside it on the same line. Queued, fetching and failed states keep their explanatory text. The icon retains an accessible label and tooltip.
+
+图片管理器中的“等待选择保存”和“已触发保存”卡片只保留左侧状态图标，图片宽高和文件大小紧跟在图标同一行显示；等待获取、获取中及失败等需要说明的状态仍保留文字。状态图标保留可访问名称与悬停提示。
 
 ## v0.9.0 interface redesign
 
