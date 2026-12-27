@@ -697,9 +697,9 @@
       </div>
     </section>
 
-    <button class="launcher" id="launcher" type="button" data-action="show-panel" aria-label="打开下载器" hidden>
+    <button class="launcher" id="launcher" type="button" data-action="show-panel" aria-label="Pixiv 下载器" hidden>
       <span class="brand-mark">${icon('download')}</span>
-      <span class="launcher-label">打开下载器</span>
+      <span class="launcher-label">Pixiv 下载器</span>
       <span class="launcher-meta" id="launcher-meta"></span>
     </button>
 
@@ -1032,7 +1032,7 @@
     const node = $('#launcher-meta');
     node.textContent = meta.join(' · ');
     node.dataset.tone = state.failed > 0 ? 'danger' : (state.pickerActive || state.activeIds.length || state.queueIds.length) ? 'accent' : '';
-    const label = `打开下载器${meta.length ? `，${meta.join('，')}` : ''}`;
+    const label = `Pixiv 下载器${meta.length ? `，${meta.join('，')}` : ''}`;
     launcher.setAttribute('aria-label', label);
   }
 
