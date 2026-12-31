@@ -117,7 +117,7 @@
   const state = {
     queue: [], active: 0, done: 0, failed: 0, skipped: 0, paused: false,
     seen: new Set(), reading: new Set(), pendingSave: [], reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
-    manualSaveButton: null, reviewList: null, autoBookmark: true, bookmarkPrivate: true, panel: null, status: null, progress: null,
+    manualSaveButton: null, reviewList: null, autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false, panel: null, status: null, progress: null,
     log: null, language: LANGUAGE, observer: null, running: false, maxConcurrent: DEFAULT_CONCURRENT,
     previewRail: null, reviewModal: null, reviewGrid: null, reviewFilter: 'all', reviewSort: 'added-desc', logBody: null,
     pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null, pickerStyleBackup: new WeakMap(),
@@ -140,8 +140,9 @@
   else if (!isSafariBrowser()) state.maxConcurrent = 4;
   if (typeof savedSettings.filenameTemplate === 'string' && savedSettings.filenameTemplate.trim() && savedSettings.filenameTemplate !== '{artist} - {title} - {id}{pageSuffix}') state.filenameTemplate = savedSettings.filenameTemplate;
   else state.filenameTemplate = '{artist}_{id}_p{page}';
+  if (typeof savedSettings.autoDownloadOnLike === 'boolean') state.autoDownloadOnLike = savedSettings.autoDownloadOnLike;
   function persistSettings() {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ maxConcurrent: state.maxConcurrent, filenameTemplate: state.filenameTemplate })); } catch { /* storage may be unavailable */ }
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ maxConcurrent: state.maxConcurrent, filenameTemplate: state.filenameTemplate, autoDownloadOnLike: state.autoDownloadOnLike })); } catch { /* storage may be unavailable */ }
   }
 
   const BLOB_CACHE_MAX_ITEMS = 8;
@@ -708,12 +709,19 @@
       const token = await getPixivCsrfToken();
       if (!token) throw new Error('Pixiv CSRF Token 为空');
       const data = await fetchWithAbortTimeout(FETCH_TIMEOUT_MS, async (signal) => {
-        const response = await fetch('/ajax/illusts/bookmarks/add', {
-          method: 'POST', credentials: 'same-origin',
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json; charset=utf-8', 'x-csrf-token': token },
-          body: JSON.stringify({ illust_id: task.id, restrict: state.bookmarkPrivate ? 1 : 0, comment: '', tags: [] }),
-          signal,
-        });
+        likeHookSuppressDepth += 1;
+        let responsePromise;
+        try {
+          responsePromise = fetch('/ajax/illusts/bookmarks/add', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json; charset=utf-8', 'x-csrf-token': token },
+            body: JSON.stringify({ illust_id: task.id, restrict: state.bookmarkPrivate ? 1 : 0, comment: '', tags: [] }),
+            signal,
+          });
+        } finally {
+          likeHookSuppressDepth -= 1;
+        }
+        const response = await responsePromise;
         if (!response.ok) {
           const detail = await response.text().catch(() => '');
           throw new Error('收藏请求 HTTP ' + response.status + (detail ? '：' + detail.slice(0, 180) : ''));
@@ -740,6 +748,206 @@
       log('[收藏失败] 作品 ' + task.id + '：' + reason, 'error');
       if (ui.panel && (!item || item.status !== 'removed')) uiRenderReviewList();
     });
+  }
+
+  let likeHookSuppressDepth = 0;
+  const likeAutoInFlight = new Set();
+
+  function likeBookmarkPath(url) {
+    if (typeof url !== 'string' || !url) return false;
+    try {
+      const pathname = new URL(url, location.href).pathname.replace(/\/+$/, '');
+      return pathname === '/ajax/illusts/bookmarks/add';
+    } catch { return false; }
+  }
+
+  function likeBookmarkRequestInfo(input, init) {
+    const method = String(init?.method || (input && typeof input === 'object' && typeof input.method === 'string' ? input.method : 'GET')).toUpperCase();
+    if (method !== 'POST') return null;
+    const url = typeof input === 'string'
+      ? input
+      : (typeof URL !== 'undefined' && input instanceof URL ? input.href : (input && typeof input === 'object' && typeof input.url === 'string' ? input.url : ''));
+    if (!likeBookmarkPath(url)) return null;
+    return { input, init: init || null };
+  }
+
+  function extractIllustIdValue(raw) {
+    if (raw == null) return null;
+    if (typeof raw === 'number' || typeof raw === 'string') {
+      const text = String(raw).trim();
+      return /^\d+$/.test(text) ? text : null;
+    }
+    if (typeof raw === 'object') {
+      for (const key of ['illust_id', 'illustId', 'illustID']) {
+        if (raw[key] != null) return extractIllustIdValue(raw[key]);
+      }
+    }
+    return null;
+  }
+
+  function extractIllustIdFromBody(body) {
+    if (body == null) return null;
+    if (typeof body === 'string') {
+      try { return extractIllustIdValue(JSON.parse(body)); } catch { /* try form encoding */ }
+      try {
+        const params = new URLSearchParams(body);
+        return extractIllustIdValue(params.get('illust_id') ?? params.get('illustId'));
+      } catch { return null; }
+    }
+    if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+      return extractIllustIdValue(body.get('illust_id') ?? body.get('illustId'));
+    }
+    if (typeof FormData !== 'undefined' && body instanceof FormData) {
+      return extractIllustIdValue(body.get('illust_id') ?? body.get('illustId'));
+    }
+    if (typeof body === 'object' && typeof body.get !== 'function' && typeof body.byteLength !== 'number' && typeof body.size !== 'number') {
+      return extractIllustIdValue(body);
+    }
+    return null;
+  }
+
+  function resolveLikeIllustId(input, init) {
+    try {
+      const body = init?.body;
+      if (body != null) {
+        if (typeof body === 'string'
+          || (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams)
+          || (typeof FormData !== 'undefined' && body instanceof FormData)
+          || (typeof body === 'object' && typeof body.get !== 'function' && typeof body.byteLength !== 'number' && typeof body.size !== 'number')) {
+          return Promise.resolve(extractIllustIdFromBody(body));
+        }
+        if (typeof Blob !== 'undefined' && body instanceof Blob && typeof body.text === 'function') {
+          return body.text().then((text) => extractIllustIdFromBody(text), () => null);
+        }
+        if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
+          try {
+            const view = body instanceof ArrayBuffer ? new Uint8Array(body) : new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+            return Promise.resolve(extractIllustIdFromBody(new TextDecoder().decode(view)));
+          } catch { return Promise.resolve(null); }
+        }
+        return Promise.resolve(null);
+      }
+      if (input && typeof input === 'object' && typeof input.clone === 'function' && typeof input.text === 'function') {
+        return input.clone().text().then((text) => extractIllustIdFromBody(text), () => null);
+      }
+    } catch { /* ignore */ }
+    return Promise.resolve(null);
+  }
+
+  function likeResponseAccepted(response) {
+    try {
+      if (typeof response.clone !== 'function') return Promise.resolve(true);
+      const clone = response.clone();
+      if (typeof clone.json !== 'function') return Promise.resolve(true);
+      return clone.json().then((data) => !(data && (data.error || data.body?.error)), () => true);
+    } catch { return Promise.resolve(true); }
+  }
+
+  function handleUserBookmarkLike(rawId) {
+    const id = String(rawId ?? '').trim();
+    if (!/^\d+$/.test(id) || !state.autoDownloadOnLike || likeAutoInFlight.has(id)) return;
+    likeAutoInFlight.add(id);
+    state.bookmarked.add(id);
+    (async () => {
+      try {
+        const existing = state.reviewItems.find(item => String(item.id) === id);
+        if (existing) {
+          log(u('likeAutoSkipped', { id }), 'info');
+          return;
+        }
+        const added = await readAndEnqueue(id);
+        const items = Array.isArray(added) ? added.filter(Boolean) : [];
+        if (!items.length) return;
+        for (const item of items) {
+          item.alreadyBookmarked = true;
+          item.bookmarkError = null;
+        }
+        state.bookmarked.add(id);
+        log(u('likeAutoAdded', { id }), 'success');
+        await manualSavePending(items);
+      } catch (error) {
+        log(u('likeAutoFailed', { id, reason: error?.message || String(error) }), 'error');
+      } finally {
+        likeAutoInFlight.delete(id);
+      }
+    })();
+  }
+
+  function installLikeBookmarkHook() {
+    const hookTargets = [];
+    try { if (typeof window !== 'undefined') hookTargets.push(window); } catch { /* ignore */ }
+    try { if (typeof unsafeWindow !== 'undefined' && unsafeWindow && !hookTargets.includes(unsafeWindow)) hookTargets.push(unsafeWindow); } catch { /* ignore */ }
+    for (const target of hookTargets) {
+      try {
+        const currentFetch = target.fetch;
+        if (typeof currentFetch === 'function' && !currentFetch.__pudLikeFetchHook) {
+          const originalFetch = currentFetch;
+          const wrappedFetch = function (...args) {
+            const result = originalFetch.apply(this, args);
+            try {
+              if (likeHookSuppressDepth === 0 && state.autoDownloadOnLike) {
+                const request = likeBookmarkRequestInfo(args[0], args[1]);
+                if (request) {
+                  Promise.resolve(result).then((response) => {
+                    if (!response || !response.ok) return null;
+                    return likeResponseAccepted(response).then((accepted) => {
+                      if (!accepted) return null;
+                      return resolveLikeIllustId(request.input, request.init).then((id) => {
+                        if (id) handleUserBookmarkLike(id);
+                      });
+                    });
+                  }).catch(() => {});
+                }
+              }
+            } catch { /* never break page fetch */ }
+            return result;
+          };
+          wrappedFetch.__pudLikeFetchHook = true;
+          target.fetch = wrappedFetch;
+        }
+      } catch { /* ignore */ }
+      try {
+        const proto = target.XMLHttpRequest && target.XMLHttpRequest.prototype;
+        if (proto && typeof proto.open === 'function' && typeof proto.send === 'function' && !proto.open.__pudLikeXhrHook) {
+          const rawOpen = proto.open;
+          const rawSend = proto.send;
+          const openWrapper = function (method, url, ...rest) {
+            try {
+              this.__pudLikeRequest = { method: String(method || 'GET').toUpperCase(), url: String(url ?? '') };
+            } catch { /* ignore */ }
+            return rawOpen.call(this, method, url, ...rest);
+          };
+          openWrapper.__pudLikeXhrHook = true;
+          proto.open = openWrapper;
+          proto.send = function (body) {
+            try {
+              const info = this.__pudLikeRequest;
+              if (info && info.method === 'POST' && info.url && likeBookmarkPath(info.url) && likeHookSuppressDepth === 0 && state.autoDownloadOnLike) {
+                const xhr = this;
+                const payload = body;
+                xhr.addEventListener('load', () => {
+                  try {
+                    if (xhr.status < 200 || xhr.status >= 300) return;
+                    let accepted = true;
+                    if (xhr.responseType === '' || xhr.responseType === 'text') {
+                      try {
+                        const data = JSON.parse(xhr.responseText);
+                        if (data && (data.error || data.body?.error)) accepted = false;
+                      } catch { /* non-JSON success body */ }
+                    }
+                    if (!accepted) return;
+                    resolveLikeIllustId(null, { body: payload }).then((id) => {
+                      if (id) handleUserBookmarkLike(id);
+                    });
+                  } catch { /* ignore */ }
+                });
+              }
+            } catch { /* ignore */ }
+            return rawSend.call(this, body);
+          };
+        }
+      } catch { /* ignore */ }
+    }
   }
 
   function triggerNativeSave(item, { deferRender = false } = {}) {
@@ -773,8 +981,10 @@
     }
   }
 
-  async function manualSavePending() {
-    const selected = state.pendingSave.filter(entry => entry.selected && (entry.status === 'pending' || entry.status === 'saved'));
+  async function manualSavePending(items) {
+    const selected = Array.isArray(items)
+      ? items.filter(entry => entry && (entry.status === 'pending' || entry.status === 'saved'))
+      : state.pendingSave.filter(entry => entry.selected && (entry.status === 'pending' || entry.status === 'saved'));
     if (!selected.length) return log('[保存] 请先勾选至少一张要保存的图片。');
     let started = 0;
     const cached = [];
@@ -1042,6 +1252,7 @@
 
   function enqueueReview(tasks) {
     let added = 0, skipped = 0;
+    const addedItems = [];
     for (const task of tasks) {
       if (!task?.url) { skipped += 1; continue; }
       const existing = state.reviewItems.find((item) => item.url === task.url);
@@ -1059,26 +1270,29 @@
       const item = { ...task, addedAt: Date.now(), previewUrl: task.thumbnailUrl || task.url, blob: null, selected: true, status: 'pending', lastError: null, bookmarkError: null };
       state.pendingSave.push(item);
       state.reviewItems.push(item);
+      addedItems.push(item);
       added += 1;
     }
     log('已将 ' + added + ' 张图片加入审核清单；仅读取缩略图，尚未请求原图。' + (skipped ? '（跳过重复项 ' + skipped + ' 个）' : ''), 'info');
     renderSaveQueue();
     notifyPickerReviewChanged();
+    return addedItems;
   }
 
 
   async function readAndEnqueue(id) {
     if (state.reading.has(id)) {
       log('作品 ' + id + ' 正在读取，已忽略重复请求。');
-      return;
+      return [];
     }
     state.reading.add(id);
     try {
       const tasks = await getArtworkTasks(id);
       log('作品 ' + id + ' 信息读取完成，共 ' + tasks.length + ' 页。');
-      enqueueReview(tasks);
+      return enqueueReview(tasks);
     } catch (error) {
       log(t('readFailed', { id, reason: error.message }), 'error');
+      return [];
     } finally {
       state.reading.delete(id);
     }
@@ -4529,6 +4743,14 @@ code,
       autoBookmark: '保存成功后自动收藏作品',
       privateBookmark: '使用私密收藏（推荐）',
       bookmarkHelp: '私密设置仅在自动收藏开启时生效；自动收藏偏好为本次页面会话状态。',
+      autoDownloadOnLike: '点赞时自动收藏并下载',
+      autoDownloadOnLikeHelp: '在 Pixiv 上点赞/收藏作品时，自动加入清单并保存原图。',
+      likeAutoAdded: '[点赞] 已自动加入并开始下载作品 {id}',
+      likeAutoSkipped: '[点赞] 作品 {id} 已在清单中，跳过自动下载。',
+      likeAutoFailed: '[点赞] 自动下载作品 {id} 失败：{reason}',
+      likeSettingOn: '[设置] 点赞时自动收藏并下载已开启。',
+      likeSettingOff: '[设置] 点赞时自动收藏并下载已关闭。',
+      settingsLikeAuto: '点赞自动下载',
       concurrency: '下载并发数',
       concurrencyOption: '{n} 路',
       safariConcurrencyHelp: 'Safari 实际最多同时获取 2 张图片。并发数保存在本机。',
@@ -4723,6 +4945,14 @@ code,
       autoBookmark: '儲存成功後自動收藏作品',
       privateBookmark: '使用私密收藏（推薦）',
       bookmarkHelp: '私密設定僅在自動收藏開啟時生效；自動收藏偏好為本次頁面工作階段狀態。',
+      autoDownloadOnLike: '按讚時自動收藏並下載',
+      autoDownloadOnLikeHelp: '在 Pixiv 上按讚/收藏作品時，自動加入清單並儲存原圖。',
+      likeAutoAdded: '[按讚] 已自動加入並開始下載作品 {id}',
+      likeAutoSkipped: '[按讚] 作品 {id} 已在清單中，略過自動下載。',
+      likeAutoFailed: '[按讚] 自動下載作品 {id} 失敗：{reason}',
+      likeSettingOn: '[設定] 按讚時自動收藏並下載已開啟。',
+      likeSettingOff: '[設定] 按讚時自動收藏並下載已關閉。',
+      settingsLikeAuto: '按讚自動下載',
       concurrency: '下載並行數',
       concurrencyOption: '{n} 路',
       safariConcurrencyHelp: 'Safari 實際最多同時取得 2 張圖片。並行數儲存在本機。',
@@ -4917,6 +5147,14 @@ code,
       autoBookmark: '保存成功後に作品を自動ブックマーク',
       privateBookmark: '非公開でブックマーク（推奨）',
       bookmarkHelp: '非公開設定は自動ブックマークが有効な場合のみ適用されます。自動ブックマークの設定はこのページを開いている間だけ保持されます。',
+      autoDownloadOnLike: 'いいね時に自動ブックマークしてダウンロード',
+      autoDownloadOnLikeHelp: 'Pixiv で作品にいいね（ブックマーク）すると、自動でリストに追加してオリジナル画像を保存します。',
+      likeAutoAdded: '[いいね] 作品 {id} を自動で追加し、ダウンロードを開始しました',
+      likeAutoSkipped: '[いいね] 作品 {id} はリストに追加済みのため、自動ダウンロードをスキップしました。',
+      likeAutoFailed: '[いいね] 作品 {id} の自動ダウンロードに失敗：{reason}',
+      likeSettingOn: '[設定] いいね時の自動ブックマークとダウンロードを有効にしました。',
+      likeSettingOff: '[設定] いいね時の自動ブックマークとダウンロードを無効にしました。',
+      settingsLikeAuto: 'いいね自動DL',
       concurrency: 'ダウンロード並列数',
       concurrencyOption: '{n} 並列',
       safariConcurrencyHelp: 'Safari では実際に最大 2 枚まで同時取得します。並列数はこの端末に保存されます。',
@@ -5111,6 +5349,14 @@ code,
       autoBookmark: 'Automatically bookmark after a successful save',
       privateBookmark: 'Use private bookmarks (recommended)',
       bookmarkHelp: 'The private option applies only when auto-bookmark is on. Auto-bookmark and privacy preferences last for this page session.',
+      autoDownloadOnLike: 'Auto-bookmark and download when liking',
+      autoDownloadOnLikeHelp: 'When you like (bookmark) an artwork on Pixiv, add it to the list and save the original automatically.',
+      likeAutoAdded: '[Like] Added and started downloading artwork {id}',
+      likeAutoSkipped: '[Like] Artwork {id} is already in the list; skipped auto-download.',
+      likeAutoFailed: '[Like] Failed to auto-download artwork {id}: {reason}',
+      likeSettingOn: '[Settings] Auto-bookmark and download on like enabled.',
+      likeSettingOff: '[Settings] Auto-bookmark and download on like disabled.',
+      settingsLikeAuto: 'Like auto-download',
       concurrency: 'Download concurrency',
       concurrencyOption: '{n}',
       safariConcurrencyHelp: 'Safari fetches at most 2 images at once in practice. Concurrency is stored on this device.',
@@ -5472,6 +5718,10 @@ code,
                   <p class="helper setting-helper">${uiEsc(u('bookmarkHelp'))}</p>
                 </div>
                 <div class="setting-field">
+                  <label class="check-row"><input class="input-check" type="checkbox" id="ui-setting-like" data-setting="autoDownloadOnLike"><span>${uiEsc(u('autoDownloadOnLike'))}</span></label>
+                  <p class="helper setting-helper">${uiEsc(u('autoDownloadOnLikeHelp'))}</p>
+                </div>
+                <div class="setting-field">
                   <div class="setting-field-top">
                     <label for="ui-setting-concurrency">${uiEsc(u('concurrency'))}</label>
                     <select class="select-control" id="ui-setting-concurrency" data-setting="maxConcurrent">
@@ -5688,6 +5938,7 @@ code,
       settingsContent: get('ui-settings-content'),
       autoBookmarkCheck: get('ui-setting-auto'),
       privateBookmarkCheck: get('ui-setting-private'),
+      autoDownloadOnLikeCheck: get('ui-setting-like'),
       concurrencySelect: get('ui-setting-concurrency'),
       templateInput: get('ui-setting-template'),
       logTrigger: get('ui-log-trigger'),
@@ -5854,6 +6105,7 @@ code,
     if (!ui.panel) return;
     ui.autoBookmarkCheck.checked = state.autoBookmark;
     ui.privateBookmarkCheck.checked = state.bookmarkPrivate;
+    ui.autoDownloadOnLikeCheck.checked = state.autoDownloadOnLike;
     ui.concurrencySelect.value = String(state.maxConcurrent);
     ui.templateInput.value = state.filenameTemplate;
     ui.sortSelect.value = state.reviewSort;
@@ -5962,7 +6214,9 @@ code,
     const privacy = state.autoBookmark
       ? (state.bookmarkPrivate ? u('privacyPrivate') : u('privacyPublic'))
       : u('autoBookmarkOff');
-    ui.settingsSummary.textContent = u('settingsSummary', { concurrency: state.maxConcurrent, privacy });
+    let summary = u('settingsSummary', { concurrency: state.maxConcurrent, privacy });
+    if (state.autoDownloadOnLike) summary += ' · ' + u('settingsLikeAuto');
+    ui.settingsSummary.textContent = summary;
   }
 
   function uiRenderLauncher() {
@@ -7323,6 +7577,11 @@ code,
       state.bookmarkPrivate = target.checked;
       log('[设置] 收藏可见性：' + (state.bookmarkPrivate ? '私密' : '公开') + '。');
       uiRenderSettingsSummary();
+    } else if (setting === 'autoDownloadOnLike') {
+      state.autoDownloadOnLike = target.checked;
+      persistSettings();
+      log(state.autoDownloadOnLike ? u('likeSettingOn') : u('likeSettingOff'), 'info');
+      uiRenderSettingsSummary();
     } else if (setting === 'maxConcurrent') {
       state.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT_LIMIT, Number(target.value) || DEFAULT_CONCURRENT));
       persistSettings();
@@ -7419,6 +7678,7 @@ code,
   }
 
   state.language = LANGUAGE;
+  installLikeBookmarkHook();
   window.addEventListener('pagehide', clearBlobCache);
 
   boot();
