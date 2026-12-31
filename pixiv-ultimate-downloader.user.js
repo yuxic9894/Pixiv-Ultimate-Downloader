@@ -6796,9 +6796,10 @@ code,
 
   function uiFocusable(container) {
     return Array.from(container.querySelectorAll(
-      'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]',
     )).filter((element) => (
-      !element.closest('[hidden]')
+      element.tabIndex >= 0
+      && !element.closest('[hidden]')
       && !element.closest('[inert]')
       && element.getClientRects().length > 0
     ));
@@ -6806,7 +6807,7 @@ code,
 
   function uiOpenManager(targetId = null, opener = null) {
     if (!ui.managerOverlay || !ui.managerOverlay.hidden) {
-      if (targetId) uiFocusManagerCard(targetId, true);
+      if (targetId) uiRevealManagerTarget(targetId);
       return;
     }
     ui.managerReturnFocus = opener || ui.shadow.activeElement;
@@ -6814,18 +6815,36 @@ code,
     ui.managerOverlay.inert = false;
     uiSetBackgroundInert(true);
     uiRenderManager();
-    if (targetId) uiFocusManagerCard(targetId, true);
+    if (targetId) uiRevealManagerTarget(targetId);
     else uiFocus(ui.managerDialog);
   }
 
-  function uiFocusManagerCard(id, scroll = false) {
-    const card = ui.shadow.querySelector(`[data-card-id="${id}"]`);
-    if (!card) {
+  function uiRevealManagerTarget(id) {
+    const item = uiItemByKey(id);
+    if (!item) {
       uiFocus(ui.managerDialog);
-      return;
+      return false;
     }
+    if (uiFocusManagerCard(id, true)) return true;
+    state.reviewFilter = 'all';
+    state.reviewAdvancedFilters = uiDefaultAdvancedFilters();
+    uiSyncFilterControls();
+    uiRenderManager();
+    if (uiFocusManagerCard(id, true)) return true;
+    uiFocus(ui.managerDialog);
+    return false;
+  }
+
+  function uiFocusManagerCard(id, scroll = false) {
+    const key = String(id);
+    let card = ui.gridCards && ui.gridCards.get(key);
+    if (!card || !card.isConnected) card = ui.shadow.querySelector(`[data-card-id="${uiCssEsc(key)}"]`);
+    if (!card) return false;
     if (scroll) card.scrollIntoView({ block: 'nearest' });
-    uiFocus(card.querySelector('.media-button'));
+    const button = card.querySelector('.media-button');
+    if (!button) return false;
+    uiFocus(button);
+    return true;
   }
 
   function uiCloseManager(restoreFocus = true) {
@@ -6942,21 +6961,32 @@ code,
   function uiSyncPreviewFilmstrip() {
     const track = ui.previewFilmstripTrack;
     if (!track) return;
-    let activeButton = null;
-    for (const button of track.querySelectorAll('.preview-thumb')) {
-      const current = button.dataset.id === ui.previewItemId;
-      button.classList.toggle('is-current', current);
-      if (current) {
-        button.setAttribute('aria-current', 'true');
-        activeButton = button;
-      } else {
-        button.removeAttribute('aria-current');
+    const map = ui.previewThumbMap;
+    const previous = ui.previewFilmstripActive;
+    const next = (ui.previewItemId && map) ? (map.get(ui.previewItemId) || null) : null;
+    if (previous && previous !== next) {
+      previous.classList.remove('is-current');
+      previous.removeAttribute('aria-current');
+      if (previous.tabIndex !== -1) previous.tabIndex = -1;
+    }
+    if (next) {
+      if (!next.classList.contains('is-current')) next.classList.add('is-current');
+      if (next.getAttribute('aria-current') !== 'true') next.setAttribute('aria-current', 'true');
+      if (next.tabIndex !== 0) next.tabIndex = 0;
+    }
+    let stop = next;
+    if (!stop) {
+      const first = track.querySelector('.preview-thumb');
+      if (first) {
+        if (first.tabIndex !== 0) first.tabIndex = 0;
+        stop = first;
       }
     }
-    if (activeButton && activeButton !== ui.previewFilmstripActive) {
-      uiScrollPreviewThumb(activeButton);
-    }
-    ui.previewFilmstripActive = activeButton;
+    const previousStop = ui.previewFilmstripTabStop;
+    if (previousStop && previousStop !== stop && previousStop.isConnected && previousStop.tabIndex !== -1) previousStop.tabIndex = -1;
+    ui.previewFilmstripTabStop = stop;
+    if (next && next !== previous) uiScrollPreviewThumb(next);
+    ui.previewFilmstripActive = next;
   }
 
   function uiRenderPreviewFilmstrip(visible) {
@@ -6968,17 +6998,21 @@ code,
       hadFocus = Boolean(ui.previewFilmstrip && ui.previewFilmstrip.contains(ui.shadow.activeElement));
       ui.previewFilmstripSignature = signature;
       ui.previewFilmstripActive = null;
+      ui.previewFilmstripTabStop = null;
       track.innerHTML = visible.map((item, index) => `
-        <button class="preview-thumb" type="button" data-action="preview-jump" data-id="${uiEsc(uiItemKey(item))}" aria-label="${uiEsc(u('previewThumbAria', { index: index + 1, title: item.title }))}" title="${uiEsc(item.title)}">
+        <button class="preview-thumb" type="button" data-action="preview-jump" data-id="${uiEsc(uiItemKey(item))}" tabindex="-1" aria-label="${uiEsc(u('previewThumbAria', { index: index + 1, title: item.title }))}" title="${uiEsc(item.title)}">
           <img src="${uiEsc(item.previewUrl || item.url)}" alt="" loading="lazy" decoding="async">
         </button>
       `).join('');
+      const map = new Map();
+      for (const button of track.children) map.set(button.dataset.id, button);
+      ui.previewThumbMap = map;
     }
     if (ui.previewFilmstrip) ui.previewFilmstrip.hidden = visible.length === 0;
     uiSyncPreviewFilmstrip();
     if (hadFocus) {
-      const replacement = track.querySelector('[aria-current="true"]') || track.querySelector('.preview-thumb');
-      uiFocus(replacement || ui.previewDialog);
+      const replacement = ui.previewFilmstripActive || ui.previewFilmstripTabStop || ui.previewDialog;
+      uiFocus(replacement);
     }
   }
 
@@ -7008,7 +7042,7 @@ code,
     uiPopulatePreview(item);
     uiUpdatePreviewNav();
     if (options.focusThumb || focusWasThumb) {
-      const active = ui.previewFilmstripTrack && ui.previewFilmstripTrack.querySelector('[aria-current="true"]');
+      const active = ui.previewFilmstripActive || ui.previewFilmstripTabStop;
       if (active) uiFocus(active);
     }
   }
@@ -7055,6 +7089,8 @@ code,
     ui.previewItemId = null;
     ui.previewFilmstripSignature = '';
     ui.previewFilmstripActive = null;
+    ui.previewFilmstripTabStop = null;
+    ui.previewThumbMap = new Map();
     if (ui.previewFilmstripTrack) ui.previewFilmstripTrack.replaceChildren();
     ui.managerOverlay.inert = false;
     if (ui.previewObjectUrl) uiReleasePreviewBlob();
@@ -7349,6 +7385,17 @@ code,
         uiStepPreview(1);
         return;
       }
+      if (event.key === 'Home' || event.key === 'End') {
+        const active = ui.shadow.activeElement;
+        if (active && active.classList && active.classList.contains('preview-thumb')) {
+          const visible = getFilteredReviewItems();
+          if (visible.length) {
+            event.preventDefault();
+            uiSelectPreviewItem(visible[event.key === 'Home' ? 0 : visible.length - 1], { focusThumb: true });
+          }
+          return;
+        }
+      }
     }
     if (event.key !== 'Tab') return;
     const focusable = uiFocusable(top);
@@ -7375,12 +7422,7 @@ code,
   window.addEventListener('pagehide', clearBlobCache);
 
   boot();
-  let lastUrl = location.href;
   setInterval(() => {
-    if (location.href !== lastUrl) {
-      lastUrl = location.href;
-      log(t('nav', { path: location.pathname }), 'info');
-    }
     if (!document.getElementById('pud-root') || state.observerBody !== document.body) {
       state.panel = null;
       boot();
