@@ -5085,7 +5085,7 @@ code,
 
 /* Batch bookmark dialog */
 
-.bookmark-overlay {
+.overlay.bookmark-overlay {
   z-index: 36;
 }
 
