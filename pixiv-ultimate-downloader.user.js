@@ -59,6 +59,8 @@
   const UGOIRA_GIF_MAX_SIZES = [0, 1080, 720, 480];
   const DEFAULT_UGOIRA_GIF_MAX_SIZE = 0;
   const UGOIRA_GIF_MAX_COLORS = 256;
+  const DOWNLOAD_SIZE_VALUES = ['original', 'regular'];
+  const DEFAULT_DOWNLOAD_SIZE = 'original';
   const REVIEW_SORT_VALUES = ['added-desc', 'added-asc', 'artist', 'id', 'page', 'filename'];
   const REVIEW_FILTER_VALUES = ['all', 'pending', 'saved'];
   const REVIEW_VIEW_VALUES = ['flat', 'grouped'];
@@ -90,6 +92,7 @@
     autoCollectLimit: DEFAULT_AUTO_COLLECT_LIMIT,
     templateSubfolders: false,
     ugoiraMode: DEFAULT_UGOIRA_MODE, ugoiraGifMaxSize: DEFAULT_UGOIRA_GIF_MAX_SIZE,
+    downloadSize: DEFAULT_DOWNLOAD_SIZE,
     downloadHistory: new Map(), sessionSavedIds: new Set(),
     log: null, language: LANGUAGE, languageSetting: DEFAULT_LANGUAGE, theme: DEFAULT_THEME, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
     panelCorner: DEFAULT_PANEL_CORNER, hotkeyEnabled: true,
@@ -134,6 +137,7 @@
   if (typeof savedSettings.autoCollectLimit === 'number' && AUTO_COLLECT_LIMITS.includes(savedSettings.autoCollectLimit)) state.autoCollectLimit = savedSettings.autoCollectLimit;
   if (UGOIRA_MODES.includes(savedSettings.ugoiraMode)) state.ugoiraMode = savedSettings.ugoiraMode;
   if (typeof savedSettings.ugoiraGifMaxSize === 'number' && UGOIRA_GIF_MAX_SIZES.includes(savedSettings.ugoiraGifMaxSize)) state.ugoiraGifMaxSize = savedSettings.ugoiraGifMaxSize;
+  if (DOWNLOAD_SIZE_VALUES.includes(savedSettings.downloadSize)) state.downloadSize = savedSettings.downloadSize;
   if (REVIEW_FILTER_VALUES.includes(savedSettings.reviewFilter)) state.reviewFilter = savedSettings.reviewFilter;
   if (REVIEW_SORT_VALUES.includes(savedSettings.reviewSort)) state.reviewSort = savedSettings.reviewSort;
   if (REVIEW_VIEW_VALUES.includes(savedSettings.reviewView)) state.reviewView = savedSettings.reviewView;
@@ -145,6 +149,7 @@
   if (state.languageSetting !== 'auto') LANGUAGE = state.languageSetting;
   const savedPanelCornerInvalid = savedSettings.panelCorner !== undefined && !PANEL_CORNER_VALUES.includes(savedSettings.panelCorner);
   const savedHotkeyInvalid = savedSettings.hotkeyEnabled !== undefined && typeof savedSettings.hotkeyEnabled !== 'boolean';
+  const savedDownloadSizeInvalid = savedSettings.downloadSize !== undefined && !DOWNLOAD_SIZE_VALUES.includes(savedSettings.downloadSize);
   state.panelCorner = PANEL_CORNER_VALUES.includes(savedSettings.panelCorner) ? savedSettings.panelCorner : DEFAULT_PANEL_CORNER;
   state.hotkeyEnabled = typeof savedSettings.hotkeyEnabled === 'boolean' ? savedSettings.hotkeyEnabled : true;
   function persistSettings() {
@@ -160,6 +165,7 @@
         autoCollectLimit: state.autoCollectLimit,
         ugoiraMode: state.ugoiraMode,
         ugoiraGifMaxSize: state.ugoiraGifMaxSize,
+        downloadSize: state.downloadSize,
         reviewFilter: state.reviewFilter,
         reviewSort: state.reviewSort,
         reviewView: state.reviewView,
@@ -171,7 +177,7 @@
       }));
     } catch { /* storage may be unavailable */ }
   }
-  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid || savedPanelCornerInvalid || savedHotkeyInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
+  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid || savedPanelCornerInvalid || savedHotkeyInvalid || savedDownloadSizeInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
 
   let themeMediaBound = false;
   function systemPrefersDark() {
@@ -372,6 +378,7 @@
     return {
       id: String(item.id ?? ''),
       url: String(item.url || ''),
+      regularUrl: typeof item.regularUrl === 'string' ? item.regularUrl.trim() : '',
       thumbnailUrl: typeof item.thumbnailUrl === 'string' ? item.thumbnailUrl : '',
       previewUrl: typeof item.previewUrl === 'string' ? item.previewUrl : '',
       filename: typeof item.filename === 'string' ? item.filename : '',
@@ -434,6 +441,7 @@
     let url = typeof record.url === 'string' ? record.url.trim() : '';
     if (!url && id.startsWith('novel:')) url = novelPageUrl(novelIdFromKey(id));
     if (!url || !id) return null;
+    const regularUrl = typeof record.regularUrl === 'string' ? record.regularUrl.trim() : '';
     const rawStatus = typeof record.status === 'string' ? record.status : 'pending';
     if (rawStatus === 'removed') return null;
     const interrupted = rawStatus === 'queued' || rawStatus === 'downloading';
@@ -441,11 +449,12 @@
     const type = typeof record.type === 'string' && record.type ? record.type : 'unknown';
     let extension = typeof record.extension === 'string' ? record.extension.replace(/^\.+/, '') : '';
     if (isNovel) extension = 'txt';
-    else if (!extension) {
-      try { extension = new URL(url).pathname.match(/\.([a-zA-Z0-9]+)$/)?.[1] || 'jpg'; } catch { extension = 'jpg'; }
-    }
+    else if (!extension) extension = extensionFromUrl(url) || 'jpg';
     const ugoiraPending = type === 'ugoira' && status === 'pending';
     if (ugoiraPending) extension = ugoiraExtension();
+    if (status === 'pending' && !isNovel && type !== 'ugoira') {
+      extension = effectiveItemExtension({ id, type, url, regularUrl, extension });
+    }
     const title = typeof record.title === 'string' && record.title ? record.title : 'Pixiv';
     const artist = typeof record.artist === 'string' ? record.artist : '';
     const page = isNovel ? 1 : Math.max(1, Math.floor(Number(record.page)) || 1);
@@ -466,7 +475,7 @@
       ? record.filename
       : formatFilename({ id, artist, title, page, pageCount, extension, tags, artistId, createDate, bookmarkCount, aiType }, extension);
     return {
-      id, url, thumbnailUrl, previewUrl, filename, extension, title, artist, page, pageCount,
+      id, url, regularUrl, thumbnailUrl, previewUrl, filename, extension, title, artist, page, pageCount,
       type, tags, artistId, createDate, bookmarkCount, aiType, characterCount, wordCount,
       contentRating: REVIEW_RATING_VALUES.includes(record.contentRating) ? record.contentRating : null,
       width: isNovel ? 0 : (Number(record.width) > 0 ? Number(record.width) : 0),
@@ -480,7 +489,7 @@
       lastError: typeof record.lastError === 'string' && record.lastError ? record.lastError : null,
       bookmarkError: typeof record.bookmarkError === 'string' && record.bookmarkError ? record.bookmarkError : null,
       alreadyBookmarked: record.alreadyBookmarked === true,
-      blob: null, progressLoaded: 0, progressTotal: 0,
+      blob: null, blobUrl: '', progressLoaded: 0, progressTotal: 0,
     };
   }
 
@@ -542,10 +551,11 @@
   const BLOB_CACHE_MAX_BYTES = 100 * 1024 * 1024;
   const blobCache = new Map();
 
-  function blobCacheSet(item, blob) {
+  function blobCacheSet(item, blob, sourceUrl) {
     if (!item || !blob) return;
     blobCache.delete(item);
     item.blob = blob;
+    item.blobUrl = typeof sourceUrl === 'string' ? sourceUrl : '';
     blobCache.set(item, blob);
     blobCacheTrim();
   }
@@ -565,6 +575,7 @@
     if (!item) return;
     blobCache.delete(item);
     if (item.blob) item.blob = null;
+    item.blobUrl = '';
   }
 
   function blobCacheTrim() {
@@ -575,19 +586,31 @@
       if (!oldest) break;
       const [oldestItem, oldestBlob] = oldest;
       blobCache.delete(oldestItem);
-      if (oldestItem.blob === oldestBlob) oldestItem.blob = null;
+      if (oldestItem.blob === oldestBlob) {
+        oldestItem.blob = null;
+        oldestItem.blobUrl = '';
+      }
       totalBytes -= Number(oldestBlob?.size) || 0;
     }
   }
 
   function clearBlobCache() {
     for (const [item, blob] of blobCache) {
-      if (item.blob === blob) item.blob = null;
+      if (item.blob === blob) {
+        item.blob = null;
+        item.blobUrl = '';
+      }
     }
     blobCache.clear();
-    for (const item of state.reviewItems) item.blob = null;
+    for (const item of state.reviewItems) {
+      item.blob = null;
+      item.blobUrl = '';
+    }
     for (const task of state.queue) {
-      if (task.reviewItem) task.reviewItem.blob = null;
+      if (task.reviewItem) {
+        task.reviewItem.blob = null;
+        task.reviewItem.blobUrl = '';
+      }
       if (task.blob) task.blob = null;
     }
   }
@@ -739,10 +762,34 @@
     return state.ugoiraMode === 'gif' ? 'gif' : 'zip';
   }
 
-  function effectiveItemExtension(item) {
+  function extensionFromUrl(url) {
+    const text = String(url || '').trim();
+    if (!text) return '';
+    try {
+      const parsed = new URL(text, location.href);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      return parsed.pathname.match(/\.([a-zA-Z0-9]+)$/)?.[1] || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function resolveDownloadTarget(item) {
+    if (!item) return { url: '', variant: 'original' };
+    const url = typeof item.url === 'string' ? item.url : '';
+    if (item.type === 'novel' || String(item.id ?? '').startsWith('novel:')) return { url, variant: 'novel' };
+    if (item.type === 'ugoira') return { url, variant: state.ugoiraMode === 'gif' ? 'ugoira-gif' : 'ugoira-zip' };
+    const regularUrl = typeof item.regularUrl === 'string' ? item.regularUrl.trim() : '';
+    if (state.downloadSize === 'regular' && regularUrl) return { url: regularUrl, variant: 'regular' };
+    return { url, variant: 'original' };
+  }
+
+  function effectiveItemExtension(item, target) {
     if (!item) return 'jpg';
     if (item.type === 'novel') return 'txt';
-    return item.type === 'ugoira' ? ugoiraExtension() : (item.extension || 'jpg');
+    if (item.type === 'ugoira') return ugoiraExtension();
+    const resolved = target || resolveDownloadTarget(item);
+    return extensionFromUrl(resolved.url) || item.extension || 'jpg';
   }
 
   function ugoiraPreviewName() {
@@ -757,8 +804,7 @@
     // that has already been triggered unless the user saves that item again.
     for (const item of state.reviewItems) {
       if (item.status !== 'pending') continue;
-      if (item.type === 'novel') item.extension = 'txt';
-      else if (item.type === 'ugoira') item.extension = ugoiraExtension();
+      item.extension = effectiveItemExtension(item);
       item.filename = formatFilename(item, item.extension);
     }
     scheduleReviewPersist();
@@ -991,18 +1037,17 @@
       const original = urls.original || urls.regular || urls.small;
       const thumbnail = urls.thumb || urls.small || urls.regular;
       if (!original || !thumbnail) throw new Error(t('noImage', { page: index + 1 }));
-      let ext = 'jpg';
-      try {
-        const pathname = new URL(original).pathname;
-        ext = pathname.match(/\.([a-zA-Z0-9]+)$/)?.[1] || ext;
-      } catch { /* retain jpg fallback */ }
+      const regularUrl = typeof urls.regular === 'string' && urls.regular.trim()
+        ? urls.regular.trim()
+        : (typeof urls.small === 'string' && urls.small.trim() ? urls.small.trim() : '');
+      const ext = extensionFromUrl(original) || 'jpg';
       const isUgoira = type === 'ugoira';
-      const taskExtension = isUgoira ? ugoiraExtension() : ext;
       const task = {
         id,
         url: isUgoira && ugoiraZipUrl ? ugoiraZipUrl : original,
+        regularUrl,
         thumbnailUrl: thumbnail,
-        filename: '', extension: taskExtension,
+        filename: '', extension: isUgoira ? ugoiraExtension() : ext,
         title, artist, page: index + 1, pageCount: pages.length, type, tags,
         artistId, createDate, bookmarkCount, aiType,
         contentRating: Number.isInteger(Number(detail?.xRestrict)) ? Number(detail.xRestrict) : null,
@@ -1013,6 +1058,8 @@
         totalMs: isUgoira ? ugoiraTotalMs : 0,
         alreadyBookmarked: Boolean(detail?.bookmarkData),
       };
+      const taskExtension = effectiveItemExtension(task);
+      task.extension = taskExtension;
       task.filename = formatFilename(task, taskExtension);
       return task;
     });
@@ -1035,6 +1082,7 @@
     const task = {
       id: key,
       url: coverUrl || novelPageUrl(id),
+      regularUrl: '',
       thumbnailUrl: coverUrl,
       filename: '', extension: 'txt',
       title, artist, page: 1, pageCount: 1, type: 'novel', tags,
@@ -1640,12 +1688,19 @@
     let started = 0;
     const cached = [];
     for (const item of selected) {
-      const extension = effectiveItemExtension(item);
-      if (item.type === 'ugoira' || item.type === 'novel') item.extension = extension;
+      const target = resolveDownloadTarget(item);
+      const extension = effectiveItemExtension(item, target);
+      item.extension = extension;
       item.filename = formatFilename(item, extension);
       item.lastError = null;
       const ugoiraGif = item.type === 'ugoira' && state.ugoiraMode === 'gif';
-      const cacheMatchesMode = item.blob && (item.type !== 'ugoira' || (ugoiraGif ? item.blob.type === 'image/gif' : item.blob.type !== 'image/gif'));
+      const cacheMatchesMode = Boolean(item.blob) && (
+        item.type === 'ugoira'
+          ? (ugoiraGif ? item.blob.type === 'image/gif' : item.blob.type !== 'image/gif')
+          : item.type === 'novel'
+            ? true
+            : (item.blobUrl ? item.blobUrl === target.url : target.variant === 'original')
+      );
       if (cacheMatchesMode) {
         item.bookmarkError = null;
         if (triggerNativeSave(item, { deferRender: true })) cached.push(item);
@@ -1654,7 +1709,7 @@
       item.status = 'queued';
       item.progressLoaded = 0; item.progressTotal = 0; item.progressLabel = null;
       item.selected = false;
-      state.queue.push({ ...item, reviewItem: item });
+      state.queue.push({ ...item, reviewItem: item, downloadUrl: target.url, downloadVariant: target.variant });
       started += 1;
     }
     scheduleReviewPersist();
@@ -1677,7 +1732,7 @@
 
   function saveBlob(blob, filename, task) {
     const item = task.reviewItem;
-    if (item) blobCacheSet(item, blob);
+    if (item) blobCacheSet(item, blob, task.downloadUrl || resolveDownloadTarget(item).url || item.url || '');
     if (isSafariBrowser()) {
       return new Promise((resolve) => {
         if (!item) {
@@ -1865,7 +1920,13 @@
   }
 
   async function downloadOriginal(task) {
-    const blob = await fetchTaskBlob(task, task.url);
+    const target = task.downloadUrl
+      ? { url: task.downloadUrl, variant: task.downloadVariant || 'original' }
+      : resolveDownloadTarget(task);
+    const url = target.url || task.url;
+    task.downloadUrl = url;
+    task.downloadVariant = target.variant;
+    const blob = await fetchTaskBlob(task, url);
     const saved = await saveBlob(blob, task.filename, task);
     return saved !== false;
   }
@@ -2530,7 +2591,7 @@
       }
       if (state.seen.has(seenKey)) { skipped += 1; continue; }
       state.seen.add(seenKey);
-      const item = { ...task, addedAt: Date.now(), previewUrl: task.thumbnailUrl || task.url, blob: null, selected: true, status: 'pending', lastError: null, bookmarkError: null };
+      const item = { ...task, addedAt: Date.now(), previewUrl: task.thumbnailUrl || task.url, blob: null, blobUrl: '', selected: true, status: 'pending', lastError: null, bookmarkError: null };
       item.downloadedBefore = isDownloadedBefore(item);
       state.reviewItems.push(item);
       addedItems.push(item);
@@ -4889,6 +4950,10 @@ code,
 
 .settings-panel #ui-setting-ugoira-mode {
   width: 172px;
+}
+
+.settings-panel #ui-setting-download-size {
+  width: 184px;
 }
 
 .settings-panel #ui-setting-ugoira-gif-max-size {
@@ -7464,6 +7529,12 @@ code,
       concurrency: '下载并发数',
       concurrencyOption: '{n} 路',
       safariConcurrencyHelp: 'Safari 实际最多同时获取 {actual} 张图片。并发数保存在本机。',
+      downloadSize: '下载尺寸',
+      downloadSizeAria: '下载尺寸（原图或常规压缩版）',
+      downloadSizeOriginal: '原图（默认）',
+      downloadSizeRegular: '常规（较小文件）',
+      downloadSizeHelp: '「常规」使用 Pixiv 压缩版图片（通常为 JPG），文件更小、下载更快；动图与小说不受影响。',
+      logDownloadSizeSet: '[设置] 下载尺寸已设为：{size}。',
       filenameTemplateSingle: '单图作品模板',
       filenameTemplateMulti: '多图作品模板',
       templateSingleHelp: '仅用于单图作品（1 页）。',
@@ -7924,6 +7995,12 @@ code,
       concurrency: '下載並行數',
       concurrencyOption: '{n} 路',
       safariConcurrencyHelp: 'Safari 實際最多同時取得 {actual} 張圖片。並行數儲存在本機。',
+      downloadSize: '下載尺寸',
+      downloadSizeAria: '下載尺寸（原圖或一般壓縮版）',
+      downloadSizeOriginal: '原圖（預設）',
+      downloadSizeRegular: '一般（較小檔案）',
+      downloadSizeHelp: '「一般」使用 Pixiv 壓縮版圖片（通常為 JPG），檔案更小、下載更快；動圖與小說不受影響。',
+      logDownloadSizeSet: '[設定] 下載尺寸已設為：{size}。',
       filenameTemplateSingle: '單圖作品範本',
       filenameTemplateMulti: '多圖作品範本',
       templateSingleHelp: '僅用於單圖作品（1 頁）。',
@@ -8384,6 +8461,12 @@ code,
       concurrency: 'ダウンロード並列数',
       concurrencyOption: '{n} 並列',
       safariConcurrencyHelp: 'Safari では実際に最大 {actual} 枚まで同時取得します。並列数はこの端末に保存されます。',
+      downloadSize: 'ダウンロードサイズ',
+      downloadSizeAria: 'ダウンロードサイズ（オリジナルまたは通常の圧縮版）',
+      downloadSizeOriginal: 'オリジナル（デフォルト）',
+      downloadSizeRegular: '通常（小さいファイル）',
+      downloadSizeHelp: '「通常」は Pixiv の圧縮版画像（通常は JPG）を使用し、ファイルサイズが小さくダウンロードも速くなります。動画と小説には影響しません。',
+      logDownloadSizeSet: '[設定] ダウンロードサイズを「{size}」に設定しました。',
       filenameTemplateSingle: '単一画像テンプレート',
       filenameTemplateMulti: '複数画像テンプレート',
       templateSingleHelp: '1 枚だけの作品に使用します。',
@@ -8844,6 +8927,12 @@ code,
       concurrency: 'Download concurrency',
       concurrencyOption: '{n}',
       safariConcurrencyHelp: 'Safari fetches at most {actual} images at once in practice. Concurrency is stored on this device.',
+      downloadSize: 'Download size',
+      downloadSizeAria: 'Download size (original or regular compressed version)',
+      downloadSizeOriginal: 'Original (default)',
+      downloadSizeRegular: 'Regular (smaller file)',
+      downloadSizeHelp: 'Regular uses the Pixiv compressed version (usually JPG) for smaller files and faster downloads. Ugoira and novels are not affected.',
+      logDownloadSizeSet: '[Settings] Download size set to: {size}.',
       filenameTemplateSingle: 'Single-image template',
       filenameTemplateMulti: 'Multi-image template',
       templateSingleHelp: 'Used for single-image works (1 page).',
@@ -9772,6 +9861,16 @@ code,
                 <h3 class="settings-group-title">${uiEsc(u('settingsGroupDownload'))}</h3>
                 <div class="setting-field">
                   <div class="setting-field-top">
+                    <label for="ui-setting-download-size">${uiEsc(u('downloadSize'))}</label>
+                    <select class="select-control" id="ui-setting-download-size" data-setting="downloadSize" aria-label="${uiEsc(u('downloadSizeAria'))}" aria-describedby="ui-download-size-help">
+                      <option value="original">${uiEsc(u('downloadSizeOriginal'))}</option>
+                      <option value="regular">${uiEsc(u('downloadSizeRegular'))}</option>
+                    </select>
+                  </div>
+                  <p class="helper" id="ui-download-size-help">${uiEsc(u('downloadSizeHelp'))}</p>
+                </div>
+                <div class="setting-field">
+                  <div class="setting-field-top">
                     <label for="ui-setting-concurrency">${uiEsc(u('concurrency'))}</label>
                     <select class="select-control" id="ui-setting-concurrency" data-setting="maxConcurrent">
                       ${Array.from({ length: MAX_CONCURRENT_LIMIT }, (_, index) => `<option value="${index + 1}">${uiEsc(u('concurrencyOption', { n: index + 1 }))}</option>`).join('')}
@@ -10145,6 +10244,7 @@ code,
       autoBookmarkCheck: get('ui-setting-auto'),
       privateBookmarkCheck: get('ui-setting-private'),
       autoDownloadOnLikeCheck: get('ui-setting-like'),
+      downloadSizeSelect: get('ui-setting-download-size'),
       concurrencySelect: get('ui-setting-concurrency'),
       concurrencyHelp: get('ui-concurrency-help'),
       skipDownloadedCheck: get('ui-setting-skip-downloaded'),
@@ -10428,6 +10528,7 @@ code,
     if (ui.autoCollectLimitSelect) ui.autoCollectLimitSelect.value = String(state.autoCollectLimit);
     if (ui.ugoiraModeSelect) ui.ugoiraModeSelect.value = state.ugoiraMode;
     if (ui.ugoiraGifMaxSizeSelect) ui.ugoiraGifMaxSizeSelect.value = String(state.ugoiraGifMaxSize);
+    if (ui.downloadSizeSelect) ui.downloadSizeSelect.value = state.downloadSize;
     ui.concurrencySelect.value = String(state.maxConcurrent);
     if (ui.concurrencyHelp) ui.concurrencyHelp.textContent = uiConcurrencyHelpText();
     uiSyncHistoryInfo();
@@ -13685,6 +13786,14 @@ code,
       if (ui.ugoiraGifMaxSizeSelect) ui.ugoiraGifMaxSizeSelect.value = String(state.ugoiraGifMaxSize);
       persistSettings();
       log(t('logUgoiraGifMaxSizeSet', { size: state.ugoiraGifMaxSize > 0 ? state.ugoiraGifMaxSize + ' px' : u('ugoiraGifMaxSizeOriginal') }), 'info');
+    } else if (setting === 'downloadSize') {
+      const next = DOWNLOAD_SIZE_VALUES.includes(target.value) ? target.value : DEFAULT_DOWNLOAD_SIZE;
+      state.downloadSize = next;
+      if (ui.downloadSizeSelect) ui.downloadSizeSelect.value = next;
+      persistSettings();
+      refreshQueuedFilenames();
+      log(t('logDownloadSizeSet', { size: next === 'regular' ? u('downloadSizeRegular') : u('downloadSizeOriginal') }), 'info');
+      uiRefreshFromState();
     } else if (setting === 'maxConcurrent') {
       state.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT_LIMIT, Number(target.value) || DEFAULT_CONCURRENT));
       persistSettings();
