@@ -672,6 +672,15 @@
     uiRefreshFromState();
   }
 
+  function resetSessionCountersIfIdle() {
+    if (state.reviewItems.length || state.queue.length || state.active || state.activeTasks.size) return false;
+    if (!state.done && !state.failed && !state.skipped) return false;
+    state.done = 0;
+    state.failed = 0;
+    state.skipped = 0;
+    return true;
+  }
+
   function removeReviewItem(item, { deferRender = false, silent = false } = {}) {
     if (!item || item.status === 'queued' || item.status === 'downloading') return;
     const reviewIndex = state.reviewItems.indexOf(item);
@@ -681,6 +690,7 @@
     item.selected = false;
     state.reviewItems.splice(reviewIndex, 1);
     blobCacheRemove(item);
+    resetSessionCountersIfIdle();
     if (item.url && !state.reviewItems.some(other => other.url === item.url) && !state.queue.some(task => task.url === item.url)) state.seen.delete(item.url);
     scheduleReviewPersist();
     if (!silent) log(t(wasSaved ? 'logRemovedSaved' : 'logRemovedPending', { name: item.filename }), 'info');
@@ -3452,8 +3462,8 @@ code,
   flex-direction: column;
   width: 100%;
   height: 100%;
-  max-width: 1200px;
-  max-height: 860px;
+  max-width: 1400px;
+  max-height: 100%;
   overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: 14px;
@@ -3728,45 +3738,6 @@ code,
   white-space: nowrap;
 }
 
-.manager-legend {
-  display: flex;
-  align-items: center;
-  flex: none;
-  flex-wrap: wrap;
-  gap: 3px 12px;
-  padding: 5px 16px;
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-window);
-  color: var(--text-2);
-  font-size: 10.5px;
-  line-height: 16px;
-}
-
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.legend-item .icon {
-  width: 12px;
-  height: 12px;
-  stroke-width: 1.9;
-}
-
-.legend-item.is-saved {
-  color: var(--success);
-}
-
-.legend-item.is-active {
-  color: var(--accent);
-}
-
-.legend-item.is-error {
-  color: var(--danger);
-}
-
 .manager-content {
   display: grid;
   flex: 1 1 auto;
@@ -3787,6 +3758,7 @@ code,
   overflow-y: auto;
   padding: 14px 16px 16px;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
 }
@@ -3798,8 +3770,8 @@ code,
 
 .thumb-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
-  gap: 14px 12px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 16px 14px;
   align-items: start;
 }
 
@@ -3983,7 +3955,7 @@ code,
 
 .group-pages {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
   align-items: start;
   padding: 10px;
@@ -5015,14 +4987,6 @@ code,
     grid-column: 1;
     grid-row: 2;
   }
-
-  .thumb-grid {
-    grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
-  }
-
-  .group-pages {
-    grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
-  }
 }
 
 @container pud-manager (max-width: 760px) {
@@ -5068,14 +5032,13 @@ code,
     padding-right: 12px;
   }
 
-  .manager-legend {
-    gap: 3px 10px;
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-
   .grid-viewport {
     padding: 12px;
+  }
+
+  .thumb-grid,
+  .group-pages {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .thumb-grid {
@@ -5107,24 +5070,14 @@ code,
     min-width: 0;
   }
 
-  .manager-legend {
-    gap: 2px 8px;
-    padding-left: 11px;
-    padding-right: 11px;
-  }
-
   .sort-control .select-control {
     flex: 1;
     min-width: 0;
   }
 
-  .thumb-grid {
-    grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
-    gap: 10px 8px;
-  }
-
+  .thumb-grid,
   .group-pages {
-    grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px 8px;
   }
 
@@ -5380,12 +5333,6 @@ code,
       pausedShort: '已暂停',
       launcherAria: 'Pixiv 下载器，{meta}',
       tabListAria: '按保存状态筛选',
-      legendAria: '卡片状态图例',
-      legendPending: '待保存',
-      legendQueued: '等待获取',
-      legendDownloading: '获取中',
-      legendSaved: '已保存',
-      legendError: '失败',
       viewModeAria: '视图模式',
       viewFlat: '平铺',
       viewGrouped: '按作品分组',
@@ -5706,12 +5653,6 @@ code,
       pausedShort: '已暫停',
       launcherAria: 'Pixiv 下載器，{meta}',
       tabListAria: '依儲存狀態篩選',
-      legendAria: '卡片狀態圖例',
-      legendPending: '待儲存',
-      legendQueued: '等待取得',
-      legendDownloading: '取得中',
-      legendSaved: '已儲存',
-      legendError: '失敗',
       viewModeAria: '檢視模式',
       viewFlat: '平鋪',
       viewGrouped: '依作品分組',
@@ -6032,12 +5973,6 @@ code,
       pausedShort: '一時停止中',
       launcherAria: 'Pixiv ダウンローダー、{meta}',
       tabListAria: '保存状態で絞り込む',
-      legendAria: 'カードの状態凡例',
-      legendPending: '保存待ち',
-      legendQueued: '取得待ち',
-      legendDownloading: '取得中',
-      legendSaved: '保存済み',
-      legendError: '失敗',
       viewModeAria: '表示モード',
       viewFlat: 'フラット',
       viewGrouped: '作品ごと',
@@ -6358,12 +6293,6 @@ code,
       pausedShort: 'Paused',
       launcherAria: 'Pixiv Downloader, {meta}',
       tabListAria: 'Filter by save status',
-      legendAria: 'Card status legend',
-      legendPending: 'To save',
-      legendQueued: 'Queued',
-      legendDownloading: 'Fetching',
-      legendSaved: 'Saved',
-      legendError: 'Failed',
       viewModeAria: 'View mode',
       viewFlat: 'Flat',
       viewGrouped: 'By artwork',
@@ -6921,14 +6850,6 @@ code,
           </div>
 
           <div class="filter-summary" id="ui-filter-summary" hidden>${uiIcon('funnel')}<span id="ui-filter-summary-text"></span></div>
-
-          <div class="manager-legend" id="ui-manager-legend" role="list" aria-label="${uiEsc(u('legendAria'))}">
-            <span class="legend-item" role="listitem">${uiIcon('circle')}<span>${uiEsc(u('legendPending'))}</span></span>
-            <span class="legend-item is-active" role="listitem">${uiIcon('clock')}<span>${uiEsc(u('legendQueued'))}</span></span>
-            <span class="legend-item is-active" role="listitem">${uiIcon('loader')}<span>${uiEsc(u('legendDownloading'))}</span></span>
-            <span class="legend-item is-saved" role="listitem">${uiIcon('circleCheck')}<span>${uiEsc(u('legendSaved'))}</span></span>
-            <span class="legend-item is-error" role="listitem">${uiIcon('circleAlert')}<span>${uiEsc(u('legendError'))}</span></span>
-          </div>
 
           <div class="manager-content" id="ui-manager-content">
             <div class="grid-viewport" id="ui-grid-viewport" role="region" aria-label="${uiEsc(u('reviewList'))}" tabindex="0">
@@ -8489,6 +8410,7 @@ code,
 
   function uiRefreshFromState() {
     if (!ui.panel) return;
+    resetSessionCountersIfIdle();
     uiPreserveFocus(() => {
       uiRenderMainActions();
       uiRenderTask();
@@ -8762,6 +8684,38 @@ code,
     if (zoom.scale > maxScale) zoom.scale = maxScale;
     uiClampPreviewPan(geometry);
     uiApplyPreviewZoom();
+  }
+
+  function uiTogglePreviewZoom() {
+    if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewItemId) return false;
+    const img = ui.previewImage;
+    const canvas = ui.previewCanvas;
+    const zoom = ui.previewZoom;
+    if (!img || !canvas || !zoom) return false;
+    if (zoom.scale > 1) {
+      uiResetPreviewZoom();
+      return true;
+    }
+    const maxScale = uiPreviewMaxScale();
+    if (!(maxScale > 1.0001)) return false;
+    const geometry = uiPreviewZoomGeometry();
+    const canvasRect = canvas.getBoundingClientRect();
+    zoom.scale = maxScale;
+    const width = geometry.baseWidth * maxScale;
+    const height = geometry.baseHeight * maxScale;
+    zoom.x = canvasRect.left + (canvasRect.width - width) / 2 - geometry.baseLeft;
+    zoom.y = canvasRect.top + (canvasRect.height - height) / 2 - geometry.baseTop;
+    uiClampPreviewPan(geometry);
+    uiApplyPreviewZoom();
+    return true;
+  }
+
+  function uiSavePreviewItem() {
+    if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewItemId) return false;
+    const item = uiItemByKey(ui.previewItemId);
+    if (!item || isLocked(item)) return false;
+    manualSavePending([item]);
+    return true;
   }
 
   function uiHandlePreviewWheel(event) {
@@ -9617,6 +9571,16 @@ code,
       return;
     }
     if (top === ui.previewOverlay && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        uiSavePreviewItem();
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        uiTogglePreviewZoom();
+        return;
+      }
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         uiStepPreview(-1);
