@@ -42,15 +42,15 @@
 
   const state = {
     queue: [], active: 0, done: 0, failed: 0, skipped: 0, paused: false,
-    seen: new Set(), reading: new Set(), pendingSave: [], reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
-    manualSaveButton: null, reviewList: null, autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false, panel: null, status: null, progress: null,
-    log: null, language: LANGUAGE, observer: null, running: false, maxConcurrent: DEFAULT_CONCURRENT,
-    previewRail: null, reviewModal: null, reviewGrid: null, reviewFilter: 'all', reviewSort: 'added-desc', logBody: null,
+    seen: new Set(), reading: new Set(), reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
+    autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false,
+    log: null, language: LANGUAGE, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
+    reviewFilter: 'all', reviewSort: 'added-desc',
     pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null, pickerStyleBackup: new WeakMap(),
     pickerAnchorBackup: new WeakMap(), pickerStyledAnchors: new Set(), pickerTypeCache: new Map(), pickerTypePending: new Set(),
     pickerBadge: null, pickerHint: null, pickerHintTimer: null, pickerHoverTimer: null, pickerRefreshTimer: null,
     pickerScrollBound: false, pickerOnScroll: null, pickerOnResize: null, pickerMutationObserver: null,
-    reviewAdvancedFilters: { keywordMode: 'all', keywords: '', scopes: ['title', 'artist', 'id', 'tags', 'filename'], types: ['illustration', 'manga', 'ugoira'], contentRatings: [0, 1, 2], minWidth: '', maxWidth: '', minHeight: '', maxHeight: '', orientations: ['landscape', 'portrait', 'square'] },
+    reviewAdvancedFilters: uiDefaultAdvancedFilters(),
   };
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -338,10 +338,6 @@
     return /Safari\//.test(ua) && !/(Chrome|Chromium|CriOS|Edg|OPR|OPiOS|OPT\/|Firefox|FxiOS)/.test(ua);
   }
 
-  function renderSaveQueue() {
-    uiRefreshFromState();
-  }
-
   function formatFileSize(bytes) {
     const size = Number(bytes);
     if (!Number.isFinite(size) || size <= 0) return t('sizePending');
@@ -451,25 +447,12 @@
     return result;
   }
 
-  function updateReviewToolbar() {
-    if (!ui.panel) return;
-    uiRenderManagerChrome();
-  }
-
   function changeVisibleSelection(mode) {
     const visible = getFilteredReviewItems().filter(item => item.status !== 'queued' && item.status !== 'downloading');
     if (mode === 'all') visible.forEach(item => { item.selected = true; });
     else if (mode === 'invert') visible.forEach(item => { item.selected = !item.selected; });
     else visible.forEach(item => { item.selected = false; });
-    renderSaveQueue();
-  }
-
-  function deleteSelectedReviewItems() {
-    uiRequestDeleteSelected();
-  }
-
-  function renderReviewList() {
-    uiRenderReviewList();
+    uiRefreshFromState();
   }
 
   function removeReviewItem(item, { deferRender = false, silent = false } = {}) {
@@ -479,13 +462,11 @@
     const wasSaved = item.status === 'saved';
     item.status = 'removed';
     item.selected = false;
-    const index = state.pendingSave.indexOf(item);
-    if (index >= 0) state.pendingSave.splice(index, 1);
     state.reviewItems.splice(reviewIndex, 1);
     blobCacheRemove(item);
     if (item.url && !state.reviewItems.some(other => other.url === item.url) && !state.queue.some(task => task.url === item.url)) state.seen.delete(item.url);
     if (!silent) log(t(wasSaved ? 'logRemovedSaved' : 'logRemovedPending', { name: item.filename }), 'info');
-    if (!deferRender) renderSaveQueue();
+    if (!deferRender) uiRefreshFromState();
     notifyPickerReviewChanged();
   }
 
@@ -841,7 +822,7 @@
       item.lastError = null;
       log(t(wasSaved ? 'logSaveTriggeredAgain' : 'logSaveTriggered', { name: item.filename }), 'success');
       setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
-      if (!deferRender) renderSaveQueue();
+      if (!deferRender) uiRefreshFromState();
       return true;
     } catch (error) {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -854,7 +835,7 @@
   async function manualSavePending(items) {
     const selected = Array.isArray(items)
       ? items.filter(entry => entry && (entry.status === 'pending' || entry.status === 'saved'))
-      : state.pendingSave.filter(entry => entry.selected && (entry.status === 'pending' || entry.status === 'saved'));
+      : state.reviewItems.filter(entry => entry.selected && (entry.status === 'pending' || entry.status === 'saved'));
     if (!selected.length) return log(t('logSaveNoneSelected'), 'warning');
     let started = 0;
     const cached = [];
@@ -881,7 +862,7 @@
       item.bookmarkError = null;
       scheduleBookmark(item);
     }
-    if (!pumped) renderStatus();
+    if (!pumped) uiRefreshFromState();
     if (!started && !cached.length) log(t('logSaveNothingToStart'), 'info');
   }
 
@@ -1043,7 +1024,7 @@
                 const dimensions = await readImageDimensions(blob);
                 if (dimensions) { item.width = dimensions.width; item.height = dimensions.height; }
               }
-              renderReviewList();
+              uiRenderReviewList();
             }
             log(t('logDownloadBlob', { kb: (blob.size / 1024).toFixed(1) }), 'info');
             try {
@@ -1064,10 +1045,6 @@
         finish(reject, error);
       }
     });
-  }
-
-  function renderStatus() {
-    uiRefreshFromState();
   }
 
   async function runTask(task) {
@@ -1113,10 +1090,10 @@
       started += 1;
       runTask(task).finally(() => {
         state.active = Math.max(0, state.active - 1);
-        if (!pump()) renderStatus();
+        if (!pump()) uiRefreshFromState();
       });
     }
-    if (started) renderStatus();
+    if (started) uiRefreshFromState();
     return started > 0;
   }
 
@@ -1138,13 +1115,12 @@
       if (state.seen.has(task.url)) { skipped += 1; continue; }
       state.seen.add(task.url);
       const item = { ...task, addedAt: Date.now(), previewUrl: task.thumbnailUrl || task.url, blob: null, selected: true, status: 'pending', lastError: null, bookmarkError: null };
-      state.pendingSave.push(item);
       state.reviewItems.push(item);
       addedItems.push(item);
       added += 1;
     }
     log(t('logEnqueued', { added }) + (skipped ? t('logEnqueuedSkipped', { skipped }) : ''), 'info');
-    renderSaveQueue();
+    uiRefreshFromState();
     notifyPickerReviewChanged();
     return addedItems;
   }
@@ -1761,7 +1737,7 @@
       for (const item of existing) removeReviewItem(item, { deferRender: true, silent: true });
       log(t('logPickerRemoved', { id, count: existing.length }), 'info');
       refreshPickerArtwork(id);
-      renderSaveQueue();
+      uiRefreshFromState();
       return;
     }
     state.pickerReading.add(id);
@@ -1845,7 +1821,6 @@
       state.observerBody = document.body;
       state.observer = new MutationObserver(() => {
         if (!document.getElementById('pud-root')) {
-          state.panel = null;
           mountPanel();
         }
       });
@@ -4506,8 +4481,7 @@ code,
 }
 
 @media (pointer: coarse) {
-  .btn--sm,
-  .tool-button {
+  .btn--sm {
     min-height: 44px;
   }
 
@@ -6251,14 +6225,8 @@ code,
     ui.saveBtnLabel = ui.saveBtn.querySelector('span');
     ui.saveManagerBtnLabel = ui.saveManagerBtn.querySelector('span');
     Object.assign(state, {
-      panel: ui.panel,
       log: ui.logEntries,
-      status: ui.taskZone,
-      progress: null,
-      manualSaveButton: ui.saveBtn,
       pickerButton: ui.pickerBtn,
-      reviewModal: ui.managerOverlay,
-      reviewGrid: ui.grid,
     });
   }
 
@@ -6396,8 +6364,6 @@ code,
     uiApplyStyles(shadow);
     ui.host = host;
     ui.shadow = shadow;
-    state.host = host;
-    state.panel = null;
     uiBindRefs();
 
     shadow.addEventListener('click', uiHandleClick);
@@ -6421,7 +6387,7 @@ code,
     uiSyncControls();
     uiApplyDisclosureState();
     uiRenderLogHistory();
-    renderStatus();
+    uiRefreshFromState();
 
     if (!ui.bootLogged) {
       ui.bootLogged = true;
@@ -6434,7 +6400,7 @@ code,
     }
   }
   function uiSelectedSaveEntries() {
-    return state.pendingSave.filter((entry) => (
+    return state.reviewItems.filter((entry) => (
       entry && entry.selected && (entry.status === 'pending' || entry.status === 'saved')
     ));
   }
@@ -7644,7 +7610,7 @@ code,
     else if (items.length === 1) log(t(singleSaved ? 'logRemovedSaved' : 'logRemovedPending', { name: items[0].filename }), 'info');
     uiFocus(ui.managerDialog);
     uiAnnounce(kind === 'batch' ? u('recordsRemoved', { n: items.length }) : u('recordRemoved'));
-    renderSaveQueue();
+    uiRefreshFromState();
   }
 
   function uiRequestDeleteSelected() {
@@ -7663,7 +7629,7 @@ code,
   function uiTogglePause() {
     state.paused = !state.paused;
     log(t(state.paused ? 'pausedLog' : 'resumedLog'), 'info');
-    renderStatus();
+    uiRefreshFromState();
     if (!state.paused) pump();
     uiFocus(ui.taskZone.querySelector('[data-action="toggle-pause"]'));
   }
@@ -7744,7 +7710,7 @@ code,
       case 'select-all': changeVisibleSelection('all'); break;
       case 'invert': changeVisibleSelection('invert'); break;
       case 'clear-selection': changeVisibleSelection('clear'); break;
-      case 'delete-selected': deleteSelectedReviewItems(); break;
+      case 'delete-selected': uiRequestDeleteSelected(); break;
       case 'toggle-advanced':
         ui.advancedOpen = !ui.advancedOpen;
         uiUpdateFilterMeta();
@@ -7769,7 +7735,7 @@ code,
           removeReviewItem(item, { deferRender: true });
           uiFocus(ui.managerDialog);
           uiAnnounce(u('recordRemoved'));
-          renderSaveQueue();
+          uiRefreshFromState();
         }
         break;
       }
@@ -7787,7 +7753,7 @@ code,
       const item = uiItemByKey(target.dataset.cardSelect);
       if (!item || isLocked(item)) return;
       item.selected = target.checked;
-      renderSaveQueue();
+      uiRefreshFromState();
       const replacement = ui.shadow.querySelector(`[data-card-select="${target.dataset.cardSelect}"]`);
       uiFocus(replacement);
       uiAnnounce(item.selected ? u('recordKept', { title: item.title }) : u('recordUnkept', { title: item.title }));
@@ -7822,7 +7788,7 @@ code,
       log(t('logConcurrencySet', { n: state.maxConcurrent }), 'info');
       pump();
       uiRenderSettingsSummary();
-      renderStatus();
+      uiRefreshFromState();
     } else if (setting === 'sort') {
       state.reviewSort = target.value;
       uiRenderManager();
@@ -7918,7 +7884,6 @@ code,
   boot();
   setInterval(() => {
     if (!document.getElementById('pud-root') || state.observerBody !== document.body) {
-      state.panel = null;
       boot();
     }
   }, 1200);
