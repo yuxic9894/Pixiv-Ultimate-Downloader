@@ -625,7 +625,7 @@
       <header class="panel-header">
         <span class="brand-mark">${icon('download')}</span>
         <div class="panel-brand">
-          <div class="panel-title"><strong>Pixiv Ultimate Downloader</strong><span class="panel-version">0.9.21</span></div>
+          <div class="panel-title"><strong>Pixiv Ultimate Downloader</strong><span class="panel-version">0.9.22</span></div>
         </div>
         <button class="icon-button" type="button" data-action="hide-panel" aria-label="隐藏下载器" title="隐藏下载器">${icon('minus')}</button>
       </header>
