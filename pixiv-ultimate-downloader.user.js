@@ -72,6 +72,13 @@
   const LANGUAGE_VALUES = ['auto', 'zh-CN', 'zh-TW', 'ja', 'en'];
   const DEFAULT_LANGUAGE = 'auto';
   const THEME_MEDIA_QUERY = '(prefers-color-scheme: dark)';
+  const PANEL_CORNER_VALUES = ['tl', 'tr', 'bl', 'br'];
+  const DEFAULT_PANEL_CORNER = 'br';
+  const PANEL_EDGE_MARGIN = 16;
+  const PANEL_NARROW_MAX_WIDTH = 480;
+  const PANEL_SNAP_RESPONSE = 0.35;
+  const PANEL_SNAP_MAX_MS = 1400;
+  const PANEL_MAX_RELEASE_VELOCITY = 2500;
   function detectLanguage(){const prefs=Array.isArray(navigator.languages)&&navigator.languages.length?navigator.languages:[navigator.language||'en'];for(const raw of prefs){const tag=String(raw||'').replace(/_/g,'-').toLowerCase();if(tag==='ja'||tag.startsWith('ja-'))return 'ja';if(tag==='zh'||tag.startsWith('zh-')){const p=tag.split('-'),script=p.find(x=>x==='hans'||x==='hant'),region=p.find(x=>['cn','sg','tw','hk','mo'].includes(x));if(script==='hant'||['tw','hk','mo'].includes(region))return 'zh-TW';return 'zh-CN';}if(/^[a-z]{2,3}($|-)/.test(tag))return 'en';}return 'en';}
   let LANGUAGE=detectLanguage();
 
@@ -84,6 +91,7 @@
     ugoiraMode: DEFAULT_UGOIRA_MODE, ugoiraGifMaxSize: DEFAULT_UGOIRA_GIF_MAX_SIZE,
     downloadHistory: new Map(), sessionSavedIds: new Set(),
     log: null, language: LANGUAGE, languageSetting: DEFAULT_LANGUAGE, theme: DEFAULT_THEME, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
+    panelCorner: DEFAULT_PANEL_CORNER, hotkeyEnabled: true,
     reviewFilter: 'all', reviewSort: 'added-desc', reviewView: 'flat',
     pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null,
     pickerTypeCache: new Map(), pickerTypePending: new Set(),
@@ -134,6 +142,10 @@
   state.theme = THEME_VALUES.includes(savedSettings.theme) ? savedSettings.theme : DEFAULT_THEME;
   state.languageSetting = LANGUAGE_VALUES.includes(savedSettings.language) ? savedSettings.language : DEFAULT_LANGUAGE;
   if (state.languageSetting !== 'auto') LANGUAGE = state.languageSetting;
+  const savedPanelCornerInvalid = savedSettings.panelCorner !== undefined && !PANEL_CORNER_VALUES.includes(savedSettings.panelCorner);
+  const savedHotkeyInvalid = savedSettings.hotkeyEnabled !== undefined && typeof savedSettings.hotkeyEnabled !== 'boolean';
+  state.panelCorner = PANEL_CORNER_VALUES.includes(savedSettings.panelCorner) ? savedSettings.panelCorner : DEFAULT_PANEL_CORNER;
+  state.hotkeyEnabled = typeof savedSettings.hotkeyEnabled === 'boolean' ? savedSettings.hotkeyEnabled : true;
   function persistSettings() {
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({
@@ -153,10 +165,12 @@
         reviewAdvancedFilters: state.reviewAdvancedFilters,
         theme: state.theme,
         language: state.languageSetting,
+        panelCorner: state.panelCorner,
+        hotkeyEnabled: state.hotkeyEnabled,
       }));
     } catch { /* storage may be unavailable */ }
   }
-  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
+  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid || savedPanelCornerInvalid || savedHotkeyInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
 
   let themeMediaBound = false;
   function systemPrefersDark() {
@@ -3435,6 +3449,8 @@
 
   function boot() {
     bindThemeMedia();
+    uiBindPanelHotkey();
+    uiBindPanelViewport();
     if (!ui.pickerInstalled) {
       installArtworkPicker();
       ui.pickerInstalled = true;
@@ -3958,6 +3974,39 @@ code,
   box-shadow: var(--shadow-window);
 }
 
+.floating-panel[data-corner="tl"] {
+  left: 16px;
+  top: 16px;
+  right: auto;
+  bottom: auto;
+}
+
+.floating-panel[data-corner="tr"] {
+  right: 16px;
+  top: 16px;
+  left: auto;
+  bottom: auto;
+}
+
+.floating-panel[data-corner="bl"] {
+  left: 16px;
+  bottom: 16px;
+  right: auto;
+  top: auto;
+}
+
+.floating-panel[data-corner="br"] {
+  right: 16px;
+  bottom: 16px;
+  left: auto;
+  top: auto;
+}
+
+.floating-panel.is-dragging,
+.floating-panel.is-snapping {
+  will-change: transform;
+}
+
 .panel-header {
   display: flex;
   align-items: center;
@@ -3966,6 +4015,14 @@ code,
   height: 48px;
   padding: 0 8px 0 14px;
   border-bottom: 1px solid var(--border-subtle);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.floating-panel.is-dragging .panel-header {
+  cursor: grabbing;
 }
 
 .panel-brand {
@@ -5102,6 +5159,34 @@ code,
   box-shadow: var(--shadow-window);
   cursor: pointer;
   transition: background-color 140ms ease;
+}
+
+.launcher[data-corner="tl"] {
+  left: 16px;
+  top: 16px;
+  right: auto;
+  bottom: auto;
+}
+
+.launcher[data-corner="tr"] {
+  right: 16px;
+  top: 16px;
+  left: auto;
+  bottom: auto;
+}
+
+.launcher[data-corner="bl"] {
+  left: 16px;
+  bottom: 16px;
+  right: auto;
+  top: auto;
+}
+
+.launcher[data-corner="br"] {
+  right: 16px;
+  bottom: 16px;
+  left: auto;
+  top: auto;
 }
 
 .launcher:hover {
@@ -6904,16 +6989,28 @@ code,
 }
 
 @media (max-width: 480px) {
-  .floating-panel {
+  .floating-panel,
+  .floating-panel[data-corner] {
+    left: auto;
     right: 16px;
+    top: auto;
     bottom: 16px;
     width: calc(100% - 32px);
     max-height: calc(100% - 32px);
   }
 
-  .launcher {
+  .launcher,
+  .launcher[data-corner] {
+    left: auto;
     right: 16px;
+    top: auto;
     bottom: 16px;
+  }
+
+  .panel-header,
+  .floating-panel.is-dragging .panel-header {
+    cursor: default;
+    touch-action: auto;
   }
 
   .overlay {
@@ -7119,6 +7216,9 @@ code,
       language: '语言',
       languageFollowBrowser: '跟随浏览器',
       languageHelp: '切换后界面立即更新，审核清单、任务与设置保持不变。',
+      hotkeyToggle: '快捷键显示/隐藏面板',
+      hotkeyHelp: '按 {key} 显示或隐藏下载器面板；输入文字或弹窗打开时不会触发。',
+      hotkeyAria: '启用快捷键显示/隐藏面板',
       autoBookmark: '保存成功后自动收藏作品',
       privateBookmark: '使用私密收藏（推荐）',
       bookmarkHelp: '私密设置仅在自动收藏开启时生效；自动收藏偏好为本次页面会话状态。',
@@ -7562,6 +7662,9 @@ code,
       language: '語言',
       languageFollowBrowser: '跟隨瀏覽器',
       languageHelp: '切換後介面立即更新，審核清單、任務與設定保持不變。',
+      hotkeyToggle: '快捷鍵顯示/隱藏面板',
+      hotkeyHelp: '按 {key} 顯示或隱藏下載器面板；輸入文字或彈窗開啟時不會觸發。',
+      hotkeyAria: '啟用快捷鍵顯示/隱藏面板',
       autoBookmark: '儲存成功後自動收藏作品',
       privateBookmark: '使用私密收藏（推薦）',
       bookmarkHelp: '私密設定僅在自動收藏開啟時生效；自動收藏偏好為本次頁面工作階段狀態。',
@@ -8005,6 +8108,9 @@ code,
       language: '言語',
       languageFollowBrowser: 'ブラウザに従う',
       languageHelp: '切り替えると画面がすぐに更新されます。確認リスト、タスク、設定は保持されます。',
+      hotkeyToggle: 'ショートカットでパネルを表示/非表示',
+      hotkeyHelp: '{key} でダウンローダーパネルの表示を切り替えます。文字入力中やダイアログ表示中は無効です。',
+      hotkeyAria: 'パネル表示を切り替えるショートカットを有効にする',
       autoBookmark: '保存成功後に作品を自動ブックマーク',
       privateBookmark: '非公開でブックマーク（推奨）',
       bookmarkHelp: '非公開設定は自動ブックマークが有効な場合のみ適用されます。自動ブックマークの設定はこのページを開いている間だけ保持されます。',
@@ -8448,6 +8554,9 @@ code,
       language: 'Language',
       languageFollowBrowser: 'Follow browser',
       languageHelp: 'The interface updates immediately; your review list, tasks, and settings stay intact.',
+      hotkeyToggle: 'Shortcut to show/hide panel',
+      hotkeyHelp: 'Press {key} to show or hide the downloader panel. Ignored while typing or when a dialog is open.',
+      hotkeyAria: 'Enable shortcut to show or hide the panel',
       autoBookmark: 'Automatically bookmark after a successful save',
       privateBookmark: 'Use private bookmarks (recommended)',
       bookmarkHelp: 'The private option applies only when auto-bookmark is on. Auto-bookmark and privacy preferences last for this page session.',
@@ -8879,6 +8988,9 @@ code,
     logHistory: [],
     collectInFlight: 0,
     panelHidden: false,
+    panelDrag: null,
+    panelSnap: null,
+    panelDragClickSuppressUntil: 0,
     settingsOpen: false,
     settingsTab: 'settings',
     settingsReturnFocus: null,
@@ -9063,6 +9175,9 @@ code,
 
   function uiRebuildForLanguage() {
     if (!ui.shadow || !ui.panel) return;
+    if (ui.panelDrag) uiCancelPanelDrag();
+    uiCancelPanelSnap(false);
+    uiResetPanelInlineStyles();
     const saved = uiCaptureLayerState();
     uiClearPreviewPreload();
     uiClearPreviewImageLoad();
@@ -9079,6 +9194,9 @@ code,
     ui.shadow.innerHTML = uiBuildMarkup();
     uiApplyStyles(ui.shadow);
     uiBindRefs();
+    uiBindPanelDrag();
+    uiApplyPanelCorner();
+    uiResetPanelInlineStyles();
     uiBindPreviewCanvas();
     ui.settingsTab = saved.settings ? saved.settings.tab : 'settings';
     ui.settingsOpen = false;
@@ -9324,6 +9442,16 @@ code,
                     </select>
                   </div>
                   <p class="helper" id="ui-language-help">${uiEsc(u('languageHelp'))}</p>
+                </div>
+                <div class="setting-field">
+                  <div class="setting-field-top">
+                    <label for="ui-setting-hotkey">${uiEsc(u('hotkeyToggle'))}</label>
+                    <label class="switch">
+                      <input class="switch-input" type="checkbox" role="switch" id="ui-setting-hotkey" data-setting="hotkeyEnabled" aria-label="${uiEsc(u('hotkeyAria'))}" aria-describedby="ui-hotkey-help">
+                      <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                    </label>
+                  </div>
+                  <p class="helper" id="ui-hotkey-help">${uiEsc(u('hotkeyHelp', { key: hotkeyDisplayKey() }))}</p>
                 </div>
               </section>
               <section class="settings-group">
@@ -9675,6 +9803,8 @@ code,
       settingsTabButtons: uiAll('[data-action="set-settings-tab"]'),
       themeSelect: get('ui-setting-theme'),
       languageSelect: get('ui-setting-language'),
+      hotkeyToggle: get('ui-setting-hotkey'),
+      panelHeader: s.querySelector('.panel-header'),
       logTabCount: get('ui-settings-log-count'),
       autoBookmarkCheck: get('ui-setting-auto'),
       privateBookmarkCheck: get('ui-setting-private'),
@@ -9941,6 +10071,7 @@ code,
     if (!ui.panel) return;
     if (ui.themeSelect) ui.themeSelect.value = THEME_VALUES.includes(state.theme) ? state.theme : DEFAULT_THEME;
     if (ui.languageSelect) ui.languageSelect.value = LANGUAGE_VALUES.includes(state.languageSetting) ? state.languageSetting : DEFAULT_LANGUAGE;
+    if (ui.hotkeyToggle) ui.hotkeyToggle.checked = state.hotkeyEnabled !== false;
     ui.autoBookmarkCheck.checked = state.autoBookmark;
     ui.privateBookmarkCheck.checked = state.bookmarkPrivate;
     ui.autoDownloadOnLikeCheck.checked = state.autoDownloadOnLike;
@@ -10010,6 +10141,9 @@ code,
     uiResetPreviewZoom();
     ui.previewImageLoadToken = 0;
     ui.previewLoadToken += 1;
+    ui.panelDrag = null;
+    ui.panelSnap = null;
+    ui.panelDragClickSuppressUntil = 0;
     ui.panel = null;
     const host = document.createElement('div');
     host.id = 'pud-root';
@@ -10022,7 +10156,11 @@ code,
     ui.host = host;
     ui.shadow = shadow;
     uiBindRefs();
+    uiBindPanelDrag();
+    uiApplyPanelCorner();
+    uiResetPanelInlineStyles();
 
+    shadow.addEventListener('click', uiHandleDragClickCapture, true);
     shadow.addEventListener('click', uiHandleClick);
     shadow.addEventListener('change', uiHandleChange);
     shadow.addEventListener('input', uiHandleInput);
@@ -12151,10 +12289,439 @@ code,
 
   function uiSetPanelHidden(hidden) {
     ui.panelHidden = hidden;
+    if (hidden) {
+      if (ui.panelDrag) uiCancelPanelDrag();
+      uiCancelPanelSnap(false);
+      uiResetPanelInlineStyles();
+      uiApplyPanelCorner();
+    }
     if (hidden && ui.settingsOpen) uiCloseSettings(false);
     if (hidden && ui.idOverlay && !ui.idOverlay.hidden) uiCloseIdDialog(false);
     uiRenderMainActions();
     uiFocus(hidden ? ui.launcher : ui.collectBtn);
+  }
+
+  function hotkeyPlatformIsMac() {
+    let platform = '';
+    try { platform = String(navigator.platform || ''); } catch { platform = ''; }
+    if (!platform) {
+      try { platform = String((navigator.userAgentData && navigator.userAgentData.platform) || ''); } catch { platform = ''; }
+    }
+    if (platform) return /mac|iphone|ipad|ipod/i.test(platform);
+    try { return /macintosh|mac os x/i.test(String(navigator.userAgent || '')); } catch { return false; }
+  }
+
+  function hotkeyDisplayKey() {
+    return hotkeyPlatformIsMac() ? '⌥P' : 'Alt+P';
+  }
+
+  function uiViewportSize() {
+    const root = document.documentElement;
+    const width = Math.max(0, Number(root && root.clientWidth) || window.innerWidth || 0);
+    const height = Math.max(0, Number(root && root.clientHeight) || window.innerHeight || 0);
+    return { width, height };
+  }
+
+  function uiPrefersReducedMotion() {
+    try {
+      return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      return false;
+    }
+  }
+
+  function uiIsNarrowViewport() {
+    try {
+      if (typeof window.matchMedia === 'function' && window.matchMedia(`(max-width: ${PANEL_NARROW_MAX_WIDTH}px)`).matches) return true;
+    } catch { /* ignore */ }
+    return window.innerWidth <= PANEL_NARROW_MAX_WIDTH;
+  }
+
+  function uiApplyPanelCorner(corner = state.panelCorner) {
+    const value = PANEL_CORNER_VALUES.includes(corner) ? corner : DEFAULT_PANEL_CORNER;
+    if (state.panelCorner !== value) state.panelCorner = value;
+    if (ui.panel && ui.panel.dataset.corner !== value) ui.panel.dataset.corner = value;
+    if (ui.launcher && ui.launcher.dataset.corner !== value) ui.launcher.dataset.corner = value;
+  }
+
+  function uiResetPanelInlineStyles() {
+    if (!ui.panel) return;
+    ui.panel.style.left = '';
+    ui.panel.style.top = '';
+    ui.panel.style.right = '';
+    ui.panel.style.bottom = '';
+    ui.panel.style.transform = '';
+    ui.panel.classList.remove('is-dragging', 'is-snapping');
+  }
+
+  function uiCancelPanelSnap(clearStyles = false) {
+    if (ui.panelSnap) {
+      if (ui.panelSnap.raf) cancelAnimationFrame(ui.panelSnap.raf);
+      ui.panelSnap = null;
+    }
+    if (ui.panel) ui.panel.classList.remove('is-snapping');
+    if (clearStyles) uiResetPanelInlineStyles();
+  }
+
+  function uiSetPanelDragCursor(active, drag) {
+    try {
+      if (active) {
+        drag.cursorPrev = document.documentElement.style.cursor;
+        document.documentElement.style.cursor = 'grabbing';
+      } else if (drag && drag.cursorPrev !== undefined) {
+        document.documentElement.style.cursor = drag.cursorPrev;
+      }
+    } catch { /* ignore */ }
+  }
+
+  function uiCancelPanelDrag() {
+    const drag = ui.panelDrag;
+    if (!drag) return;
+    if (drag.raf) cancelAnimationFrame(drag.raf);
+    drag.raf = 0;
+    ui.panelDrag = null;
+    uiSetPanelDragCursor(false, drag);
+    try {
+      if (drag.header && typeof drag.header.hasPointerCapture === 'function' && drag.header.hasPointerCapture(drag.pointerId)) {
+        drag.header.releasePointerCapture(drag.pointerId);
+      }
+    } catch { /* ignore */ }
+    if (drag.panel) drag.panel.classList.remove('is-dragging');
+  }
+
+  function uiPanelDragClamp(drag, clientX, clientY) {
+    const viewport = uiViewportSize();
+    const maxX = Math.max(0, viewport.width - drag.width);
+    const maxY = Math.max(0, viewport.height - drag.height);
+    const x = Math.min(maxX, Math.max(0, clientX - drag.grabX));
+    const y = Math.min(maxY, Math.max(0, clientY - drag.grabY));
+    return { x, y };
+  }
+
+  function uiPanelDragApply(drag) {
+    const pos = uiPanelDragClamp(drag, drag.clientX, drag.clientY);
+    drag.x = pos.x;
+    drag.y = pos.y;
+    drag.panel.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
+  }
+
+  function uiPanelDragFrame() {
+    const drag = ui.panelDrag;
+    if (!drag) return;
+    drag.raf = 0;
+    uiPanelDragApply(drag);
+  }
+
+  function uiPanelHeaderPointerDown(event) {
+    if (!ui.panel || !ui.panelHeader) return;
+    if (uiIsNarrowViewport()) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const target = event.target;
+    if (target && typeof target.closest === 'function' && target.closest('button, a, input, select, textarea, label, [role="button"], [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]')) return;
+    if (ui.panelDrag) return;
+    uiCancelPanelSnap(false);
+    const panel = ui.panel;
+    const rect = panel.getBoundingClientRect();
+    const startX = rect.left;
+    const startY = rect.top;
+    panel.classList.remove('is-snapping');
+    panel.style.left = '0px';
+    panel.style.top = '0px';
+    panel.style.right = 'auto';
+    panel.style.bottom = 'auto';
+    panel.style.transform = `translate3d(${startX}px, ${startY}px, 0)`;
+    const drag = {
+      pointerId: event.pointerId,
+      header: ui.panelHeader,
+      panel,
+      grabX: event.clientX - startX,
+      grabY: event.clientY - startY,
+      x: startX,
+      y: startY,
+      width: rect.width,
+      height: rect.height,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      raf: 0,
+      moved: false,
+      samples: [{ t: performance.now(), x: event.clientX, y: event.clientY }],
+    };
+    ui.panelDrag = drag;
+    ui.panelDragClickSuppressUntil = 0;
+    panel.classList.add('is-dragging');
+    try { ui.panelHeader.setPointerCapture(event.pointerId); } catch { /* synthetic events may not have an active pointer */ }
+    uiSetPanelDragCursor(true, drag);
+    if (event.cancelable) event.preventDefault();
+  }
+
+  function uiPanelHeaderPointerMove(event) {
+    const drag = ui.panelDrag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    drag.clientX = event.clientX;
+    drag.clientY = event.clientY;
+    if (Math.abs(event.clientX - drag.startClientX) > 2 || Math.abs(event.clientY - drag.startClientY) > 2) drag.moved = true;
+    drag.samples.push({ t: performance.now(), x: event.clientX, y: event.clientY });
+    while (drag.samples.length > 8) drag.samples.shift();
+    if (!drag.raf) drag.raf = requestAnimationFrame(uiPanelDragFrame);
+    if (event.cancelable) event.preventDefault();
+  }
+
+  function uiPanelReleaseVelocity(drag) {
+    const samples = drag.samples || [];
+    if (samples.length < 2) return { vx: 0, vy: 0 };
+    const now = performance.now();
+    const last = samples[samples.length - 1];
+    if (now - last.t > 100) return { vx: 0, vy: 0 };
+    let first = last;
+    for (let i = samples.length - 2; i >= 0; i -= 1) {
+      if (last.t - samples[i].t <= 120) first = samples[i];
+      else break;
+    }
+    const dt = (last.t - first.t) / 1000;
+    if (dt < 0.004) return { vx: 0, vy: 0 };
+    const clampV = (v) => Math.max(-PANEL_MAX_RELEASE_VELOCITY, Math.min(PANEL_MAX_RELEASE_VELOCITY, v));
+    return { vx: clampV((last.x - first.x) / dt), vy: clampV((last.y - first.y) / dt) };
+  }
+
+  function uiNearestPanelCorner(x, y, width, height, vw, vh) {
+    const cx = x + width / 2;
+    const cy = y + height / 2;
+    const leftCenter = PANEL_EDGE_MARGIN + width / 2;
+    const rightCenter = vw - PANEL_EDGE_MARGIN - width / 2;
+    const topCenter = PANEL_EDGE_MARGIN + height / 2;
+    const bottomCenter = vh - PANEL_EDGE_MARGIN - height / 2;
+    const candidates = [
+      ['tl', leftCenter, topCenter],
+      ['tr', rightCenter, topCenter],
+      ['bl', leftCenter, bottomCenter],
+      ['br', rightCenter, bottomCenter],
+    ];
+    let best = DEFAULT_PANEL_CORNER;
+    let bestDist = Infinity;
+    for (const [corner, ccx, ccy] of candidates) {
+      const dx = cx - ccx;
+      const dy = cy - ccy;
+      const dist = dx * dx + dy * dy;
+      if (dist < bestDist) { bestDist = dist; best = corner; }
+    }
+    return best;
+  }
+
+  function uiPanelCornerTarget(corner, width, height, vw, vh) {
+    const maxX = Math.max(0, vw - width);
+    const maxY = Math.max(0, vh - height);
+    const left = Math.min(maxX, PANEL_EDGE_MARGIN);
+    const right = Math.min(maxX, Math.max(0, vw - PANEL_EDGE_MARGIN - width));
+    const top = Math.min(maxY, PANEL_EDGE_MARGIN);
+    const bottom = Math.min(maxY, Math.max(0, vh - PANEL_EDGE_MARGIN - height));
+    return {
+      x: corner === 'tl' || corner === 'bl' ? left : right,
+      y: corner === 'tl' || corner === 'tr' ? top : bottom,
+    };
+  }
+
+  function uiAnimatePanelSnap(panel, fromX, fromY, toX, toY, vx, vy, width, height, onDone) {
+    const omega = (2 * Math.PI) / PANEL_SNAP_RESPONSE;
+    const dx0 = fromX - toX;
+    const dy0 = fromY - toY;
+    const bx = vx + omega * dx0;
+    const by = vy + omega * dy0;
+    const start = performance.now();
+    const token = {};
+    const settle = () => {
+      if (ui.panelSnap && ui.panelSnap.token === token) ui.panelSnap = null;
+      panel.classList.remove('is-snapping');
+      panel.style.transform = `translate3d(${toX}px, ${toY}px, 0)`;
+      onDone();
+    };
+    const tick = () => {
+      if (!ui.panelSnap || ui.panelSnap.token !== token) return;
+      const t = Math.max(0, (performance.now() - start) / 1000);
+      const decay = Math.exp(-omega * t);
+      const ax = (dx0 + bx * t) * decay;
+      const ay = (dy0 + by * t) * decay;
+      const vdx = (vx - omega * bx * t) * decay;
+      const vdy = (vy - omega * by * t) * decay;
+      if ((Math.abs(ax) < 0.5 && Math.abs(ay) < 0.5 && Math.abs(vdx) < 8 && Math.abs(vdy) < 8) || t * 1000 > PANEL_SNAP_MAX_MS) {
+        settle();
+        return;
+      }
+      const viewport = uiViewportSize();
+      const maxX = Math.max(0, viewport.width - width);
+      const maxY = Math.max(0, viewport.height - height);
+      const px = Math.min(maxX, Math.max(0, toX + ax));
+      const py = Math.min(maxY, Math.max(0, toY + ay));
+      panel.style.transform = `translate3d(${px}px, ${py}px, 0)`;
+      ui.panelSnap.raf = requestAnimationFrame(tick);
+    };
+    ui.panelSnap = { token, raf: requestAnimationFrame(tick) };
+  }
+
+  function uiFinishPanelDrag(drag, allowSnap = true) {
+    if (!drag) return;
+    if (drag.raf) cancelAnimationFrame(drag.raf);
+    drag.raf = 0;
+    if (ui.panelDrag === drag) ui.panelDrag = null;
+    if (drag.moved) ui.panelDragClickSuppressUntil = performance.now() + 300;
+    uiSetPanelDragCursor(false, drag);
+    try {
+      if (drag.header && typeof drag.header.hasPointerCapture === 'function' && drag.header.hasPointerCapture(drag.pointerId)) {
+        drag.header.releasePointerCapture(drag.pointerId);
+      }
+    } catch { /* ignore */ }
+    drag.panel.classList.remove('is-dragging');
+    const panel = drag.panel;
+    if (!allowSnap) {
+      uiResetPanelInlineStyles();
+      uiApplyPanelCorner();
+      return;
+    }
+    const viewport = uiViewportSize();
+    const previousCorner = state.panelCorner;
+    const corner = uiNearestPanelCorner(drag.x, drag.y, drag.width, drag.height, viewport.width, viewport.height);
+    if (!drag.moved && corner === previousCorner) {
+      uiResetPanelInlineStyles();
+      uiApplyPanelCorner(corner);
+      return;
+    }
+    const target = uiPanelCornerTarget(corner, drag.width, drag.height, viewport.width, viewport.height);
+    const velocity = uiPanelReleaseVelocity(drag);
+    state.panelCorner = corner;
+    persistSettings();
+    uiApplyPanelCorner(corner);
+    if (uiPrefersReducedMotion()) {
+      uiResetPanelInlineStyles();
+      return;
+    }
+    panel.classList.add('is-snapping');
+    uiAnimatePanelSnap(panel, drag.x, drag.y, target.x, target.y, velocity.vx, velocity.vy, drag.width, drag.height, () => {
+      if (ui.panelDrag) return;
+      if (ui.panel !== panel) return;
+      uiResetPanelInlineStyles();
+      uiApplyPanelCorner(corner);
+    });
+  }
+
+  function uiPanelHeaderPointerUp(event) {
+    const drag = ui.panelDrag;
+    if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+    if (event && typeof event.clientX === 'number') {
+      drag.clientX = event.clientX;
+      drag.clientY = event.clientY;
+      drag.samples.push({ t: performance.now(), x: event.clientX, y: event.clientY });
+      while (drag.samples.length > 8) drag.samples.shift();
+    }
+    uiPanelDragApply(drag);
+    uiFinishPanelDrag(drag, true);
+  }
+
+  function uiPanelHeaderPointerCancel(event) {
+    const drag = ui.panelDrag;
+    if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+    uiPanelDragApply(drag);
+    uiFinishPanelDrag(drag, true);
+  }
+
+  function uiPanelHeaderLostCapture(event) {
+    const drag = ui.panelDrag;
+    if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+    uiPanelDragApply(drag);
+    uiFinishPanelDrag(drag, true);
+  }
+
+  function uiHandleDragClickCapture(event) {
+    if (ui.panelDrag) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (ui.panelDragClickSuppressUntil && performance.now() < ui.panelDragClickSuppressUntil) {
+      ui.panelDragClickSuppressUntil = 0;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  function uiHandleWindowResize() {
+    if (!ui.panel) return;
+    if (uiIsNarrowViewport()) {
+      if (ui.panelDrag) uiCancelPanelDrag();
+      uiCancelPanelSnap(false);
+      uiResetPanelInlineStyles();
+      uiApplyPanelCorner();
+      return;
+    }
+    if (ui.panelDrag) {
+      const drag = ui.panelDrag;
+      const rect = ui.panel.getBoundingClientRect();
+      drag.width = rect.width;
+      drag.height = rect.height;
+      uiPanelDragApply(drag);
+      return;
+    }
+    if (ui.panelSnap) {
+      uiCancelPanelSnap(false);
+      uiResetPanelInlineStyles();
+      uiApplyPanelCorner();
+      return;
+    }
+    const rect = ui.panel.getBoundingClientRect();
+    const viewport = uiViewportSize();
+    const outOfBounds = rect.left < -0.5 || rect.top < -0.5 || rect.right > viewport.width + 0.5 || rect.bottom > viewport.height + 0.5;
+    if (outOfBounds) {
+      uiResetPanelInlineStyles();
+      uiApplyPanelCorner();
+    }
+    uiApplyPanelCorner();
+  }
+
+  function uiBindPanelDrag() {
+    if (!ui.panel || !ui.panelHeader) return;
+    ui.panelHeader.addEventListener('pointerdown', uiPanelHeaderPointerDown);
+    ui.panelHeader.addEventListener('pointermove', uiPanelHeaderPointerMove);
+    ui.panelHeader.addEventListener('pointerup', uiPanelHeaderPointerUp);
+    ui.panelHeader.addEventListener('pointercancel', uiPanelHeaderPointerCancel);
+    ui.panelHeader.addEventListener('lostpointercapture', uiPanelHeaderLostCapture);
+    ui.panel.addEventListener('dragstart', (event) => event.preventDefault());
+  }
+
+  function deepActiveElement() {
+    let active = document.activeElement;
+    while (active && active.shadowRoot && active.shadowRoot.activeElement) active = active.shadowRoot.activeElement;
+    return active;
+  }
+
+  function uiHandleHotkeyKeydown(event) {
+    if (state.hotkeyEnabled === false) return;
+    if (event.code !== 'KeyP' || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.repeat) return;
+    if (!ui.panel || !ui.confirmOverlay) return;
+    if (uiTopOpenLayer()) return;
+    if (uiIsEditableTarget(deepActiveElement())) return;
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    for (const node of path) {
+      if (node && typeof Element !== 'undefined' && node instanceof Element && uiIsEditableTarget(node)) return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    uiSetPanelHidden(!ui.panelHidden);
+  }
+
+  let panelHotkeyBound = false;
+  function uiBindPanelHotkey() {
+    if (panelHotkeyBound) return;
+    panelHotkeyBound = true;
+    window.addEventListener('keydown', uiHandleHotkeyKeydown, true);
+    document.addEventListener('keydown', uiHandleHotkeyKeydown, true);
+  }
+
+  let panelViewportBound = false;
+  function uiBindPanelViewport() {
+    if (panelViewportBound) return;
+    panelViewportBound = true;
+    window.addEventListener('resize', uiHandleWindowResize);
   }
 
   function uiClearLog() {
@@ -12650,6 +13217,10 @@ code,
       if (ui.languageSelect) ui.languageSelect.value = next;
       persistSettings();
       uiApplyLanguagePreference();
+    } else if (setting === 'hotkeyEnabled') {
+      state.hotkeyEnabled = target.checked === true;
+      if (ui.hotkeyToggle) ui.hotkeyToggle.checked = state.hotkeyEnabled;
+      persistSettings();
     }
   }
 
