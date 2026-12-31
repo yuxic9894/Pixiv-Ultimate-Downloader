@@ -35,9 +35,10 @@
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
-  const DEFAULT_TEMPLATE = '{artist}_{id}_p{page}';
+  const DEFAULT_TEMPLATE_SINGLE = '{artist}_{id}';
+  const DEFAULT_TEMPLATE_MULTI = '{artist}_{id}_p{page}';
   const LEGACY_DEFAULT_TEMPLATE = '{artist} - {title} - {id}{pageSuffix}';
-  const SETTINGS_VERSION = 2;
+  const SETTINGS_VERSION = 3;
   const SETTINGS_KEY = 'pud-settings-v1';
   const REVIEW_STORAGE_KEY = 'pud-review-v1';
   const REVIEW_STORAGE_VERSION = 1;
@@ -76,13 +77,13 @@
   const savedSettingsVersion = Number.isInteger(savedSettings.version) ? savedSettings.version : 0;
   if (Number.isInteger(savedSettings.maxConcurrent)) state.maxConcurrent = Math.min(MAX_CONCURRENT_LIMIT, Math.max(1, savedSettings.maxConcurrent));
   else if (!isSafariBrowser()) state.maxConcurrent = 4;
-  if (typeof savedSettings.filenameTemplate === 'string' && savedSettings.filenameTemplate.trim()) {
-    state.filenameTemplate = savedSettingsVersion < SETTINGS_VERSION && savedSettings.filenameTemplate === LEGACY_DEFAULT_TEMPLATE
-      ? DEFAULT_TEMPLATE
-      : savedSettings.filenameTemplate;
-  } else {
-    state.filenameTemplate = DEFAULT_TEMPLATE;
-  }
+  const savedSingleTemplate = typeof savedSettings.filenameTemplateSingle === 'string' && savedSettings.filenameTemplateSingle.trim() ? savedSettings.filenameTemplateSingle : '';
+  const savedMultiTemplate = typeof savedSettings.filenameTemplateMulti === 'string' && savedSettings.filenameTemplateMulti.trim() ? savedSettings.filenameTemplateMulti : '';
+  let legacyTemplate = typeof savedSettings.filenameTemplate === 'string' && savedSettings.filenameTemplate.trim() ? savedSettings.filenameTemplate : '';
+  if (legacyTemplate && savedSettingsVersion < 2 && legacyTemplate === LEGACY_DEFAULT_TEMPLATE) legacyTemplate = DEFAULT_TEMPLATE_MULTI;
+  const legacyTemplateIsDefault = !legacyTemplate || legacyTemplate === DEFAULT_TEMPLATE_MULTI;
+  state.filenameTemplateSingle = savedSingleTemplate || (legacyTemplateIsDefault ? DEFAULT_TEMPLATE_SINGLE : legacyTemplate);
+  state.filenameTemplateMulti = savedMultiTemplate || (legacyTemplateIsDefault ? DEFAULT_TEMPLATE_MULTI : legacyTemplate);
   if (typeof savedSettings.autoDownloadOnLike === 'boolean') state.autoDownloadOnLike = savedSettings.autoDownloadOnLike;
   if (REVIEW_FILTER_VALUES.includes(savedSettings.reviewFilter)) state.reviewFilter = savedSettings.reviewFilter;
   if (REVIEW_SORT_VALUES.includes(savedSettings.reviewSort)) state.reviewSort = savedSettings.reviewSort;
@@ -93,7 +94,8 @@
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({
         version: SETTINGS_VERSION,
         maxConcurrent: state.maxConcurrent,
-        filenameTemplate: state.filenameTemplate,
+        filenameTemplateSingle: state.filenameTemplateSingle,
+        filenameTemplateMulti: state.filenameTemplateMulti,
         autoDownloadOnLike: state.autoDownloadOnLike,
         reviewFilter: state.reviewFilter,
         reviewSort: state.reviewSort,
@@ -388,7 +390,7 @@
     return truncateUtf8(cleaned, FILENAME_SEGMENT_MAX_BYTES).trim() || fallback;
   }
 
-  function formatFilename(task, ext) {
+  function formatFilenameWithTemplate(template, task, ext) {
     const values = {
       artist: safeFilenameSegment(task.artist, 'Unknown'),
       title: safeFilenameSegment(task.title, 'Pixiv'),
@@ -397,12 +399,27 @@
       pageCount: String(task.pageCount ?? ''),
       pageSuffix: task.pageCount > 1 ? '_p' + String(task.page).padStart(2, '0') : '',
     };
-    let base = String(state.filenameTemplate || '{artist}_{id}_p{page}');
+    const fallback = Number(task.pageCount) === 1 ? DEFAULT_TEMPLATE_SINGLE : DEFAULT_TEMPLATE_MULTI;
+    let base = String(template || '').trim() || fallback;
     base = base.replace(/\{(artist|title|id|page|pageCount|pageSuffix)\}/g, (_, key) => values[key] ?? '');
     base = base.replace(/\{[^}]+\}/g, '').replace(/\s+/g, ' ').trim();
     const extension = truncateUtf8(safeName(ext || task.extension || 'jpg'), 16).replace(/^\.+/, '') || 'jpg';
     const baseBudget = Math.max(1, FILENAME_MAX_BYTES - utf8ByteLength(extension) - 1);
     return safeName(base || task.id, baseBudget) + '.' + extension;
+  }
+
+  function formatFilename(task, ext) {
+    const template = Number(task.pageCount) === 1 ? state.filenameTemplateSingle : state.filenameTemplateMulti;
+    return formatFilenameWithTemplate(template, task, ext);
+  }
+
+  function templatePreviewName(kind) {
+    const single = kind === 'single';
+    const task = single
+      ? { artist: 'Artist', title: 'Title', id: '12345678', page: 1, pageCount: 1, extension: 'jpg' }
+      : { artist: 'Artist', title: 'Title', id: '12345678', page: 1, pageCount: 3, extension: 'jpg' };
+    const template = single ? state.filenameTemplateSingle : state.filenameTemplateMulti;
+    return formatFilenameWithTemplate(template, task, 'jpg');
   }
 
   function refreshQueuedFilenames() {
@@ -428,7 +445,7 @@
     const line = uiBuildLogEntry(entry);
     state.log.prepend(line);
     while (state.log.childElementCount > 80) state.log.lastChild.remove();
-    uiUpdateLogSummary();
+    uiUpdateLogCount();
   }
 
   const PICKER_TYPE_KEYS = { illustration: 'typeIllustration', manga: 'typeManga', ugoira: 'typeUgoira' };
@@ -2552,7 +2569,7 @@ button {
 
 .btn:focus-visible,
 .icon-button:focus-visible,
-.disclosure-trigger:focus-visible,
+.settings-btn:focus-visible,
 .rail-item:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -2740,7 +2757,7 @@ code,
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 12px 16px 4px;
+  padding: 12px 16px 10px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
@@ -3145,82 +3162,57 @@ code,
   height: 15px;
 }
 
-.disclosures {
-  margin-top: 10px;
+/* Main panel footer */
+
+.panel-footer {
+  flex: none;
+  padding: 8px 12px 10px;
   border-top: 1px solid var(--border-subtle);
 }
 
-.disclosure + .disclosure {
-  border-top: 1px solid var(--border-subtle);
-}
-
-.disclosure-trigger {
+.settings-btn {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   width: 100%;
-  height: 38px;
-  padding: 0 2px;
+  height: 36px;
+  padding: 0 9px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 550;
   text-align: left;
   cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms ease-out;
 }
 
-.disclosure-trigger:hover {
+.settings-btn:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
 
-.disclosure-trigger:active {
+.settings-btn:active {
   background: var(--bg-active);
+  transform: scale(0.985);
 }
 
-.disclosure-trigger > .icon:first-child {
-  width: 15px;
-  height: 15px;
+.settings-btn > .icon:first-child {
+  width: 16px;
+  height: 16px;
   color: var(--text-3);
 }
 
-.disclosure-label {
-  flex: none;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.disclosure-summary {
+.settings-btn span {
+  flex: 1;
   min-width: 0;
-  margin-left: auto;
-  overflow: hidden;
-  color: var(--text-3);
-  font-size: 10.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.disclosure-chevron {
+.settings-chevron {
   width: 14px !important;
   height: 14px !important;
-  flex: none;
   color: var(--text-3);
-  transition: transform 150ms ease;
-}
-
-.disclosure-trigger[aria-expanded="true"] .disclosure-chevron {
-  transform: rotate(180deg);
-}
-
-.disclosure-body {
-  padding: 0 2px 12px;
-}
-
-.settings-body {
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
 }
 
 .setting-checks {
@@ -3297,6 +3289,206 @@ code,
   background: var(--bg-subtle);
   color: var(--text-2);
   font-size: 9.5px;
+}
+
+/* Settings dialog */
+
+.settings-overlay {
+  z-index: 35;
+}
+
+.settings-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(580px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-window);
+  background: color-mix(in srgb, var(--bg-window) 88%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  color: var(--text);
+  box-shadow: var(--shadow-dialog);
+  outline: none;
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  min-height: 54px;
+  padding: 8px 10px 8px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.settings-header h2 {
+  flex: none;
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 24px;
+  letter-spacing: -0.018em;
+}
+
+.settings-tabs {
+  margin-left: auto;
+}
+
+.settings-close {
+  flex: none;
+}
+
+.settings-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px 20px 22px;
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-group + .settings-group {
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-group-title {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+}
+
+.settings-panel .check-row {
+  min-height: 26px;
+  gap: 9px;
+  font-size: 12.5px;
+  line-height: 19px;
+}
+
+.settings-panel .setting-helper {
+  margin-left: 25px;
+}
+
+.settings-panel .setting-field {
+  gap: 7px;
+}
+
+.settings-panel .setting-field-top label,
+.settings-panel .setting-field > label {
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.settings-panel .setting-field-top .select-control {
+  width: 96px;
+  height: 32px;
+  font-size: 12px;
+}
+
+.settings-panel .setting-field .text-input {
+  height: 34px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.settings-panel .helper {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.template-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 4px;
+  color: var(--text-2);
+}
+
+.template-preview code {
+  color: var(--text);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.settings-panel .token-list {
+  gap: 4px 8px;
+  font-size: 10.5px;
+  line-height: 17px;
+}
+
+.settings-panel .token {
+  font-size: 10px;
+}
+
+.settings-panel--log {
+  height: min(440px, calc(100vh - 150px));
+  min-height: 220px;
+  gap: 8px;
+}
+
+.settings-panel--log .log-body {
+  flex: 1;
+  max-height: none;
+  min-height: 0;
+  border-radius: 8px;
+}
+
+.settings-panel--log .log-entry {
+  padding: 7px 10px;
+  font-size: 11px;
+  line-height: 16.5px;
+}
+
+.settings-panel--log .log-actions {
+  margin-bottom: 0;
+}
+
+.settings-panel--log .btn {
+  height: 30px;
+  font-size: 12px;
+}
+
+.settings-dialog .btn,
+.settings-dialog .icon-button {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease-out;
+}
+
+.settings-dialog .tab {
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms ease-out;
+}
+
+.settings-dialog .btn:active:not(:disabled),
+.settings-dialog .tab:active,
+.settings-dialog .icon-button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .settings-dialog {
+    background: var(--bg-window);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .log-actions {
@@ -4711,6 +4903,44 @@ code,
   cursor: grabbing;
 }
 
+.preview-progress {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.preview-progress-bar {
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0.55;
+  transform: translateX(-110%);
+  animation: pud-preview-progress 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes pud-preview-progress {
+  0% {
+    opacity: 0.45;
+    transform: translateX(-110%);
+  }
+
+  45% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0.45;
+    transform: translateX(290%);
+  }
+}
+
 .preview-nav {
   position: absolute;
   top: 50%;
@@ -5147,8 +5377,17 @@ code,
   }
 
   .manager-dialog,
-  .preview-dialog {
+  .preview-dialog,
+  .settings-dialog {
     border-radius: 11px;
+  }
+
+  .settings-header {
+    padding-left: 16px;
+  }
+
+  .settings-panel {
+    padding: 16px 16px 20px;
   }
 
   .manager-footer .save-manager {
@@ -5215,6 +5454,13 @@ code,
   }
 
   .icon.is-spinning {
+    animation: none;
+  }
+
+  .preview-progress-bar {
+    width: 100%;
+    opacity: 0.45;
+    transform: none;
     animation: none;
   }
 }
@@ -5292,28 +5538,33 @@ code,
       pausedNote: '暂停只阻止新任务启动；已经开始的请求会继续，直到发送完成或失败。',
       saveDisclaimer: '保存仅触发浏览器下载，最终写入由浏览器决定。',
       reviewList: '审核清单',
-      openManager: '打开管理器',
+      openManager: '打开浏览',
       railEmpty: '审核清单为空。在 Pixiv 作品页使用“加入下载清单”或鼠标拾取器开始收集。',
       settings: '设置',
-      settingsSummary: '并发 {concurrency} · {privacy}',
-      privacyPrivate: '私密收藏',
-      privacyPublic: '公开收藏',
-      autoBookmarkOff: '自动收藏关',
+      closeSettings: '关闭设置',
+      settingsSectionsAria: '设置分区',
+      settingsGroupBookmark: '收藏',
+      settingsGroupLike: '点赞',
+      settingsGroupDownload: '下载',
+      settingsGroupNaming: '文件命名',
       autoBookmark: '保存成功后自动收藏作品',
       privateBookmark: '使用私密收藏（推荐）',
       bookmarkHelp: '私密设置仅在自动收藏开启时生效；自动收藏偏好为本次页面会话状态。',
-      autoDownloadOnLike: '点赞时自动收藏并下载',
-      autoDownloadOnLikeHelp: '在 Pixiv 上点赞/收藏作品时，自动加入清单并保存原图。',
+      autoDownloadOnLike: '点赞时自动下载',
+      autoDownloadOnLikeHelp: '检测到你在 Pixiv 上点赞（收藏）成功后，自动加入清单并下载原图。不会重复收藏——该作品会被标记为已收藏，从而跳过「保存成功后自动收藏作品」。',
       likeAutoAdded: '[点赞] 已自动加入并开始下载作品 {id}',
       likeAutoSkipped: '[点赞] 作品 {id} 已在清单中，跳过自动下载。',
       likeAutoFailed: '[点赞] 自动下载作品 {id} 失败：{reason}',
-      likeSettingOn: '[设置] 点赞时自动收藏并下载已开启。',
-      likeSettingOff: '[设置] 点赞时自动收藏并下载已关闭。',
-      settingsLikeAuto: '点赞自动下载',
+      likeSettingOn: '[设置] 点赞时自动下载已开启。',
+      likeSettingOff: '[设置] 点赞时自动下载已关闭。',
       concurrency: '下载并发数',
       concurrencyOption: '{n} 路',
       safariConcurrencyHelp: 'Safari 实际最多同时获取 {actual} 张图片。并发数保存在本机。',
-      filenameTemplate: '文件命名模板',
+      filenameTemplateSingle: '单图作品模板',
+      filenameTemplateMulti: '多图作品模板',
+      templateSingleHelp: '仅用于单图作品（1 页）。',
+      templateMultiHelp: '用于多图作品（2 页及以上）。',
+      templateExample: '示例：',
       varArtist: '作者',
       varTitle: '标题',
       varId: '作品 ID',
@@ -5349,12 +5600,12 @@ code,
       groupSummaryFailed: '失败 {n}',
       groupSummaryPending: '待保存 {n}',
       groupSelected: '已选 {selected}/{total}',
-      managerTitle: '图片管理器',
+      managerTitle: '图片浏览',
       itemsCount: '共 {n} 项',
       tabAll: '全部',
       tabPending: '未保存',
       tabSaved: '已保存',
-      closeManager: '关闭图片管理器',
+      closeManager: '关闭图片浏览',
       selectAll: '全选',
       invertSelection: '反选',
       clearSelection: '清空选择',
@@ -5423,11 +5674,11 @@ code,
       footerNote: '保存仅触发浏览器下载，最终写入由浏览器决定。已获取的图片再次保存时会复用缓存。',
       emptyNoItemsTitle: '审核清单还是空的',
       emptyNoMatchTitle: '没有符合当前条件的图片',
-      emptyNoItemsDesc: '关闭图片管理器后，在 Pixiv 页面点击“加入下载清单”，或开启准星拾取器选择已加载的作品。',
+      emptyNoItemsDesc: '关闭图片浏览后，在 Pixiv 页面点击“加入下载清单”，或开启准星拾取器选择已加载的作品。',
       emptyNoMatchDesc: '可以直接调整筛选或重置高级条件。筛选只影响显示，不会删除记录，也不会改变全量已选数量。',
       emptyResetFilters: '重置筛选',
       emptyViewAll: '查看全部状态',
-      emptyClose: '关闭图片管理器',
+      emptyClose: '关闭图片浏览',
       statusSaved: '已触发保存',
       statusDownloading: '正在获取原图 · {p}%',
       statusDownloadingWaiting: '正在获取原图 · 等待数据',
@@ -5443,7 +5694,7 @@ code,
       keepTitle: '保留这张图片',
       keepLocked: '正在获取原图，暂时不能选择',
       keepAria: '保留：{title}',
-      removeTitle: '仅移除管理器记录，不删除磁盘文件',
+      removeTitle: '仅移除图片浏览记录，不删除磁盘文件',
       removeLockedTitle: '正在获取原图，暂时不能删除记录',
       removeAria: '移除记录：{title}',
       cancelTaskTitle: '取消这个任务',
@@ -5455,6 +5706,7 @@ code,
       previewModeCached: '已缓存原图 · 本地预览',
       previewModeOriginal: '原图 · 在线预览',
       previewModeThumb: '预览图 · 尚未获取原图',
+      previewLoading: '正在加载原图',
       closePreview: '关闭图片预览',
       openInNewTab: '在新标签页打开当前图像',
       openArtworkPage: '打开 Pixiv 作品页',
@@ -5471,7 +5723,7 @@ code,
       confirmBatchTitle: '移除 {n} 张图片记录？',
       confirmSingleDesc: '“{title}”的记录将从审核清单中移除。',
       confirmBatchDesc: '这些记录会从当前审核清单中移除。此操作只影响当前筛选内已选中的可操作记录。',
-      confirmAssurance: '只会移除管理器记录，不会删除已经写入磁盘的文件。尚未保存的临时原图缓存会一并释放。',
+      confirmAssurance: '只会移除图片浏览记录，不会删除已经写入磁盘的文件。尚未保存的临时原图缓存会一并释放。',
       cancel: '取消',
       removeRecord: '移除记录',
       removeRecords: '移除 {n} 条记录',
@@ -5525,7 +5777,7 @@ code,
       logPickerCancelLocked: '作品 {id} 正在获取原图，当前无法从清单取消。',
       logPickerRemoved: '已从下载清单取消作品 {id}（{count} 张图片）。',
       logPickerAdded: '已通过鼠标拾取加入作品 {id}。',
-      logRemovedSaved: '[审核] 已从管理器移除已保存记录（磁盘文件不受影响）：{name}',
+      logRemovedSaved: '[审核] 已从图片浏览移除已保存记录（磁盘文件不受影响）：{name}',
       logRemovedPending: '[审核] 已移除待保存记录：{name}',
       logRemovedBatch: '[审核] 已批量移除 {n} 张图片记录。',
       logSkipped: '[审核] 已跳过：{name}',
@@ -5575,7 +5827,6 @@ code,
       logBookmarkPrivacy: '[设置] 收藏可见性：{privacy}。',
       logConcurrencySet: '[设置] 下载并发数已设为 {n} 路。',
       logConcurrencySetSafari: '[设置] 下载并发数已设为 {n} 路；Safari 实际最多同时获取 {actual} 张。',
-      settingsSummarySafari: '并发 {concurrency}（实际最多 {actual}） · {privacy}',
       concurrencyHelp: '并发数保存在本机。',
     },
     'zh-TW': {
@@ -5612,28 +5863,33 @@ code,
       pausedNote: '暫停只會阻止新任務啟動；已經開始的請求會繼續，直到傳送完成或失敗。',
       saveDisclaimer: '儲存僅觸發瀏覽器下載，最終寫入由瀏覽器決定。',
       reviewList: '審核清單',
-      openManager: '開啟管理器',
+      openManager: '開啟瀏覽',
       railEmpty: '審核清單為空。在 Pixiv 作品頁使用「加入下載清單」或滑鼠拾取器開始收集。',
       settings: '設定',
-      settingsSummary: '並行 {concurrency} · {privacy}',
-      privacyPrivate: '私密收藏',
-      privacyPublic: '公開收藏',
-      autoBookmarkOff: '自動收藏關',
+      closeSettings: '關閉設定',
+      settingsSectionsAria: '設定分區',
+      settingsGroupBookmark: '收藏',
+      settingsGroupLike: '按讚',
+      settingsGroupDownload: '下載',
+      settingsGroupNaming: '檔案命名',
       autoBookmark: '儲存成功後自動收藏作品',
       privateBookmark: '使用私密收藏（推薦）',
       bookmarkHelp: '私密設定僅在自動收藏開啟時生效；自動收藏偏好為本次頁面工作階段狀態。',
-      autoDownloadOnLike: '按讚時自動收藏並下載',
-      autoDownloadOnLikeHelp: '在 Pixiv 上按讚/收藏作品時，自動加入清單並儲存原圖。',
+      autoDownloadOnLike: '按讚時自動下載',
+      autoDownloadOnLikeHelp: '偵測到你在 Pixiv 上按讚（收藏）成功後，自動加入清單並下載原圖。不會重複收藏——該作品會被標記為已收藏，從而略過「儲存成功後自動收藏作品」。',
       likeAutoAdded: '[按讚] 已自動加入並開始下載作品 {id}',
       likeAutoSkipped: '[按讚] 作品 {id} 已在清單中，略過自動下載。',
       likeAutoFailed: '[按讚] 自動下載作品 {id} 失敗：{reason}',
-      likeSettingOn: '[設定] 按讚時自動收藏並下載已開啟。',
-      likeSettingOff: '[設定] 按讚時自動收藏並下載已關閉。',
-      settingsLikeAuto: '按讚自動下載',
+      likeSettingOn: '[設定] 按讚時自動下載已開啟。',
+      likeSettingOff: '[設定] 按讚時自動下載已關閉。',
       concurrency: '下載並行數',
       concurrencyOption: '{n} 路',
       safariConcurrencyHelp: 'Safari 實際最多同時取得 {actual} 張圖片。並行數儲存在本機。',
-      filenameTemplate: '檔案命名範本',
+      filenameTemplateSingle: '單圖作品範本',
+      filenameTemplateMulti: '多圖作品範本',
+      templateSingleHelp: '僅用於單圖作品（1 頁）。',
+      templateMultiHelp: '用於多圖作品（2 頁以上）。',
+      templateExample: '範例：',
       varArtist: '作者',
       varTitle: '標題',
       varId: '作品 ID',
@@ -5669,12 +5925,12 @@ code,
       groupSummaryFailed: '失敗 {n}',
       groupSummaryPending: '待儲存 {n}',
       groupSelected: '已選 {selected}/{total}',
-      managerTitle: '圖片管理器',
+      managerTitle: '圖片瀏覽',
       itemsCount: '共 {n} 項',
       tabAll: '全部',
       tabPending: '未儲存',
       tabSaved: '已儲存',
-      closeManager: '關閉圖片管理器',
+      closeManager: '關閉圖片瀏覽',
       selectAll: '全選',
       invertSelection: '反選',
       clearSelection: '清除選取',
@@ -5743,11 +5999,11 @@ code,
       footerNote: '儲存僅觸發瀏覽器下載，最終寫入由瀏覽器決定。已取得的圖片再次儲存時會重複使用快取。',
       emptyNoItemsTitle: '審核清單還是空的',
       emptyNoMatchTitle: '沒有符合目前條件的圖片',
-      emptyNoItemsDesc: '關閉圖片管理器後，在 Pixiv 頁面點擊「加入下載清單」，或開啟準星拾取器選擇已載入的作品。',
+      emptyNoItemsDesc: '關閉圖片瀏覽後，在 Pixiv 頁面點擊「加入下載清單」，或開啟準星拾取器選擇已載入的作品。',
       emptyNoMatchDesc: '可以直接調整篩選或重設進階條件。篩選只影響顯示，不會刪除記錄，也不會改變全部已選數量。',
       emptyResetFilters: '重設篩選',
       emptyViewAll: '查看全部狀態',
-      emptyClose: '關閉圖片管理器',
+      emptyClose: '關閉圖片瀏覽',
       statusSaved: '已觸發儲存',
       statusDownloading: '正在取得原圖 · {p}%',
       statusDownloadingWaiting: '正在取得原圖 · 等待資料',
@@ -5763,7 +6019,7 @@ code,
       keepTitle: '保留這張圖片',
       keepLocked: '正在取得原圖，暫時不能選擇',
       keepAria: '保留：{title}',
-      removeTitle: '僅移除管理器記錄，不刪除磁碟檔案',
+      removeTitle: '僅移除圖片瀏覽記錄，不刪除磁碟檔案',
       removeLockedTitle: '正在取得原圖，暫時不能刪除記錄',
       removeAria: '移除記錄：{title}',
       cancelTaskTitle: '取消這個任務',
@@ -5775,6 +6031,7 @@ code,
       previewModeCached: '已快取原圖 · 本機預覽',
       previewModeOriginal: '原圖 · 線上預覽',
       previewModeThumb: '預覽圖 · 尚未取得原圖',
+      previewLoading: '正在載入原圖',
       closePreview: '關閉圖片預覽',
       openInNewTab: '在新分頁開啟目前影像',
       openArtworkPage: '開啟 Pixiv 作品頁',
@@ -5791,7 +6048,7 @@ code,
       confirmBatchTitle: '移除 {n} 張圖片記錄？',
       confirmSingleDesc: '「{title}」的記錄將從審核清單中移除。',
       confirmBatchDesc: '這些記錄會從目前審核清單中移除。此操作只影響目前篩選內已選取的可操作記錄。',
-      confirmAssurance: '只會移除管理器記錄，不會刪除已經寫入磁碟的檔案。尚未儲存的暫存原圖快取會一併釋放。',
+      confirmAssurance: '只會移除圖片瀏覽記錄，不會刪除已經寫入磁碟的檔案。尚未儲存的暫存原圖快取會一併釋放。',
       cancel: '取消',
       removeRecord: '移除記錄',
       removeRecords: '移除 {n} 條記錄',
@@ -5845,7 +6102,7 @@ code,
       logPickerCancelLocked: '作品 {id} 正在取得原圖，目前無法從清單取消。',
       logPickerRemoved: '已從下載清單取消作品 {id}（{count} 張圖片）。',
       logPickerAdded: '已透過滑鼠拾取加入作品 {id}。',
-      logRemovedSaved: '[審核] 已從管理器移除已儲存記錄（磁碟檔案不受影響）：{name}',
+      logRemovedSaved: '[審核] 已從圖片瀏覽移除已儲存記錄（磁碟檔案不受影響）：{name}',
       logRemovedPending: '[審核] 已移除待儲存記錄：{name}',
       logRemovedBatch: '[審核] 已批次移除 {n} 張圖片記錄。',
       logSkipped: '[審核] 已略過：{name}',
@@ -5895,7 +6152,6 @@ code,
       logBookmarkPrivacy: '[設定] 收藏可見性：{privacy}。',
       logConcurrencySet: '[設定] 下載並行數已設為 {n} 路。',
       logConcurrencySetSafari: '[設定] 下載並行數已設為 {n} 路；Safari 實際最多同時取得 {actual} 張。',
-      settingsSummarySafari: '並行 {concurrency}（實際最多 {actual}） · {privacy}',
       concurrencyHelp: '並行數儲存在本機。',
     },
     'ja': {
@@ -5932,28 +6188,33 @@ code,
       pausedNote: '一時停止すると新しいタスクは始まりません。開始済みのリクエストは完了または失敗するまで続きます。',
       saveDisclaimer: '保存はブラウザーのダウンロードを開始するだけで、最終的な書き込みはブラウザーが行います。',
       reviewList: '確認リスト',
-      openManager: 'マネージャーを開く',
+      openManager: 'ブラウズを開く',
       railEmpty: '確認リストは空です。Pixiv の作品ページで「ダウンロードリストに追加」またはマウスの選択ツールを使い始めてください。',
       settings: '設定',
-      settingsSummary: '並列 {concurrency} · {privacy}',
-      privacyPrivate: '非公開ブックマーク',
-      privacyPublic: '公開ブックマーク',
-      autoBookmarkOff: '自動ブックマークOFF',
+      closeSettings: '設定を閉じる',
+      settingsSectionsAria: '設定セクション',
+      settingsGroupBookmark: 'ブックマーク',
+      settingsGroupLike: 'いいね',
+      settingsGroupDownload: 'ダウンロード',
+      settingsGroupNaming: 'ファイル名',
       autoBookmark: '保存成功後に作品を自動ブックマーク',
       privateBookmark: '非公開でブックマーク（推奨）',
       bookmarkHelp: '非公開設定は自動ブックマークが有効な場合のみ適用されます。自動ブックマークの設定はこのページを開いている間だけ保持されます。',
-      autoDownloadOnLike: 'いいね時に自動ブックマークしてダウンロード',
-      autoDownloadOnLikeHelp: 'Pixiv で作品にいいね（ブックマーク）すると、自動でリストに追加してオリジナル画像を保存します。',
+      autoDownloadOnLike: 'いいね時に自動ダウンロード',
+      autoDownloadOnLikeHelp: 'Pixiv で作品へのいいね（ブックマーク）が成功すると、自動でリストに追加して元画像をダウンロードします。二重にブックマークはせず、その作品はブックマーク済みとして扱われるため「保存成功後に作品を自動ブックマーク」はスキップされます。',
       likeAutoAdded: '[いいね] 作品 {id} を自動で追加し、ダウンロードを開始しました',
       likeAutoSkipped: '[いいね] 作品 {id} はリストに追加済みのため、自動ダウンロードをスキップしました。',
       likeAutoFailed: '[いいね] 作品 {id} の自動ダウンロードに失敗：{reason}',
-      likeSettingOn: '[設定] いいね時の自動ブックマークとダウンロードを有効にしました。',
-      likeSettingOff: '[設定] いいね時の自動ブックマークとダウンロードを無効にしました。',
-      settingsLikeAuto: 'いいね自動DL',
+      likeSettingOn: '[設定] いいね時の自動ダウンロードを有効にしました。',
+      likeSettingOff: '[設定] いいね時の自動ダウンロードを無効にしました。',
       concurrency: 'ダウンロード並列数',
       concurrencyOption: '{n} 並列',
       safariConcurrencyHelp: 'Safari では実際に最大 {actual} 枚まで同時取得します。並列数はこの端末に保存されます。',
-      filenameTemplate: 'ファイル名テンプレート',
+      filenameTemplateSingle: '単一画像テンプレート',
+      filenameTemplateMulti: '複数画像テンプレート',
+      templateSingleHelp: '1 枚だけの作品に使用します。',
+      templateMultiHelp: '複数ページの作品（2 ページ以上）に使用します。',
+      templateExample: '例：',
       varArtist: '作者',
       varTitle: 'タイトル',
       varId: '作品 ID',
@@ -5989,12 +6250,12 @@ code,
       groupSummaryFailed: '失敗 {n}',
       groupSummaryPending: '保存待ち {n}',
       groupSelected: '選択済み {selected}/{total}',
-      managerTitle: '画像マネージャー',
+      managerTitle: '画像ブラウズ',
       itemsCount: '全 {n} 件',
       tabAll: 'すべて',
       tabPending: '未保存',
       tabSaved: '保存済み',
-      closeManager: '画像マネージャーを閉じる',
+      closeManager: '画像ブラウズを閉じる',
       selectAll: 'すべて選択',
       invertSelection: '選択反転',
       clearSelection: '選択解除',
@@ -6063,11 +6324,11 @@ code,
       footerNote: '保存はブラウザーのダウンロードを開始するだけで、最終的な書き込みはブラウザーが行います。取得済み画像の再保存ではキャッシュを再利用します。',
       emptyNoItemsTitle: '確認リストはまだ空です',
       emptyNoMatchTitle: '現在の条件に一致する画像がありません',
-      emptyNoItemsDesc: '画像マネージャーを閉じて Pixiv ページの「ダウンロードリストに追加」を押すか、選択ツールで読み込み済みの作品を選んでください。',
+      emptyNoItemsDesc: '画像ブラウズを閉じて Pixiv ページの「ダウンロードリストに追加」を押すか、選択ツールで読み込み済みの作品を選んでください。',
       emptyNoMatchDesc: 'フィルターを調整するか詳細条件をリセットしてください。表示だけが変わり、記録は削除されず、全体の選択数も変わりません。',
       emptyResetFilters: 'フィルターをリセット',
       emptyViewAll: 'すべての状態を表示',
-      emptyClose: '画像マネージャーを閉じる',
+      emptyClose: '画像ブラウズを閉じる',
       statusSaved: '保存を開始済み',
       statusDownloading: '元画像を取得中 · {p}%',
       statusDownloadingWaiting: '元画像を取得中 · データ待ち',
@@ -6083,7 +6344,7 @@ code,
       keepTitle: 'この画像を残す',
       keepLocked: '元画像を取得中のため選択できません',
       keepAria: '残す：{title}',
-      removeTitle: 'マネージャーの記録だけを削除し、ディスク上のファイルは削除しません',
+      removeTitle: 'ブラウズの記録だけを削除し、ディスク上のファイルは削除しません',
       removeLockedTitle: '元画像を取得中のため記録を削除できません',
       removeAria: '記録を削除：{title}',
       cancelTaskTitle: 'このタスクをキャンセル',
@@ -6095,6 +6356,7 @@ code,
       previewModeCached: 'キャッシュ済み元画像 · ローカルプレビュー',
       previewModeOriginal: '元画像 · オンラインプレビュー',
       previewModeThumb: 'プレビュー画像 · 元画像は未取得',
+      previewLoading: '元画像を読み込み中',
       closePreview: '画像プレビューを閉じる',
       openInNewTab: '現在の画像を新しいタブで開く',
       openArtworkPage: 'Pixiv 作品ページを開く',
@@ -6111,7 +6373,7 @@ code,
       confirmBatchTitle: '{n} 件の画像記録を削除しますか？',
       confirmSingleDesc: '「{title}」の記録を確認リストから削除します。',
       confirmBatchDesc: 'これらの記録を現在の確認リストから削除します。操作できるのは現在のフィルターで選択中の項目だけです。',
-      confirmAssurance: 'マネージャーの記録だけを削除し、ディスクに保存済みのファイルは削除しません。未保存の一時的な元画像キャッシュも解放されます。',
+      confirmAssurance: 'ブラウズの記録だけを削除し、ディスクに保存済みのファイルは削除しません。未保存の一時的な元画像キャッシュも解放されます。',
       cancel: 'キャンセル',
       removeRecord: '記録を削除',
       removeRecords: '{n} 件の記録を削除',
@@ -6165,7 +6427,7 @@ code,
       logPickerCancelLocked: '作品 {id} はオリジナル画像を取得中のため、リストからキャンセルできません。',
       logPickerRemoved: 'ダウンロードリストから作品 {id} を削除しました（{count} 枚）。',
       logPickerAdded: 'マウスピッカーで作品 {id} を追加しました。',
-      logRemovedSaved: '[確認] 保存済みレコードを管理画面から削除しました（ディスク上のファイルは残ります）：{name}',
+      logRemovedSaved: '[確認] 保存済みレコードを画像ブラウズから削除しました（ディスク上のファイルは残ります）：{name}',
       logRemovedPending: '[確認] 保存待ちレコードを削除しました：{name}',
       logRemovedBatch: '[確認] {n} 件の画像レコードを一括削除しました。',
       logSkipped: '[確認] スキップしました：{name}',
@@ -6215,7 +6477,6 @@ code,
       logBookmarkPrivacy: '[設定] ブックマークの公開範囲：{privacy}。',
       logConcurrencySet: '[設定] ダウンロード並列数を {n} に設定しました。',
       logConcurrencySetSafari: '[設定] ダウンロード並列数を {n} に設定しました；Safari では実際の最大同時取得数は {actual} 枚です。',
-      settingsSummarySafari: '並列 {concurrency}（実際は最大 {actual}） · {privacy}',
       concurrencyHelp: '並列数はこの端末に保存されます。',
     },
     'en': {
@@ -6252,28 +6513,33 @@ code,
       pausedNote: 'Pausing only stops new tasks from starting; requests already in progress continue until they finish or fail.',
       saveDisclaimer: 'Saving only triggers a browser download. Final writing is decided by the browser.',
       reviewList: 'Review list',
-      openManager: 'Open manager',
+      openManager: 'Open browser',
       railEmpty: 'The review list is empty. Use Add works to download list on a Pixiv artwork page, or the mouse picker to collect loaded works.',
       settings: 'Settings',
-      settingsSummary: 'Concurrency {concurrency} · {privacy}',
-      privacyPrivate: 'Private bookmarks',
-      privacyPublic: 'Public bookmarks',
-      autoBookmarkOff: 'Auto-bookmark off',
+      closeSettings: 'Close settings',
+      settingsSectionsAria: 'Settings sections',
+      settingsGroupBookmark: 'Bookmarks',
+      settingsGroupLike: 'Likes',
+      settingsGroupDownload: 'Downloads',
+      settingsGroupNaming: 'Filenames',
       autoBookmark: 'Automatically bookmark after a successful save',
       privateBookmark: 'Use private bookmarks (recommended)',
       bookmarkHelp: 'The private option applies only when auto-bookmark is on. Auto-bookmark and privacy preferences last for this page session.',
-      autoDownloadOnLike: 'Auto-bookmark and download when liking',
-      autoDownloadOnLikeHelp: 'When you like (bookmark) an artwork on Pixiv, add it to the list and save the original automatically.',
+      autoDownloadOnLike: 'Auto-download when liking',
+      autoDownloadOnLikeHelp: 'When a like (bookmark) succeeds on Pixiv, add the artwork to the list and download the original automatically. It will not bookmark again — the artwork is marked as bookmarked, so “Automatically bookmark after a successful save” is skipped.',
       likeAutoAdded: '[Like] Added and started downloading artwork {id}',
       likeAutoSkipped: '[Like] Artwork {id} is already in the list; skipped auto-download.',
       likeAutoFailed: '[Like] Failed to auto-download artwork {id}: {reason}',
-      likeSettingOn: '[Settings] Auto-bookmark and download on like enabled.',
-      likeSettingOff: '[Settings] Auto-bookmark and download on like disabled.',
-      settingsLikeAuto: 'Like auto-download',
+      likeSettingOn: '[Settings] Auto-download on like enabled.',
+      likeSettingOff: '[Settings] Auto-download on like disabled.',
       concurrency: 'Download concurrency',
       concurrencyOption: '{n}',
       safariConcurrencyHelp: 'Safari fetches at most {actual} images at once in practice. Concurrency is stored on this device.',
-      filenameTemplate: 'Filename template',
+      filenameTemplateSingle: 'Single-image template',
+      filenameTemplateMulti: 'Multi-image template',
+      templateSingleHelp: 'Used for single-image works (1 page).',
+      templateMultiHelp: 'Used for multi-image works (2 pages or more).',
+      templateExample: 'Example: ',
       varArtist: 'artist',
       varTitle: 'title',
       varId: 'artwork ID',
@@ -6309,12 +6575,12 @@ code,
       groupSummaryFailed: 'Failed {n}',
       groupSummaryPending: 'To save {n}',
       groupSelected: '{selected}/{total} selected',
-      managerTitle: 'Image manager',
+      managerTitle: 'Image browser',
       itemsCount: '{n} items',
       tabAll: 'All',
       tabPending: 'Pending',
       tabSaved: 'Saved',
-      closeManager: 'Close image manager',
+      closeManager: 'Close image browser',
       selectAll: 'Select all',
       invertSelection: 'Invert selection',
       clearSelection: 'Clear selection',
@@ -6383,11 +6649,11 @@ code,
       footerNote: 'Saving only triggers a browser download. Final writing is decided by the browser. Saving a fetched image again reuses its cached Blob.',
       emptyNoItemsTitle: 'The review list is empty',
       emptyNoMatchTitle: 'No images match the current criteria',
-      emptyNoItemsDesc: 'Close the image manager, then use Add works to download list on a Pixiv page or turn on the crosshair picker to select loaded works.',
+      emptyNoItemsDesc: 'Close the image browser, then use Add works to download list on a Pixiv page or turn on the crosshair picker to select loaded works.',
       emptyNoMatchDesc: 'Adjust the filters or reset the advanced criteria. Filtering only changes what is shown; it never removes records or changes the overall selection.',
       emptyResetFilters: 'Reset filters',
       emptyViewAll: 'Show all statuses',
-      emptyClose: 'Close image manager',
+      emptyClose: 'Close image browser',
       statusSaved: 'Save triggered',
       statusDownloading: 'Fetching original · {p}%',
       statusDownloadingWaiting: 'Fetching original · waiting for data',
@@ -6403,7 +6669,7 @@ code,
       keepTitle: 'Keep this image',
       keepLocked: 'Fetching the original; selection is temporarily unavailable',
       keepAria: 'Keep: {title}',
-      removeTitle: 'Remove only this manager record; files on disk are not deleted',
+      removeTitle: 'Remove only this browser record; files on disk are not deleted',
       removeLockedTitle: 'Fetching the original; this record cannot be removed yet',
       removeAria: 'Remove record: {title}',
       cancelTaskTitle: 'Cancel this task',
@@ -6415,6 +6681,7 @@ code,
       previewModeCached: 'Cached original · local preview',
       previewModeOriginal: 'Original · online preview',
       previewModeThumb: 'Preview image · original not fetched yet',
+      previewLoading: 'Loading original image',
       closePreview: 'Close image preview',
       openInNewTab: 'Open current image in a new tab',
       openArtworkPage: 'Open Pixiv artwork page',
@@ -6431,7 +6698,7 @@ code,
       confirmBatchTitle: 'Remove {n} image records?',
       confirmSingleDesc: 'The record for “{title}” will be removed from the review list.',
       confirmBatchDesc: 'These records will be removed from the review list. This affects only selected, operable records in the current filter.',
-      confirmAssurance: 'This removes only manager records. Files already written to disk stay. Temporary original-image caches that were not saved are released.',
+      confirmAssurance: 'This removes only browser records. Files already written to disk stay. Temporary original-image caches that were not saved are released.',
       cancel: 'Cancel',
       removeRecord: 'Remove record',
       removeRecords: 'Remove {n} records',
@@ -6485,7 +6752,7 @@ code,
       logPickerCancelLocked: 'Artwork {id} is fetching the original image and cannot be removed from the list right now.',
       logPickerRemoved: 'Removed artwork {id} from the download list ({count} image(s)).',
       logPickerAdded: 'Added artwork {id} via mouse picker.',
-      logRemovedSaved: '[Review] Removed saved record from manager (files on disk unaffected): {name}',
+      logRemovedSaved: '[Review] Removed saved record from image browser (files on disk unaffected): {name}',
       logRemovedPending: '[Review] Removed pending record: {name}',
       logRemovedBatch: '[Review] Removed {n} image records.',
       logSkipped: '[Review] Skipped: {name}',
@@ -6535,7 +6802,6 @@ code,
       logBookmarkPrivacy: '[Settings] Bookmark visibility: {privacy}.',
       logConcurrencySet: '[Settings] Download concurrency set to {n}.',
       logConcurrencySetSafari: '[Settings] Download concurrency set to {n}; Safari actually fetches at most {actual} image(s) at once.',
-      settingsSummarySafari: 'Concurrency {concurrency} (actual max {actual}) · {privacy}',
       concurrencyHelp: 'Concurrency is stored on this device.',
     },
   };
@@ -6579,7 +6845,8 @@ code,
     collectInFlight: 0,
     panelHidden: false,
     settingsOpen: false,
-    logOpen: false,
+    settingsTab: 'settings',
+    settingsReturnFocus: null,
     advancedOpen: false,
     bootLogged: false,
     pickerInstalled: false,
@@ -6597,6 +6864,7 @@ code,
     previewObjectUrl: null,
     previewBlobRef: null,
     previewLoadToken: 0,
+    previewImageLoadToken: 0,
     previewFilmstripSignature: '',
     previewFilmstripActive: null,
     previewResizeBound: false,
@@ -6750,21 +7018,49 @@ code,
           <section class="task-well" id="ui-task-zone" aria-label="${uiEsc(u('taskQueue'))}"></section>
           <section class="review-block" id="ui-review-section" aria-label="${uiEsc(u('reviewList'))}"></section>
 
-          <div class="disclosures">
-            <section class="disclosure">
-              <button class="disclosure-trigger" id="ui-settings-trigger" type="button" data-action="toggle-settings" aria-expanded="false" aria-controls="ui-settings-content">
-                ${uiIcon('sliders')}<span class="disclosure-label">${uiEsc(u('settings'))}</span><span class="disclosure-summary" id="ui-settings-summary"></span>${uiIcon('chevronDown', 'disclosure-chevron')}
-              </button>
-              <div class="disclosure-body settings-body" id="ui-settings-content" hidden>
+        </div>
+        <footer class="panel-footer">
+          <button class="settings-btn" id="ui-settings-btn" type="button" data-action="open-settings" aria-haspopup="dialog" aria-controls="ui-settings-overlay">
+            ${uiIcon('sliders')}<span>${uiEsc(u('settings'))}</span>${uiIcon('chevronRight', 'settings-chevron')}
+          </button>
+        </footer>
+      </section>
+
+      <button class="launcher" id="ui-launcher" type="button" data-action="show-panel" aria-label="${uiEsc(u('openDownloader'))}" hidden>
+        <span class="brand-mark">${uiIcon('download')}</span>
+        <span class="launcher-label">${uiEsc(u('openDownloader'))}</span>
+        <span class="launcher-meta" id="ui-launcher-meta"></span>
+      </button>
+
+      <div class="overlay settings-overlay" id="ui-settings-overlay" hidden>
+        <section class="settings-dialog" id="ui-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="ui-settings-title" tabindex="-1">
+          <header class="settings-header">
+            <h2 id="ui-settings-title">${uiEsc(u('settings'))}</h2>
+            <div class="tab-list settings-tabs" role="tablist" aria-label="${uiEsc(u('settingsSectionsAria'))}">
+              <button class="tab" id="ui-settings-tab-settings" type="button" role="tab" data-action="set-settings-tab" data-value="settings" aria-selected="true" aria-controls="ui-settings-panel-settings">${uiEsc(u('settings'))}</button>
+              <button class="tab" id="ui-settings-tab-log" type="button" role="tab" data-action="set-settings-tab" data-value="log" aria-selected="false" aria-controls="ui-settings-panel-log" tabindex="-1"><span>${uiEsc(u('runtimeLog'))}</span><span class="tab-count" id="ui-settings-log-count" hidden>0</span></button>
+            </div>
+            <button class="icon-button settings-close" type="button" data-action="close-settings" aria-label="${uiEsc(u('closeSettings'))}" title="${uiEsc(u('closeSettings'))}">${uiIcon('x')}</button>
+          </header>
+          <div class="settings-content">
+            <div class="settings-panel" id="ui-settings-panel-settings" role="tabpanel" aria-labelledby="ui-settings-tab-settings">
+              <section class="settings-group">
+                <h3 class="settings-group-title">${uiEsc(u('settingsGroupBookmark'))}</h3>
                 <div class="setting-checks">
                   <label class="check-row"><input class="input-check" type="checkbox" id="ui-setting-auto" data-setting="autoBookmark"><span>${uiEsc(u('autoBookmark'))}</span></label>
                   <label class="check-row check-row--nested"><input class="input-check" type="checkbox" id="ui-setting-private" data-setting="privateBookmark"><span>${uiEsc(u('privateBookmark'))}</span></label>
                   <p class="helper setting-helper">${uiEsc(u('bookmarkHelp'))}</p>
                 </div>
+              </section>
+              <section class="settings-group">
+                <h3 class="settings-group-title">${uiEsc(u('settingsGroupLike'))}</h3>
                 <div class="setting-field">
                   <label class="check-row"><input class="input-check" type="checkbox" id="ui-setting-like" data-setting="autoDownloadOnLike"><span>${uiEsc(u('autoDownloadOnLike'))}</span></label>
                   <p class="helper setting-helper">${uiEsc(u('autoDownloadOnLikeHelp'))}</p>
                 </div>
+              </section>
+              <section class="settings-group">
+                <h3 class="settings-group-title">${uiEsc(u('settingsGroupDownload'))}</h3>
                 <div class="setting-field">
                   <div class="setting-field-top">
                     <label for="ui-setting-concurrency">${uiEsc(u('concurrency'))}</label>
@@ -6774,40 +7070,39 @@ code,
                   </div>
                   <p class="helper" id="ui-concurrency-help">${uiEsc(uiConcurrencyHelpText())}</p>
                 </div>
+              </section>
+              <section class="settings-group">
+                <h3 class="settings-group-title">${uiEsc(u('settingsGroupNaming'))}</h3>
                 <div class="setting-field">
-                  <label for="ui-setting-template">${uiEsc(u('filenameTemplate'))}</label>
-                  <input class="text-input" id="ui-setting-template" type="text" data-setting="template" value="${uiEsc(state.filenameTemplate)}" placeholder="${DEFAULT_TEMPLATE}" spellcheck="false" autocomplete="off">
-                  <div class="token-list" aria-label="${uiEsc(u('filenameTemplate'))}">
-                    <span><code class="token">{artist}</code> ${uiEsc(u('varArtist'))}</span>
-                    <span><code class="token">{title}</code> ${uiEsc(u('varTitle'))}</span>
-                    <span><code class="token">{id}</code> ${uiEsc(u('varId'))}</span>
-                    <span><code class="token">{page}</code> ${uiEsc(u('varPage'))}</span>
-                    <span><code class="token">{pageCount}</code> ${uiEsc(u('varPageCount'))}</span>
-                    <span><code class="token">{pageSuffix}</code> ${uiEsc(u('varPageSuffix'))}</span>
-                  </div>
-                  <p class="helper">${uiEsc(u('templateHint'))}</p>
+                  <label for="ui-setting-template-single">${uiEsc(u('filenameTemplateSingle'))}</label>
+                  <input class="text-input" id="ui-setting-template-single" type="text" data-setting="templateSingle" value="${uiEsc(state.filenameTemplateSingle)}" placeholder="${DEFAULT_TEMPLATE_SINGLE}" spellcheck="false" autocomplete="off">
+                  <p class="helper template-preview"><span>${uiEsc(u('templateExample'))}</span><code id="ui-template-preview-single"></code></p>
+                  <p class="helper">${uiEsc(u('templateSingleHelp'))}</p>
                 </div>
-              </div>
-            </section>
-
-            <section class="disclosure">
-              <button class="disclosure-trigger" id="ui-log-trigger" type="button" data-action="toggle-log" aria-expanded="false" aria-controls="ui-log-content">
-                ${uiIcon('list')}<span class="disclosure-label">${uiEsc(u('runtimeLog'))}</span><span class="disclosure-summary" id="ui-log-summary"></span>${uiIcon('chevronDown', 'disclosure-chevron')}
-              </button>
-              <div class="disclosure-body" id="ui-log-content" hidden>
-                <div class="log-actions"><button class="btn btn--ghost btn--sm" type="button" data-action="clear-log">${uiIcon('trash')}${uiEsc(u('clearLog'))}</button></div>
-                <div class="log-body" id="ui-log-entries" role="log" aria-label="${uiEsc(u('runtimeLog'))}"></div>
-              </div>
-            </section>
+                <div class="setting-field">
+                  <label for="ui-setting-template-multi">${uiEsc(u('filenameTemplateMulti'))}</label>
+                  <input class="text-input" id="ui-setting-template-multi" type="text" data-setting="templateMulti" value="${uiEsc(state.filenameTemplateMulti)}" placeholder="${DEFAULT_TEMPLATE_MULTI}" spellcheck="false" autocomplete="off">
+                  <p class="helper template-preview"><span>${uiEsc(u('templateExample'))}</span><code id="ui-template-preview-multi"></code></p>
+                  <p class="helper">${uiEsc(u('templateMultiHelp'))}</p>
+                </div>
+                <div class="token-list" aria-label="${uiEsc(u('settingsGroupNaming'))}">
+                  <span><code class="token">{artist}</code> ${uiEsc(u('varArtist'))}</span>
+                  <span><code class="token">{title}</code> ${uiEsc(u('varTitle'))}</span>
+                  <span><code class="token">{id}</code> ${uiEsc(u('varId'))}</span>
+                  <span><code class="token">{page}</code> ${uiEsc(u('varPage'))}</span>
+                  <span><code class="token">{pageCount}</code> ${uiEsc(u('varPageCount'))}</span>
+                  <span><code class="token">{pageSuffix}</code> ${uiEsc(u('varPageSuffix'))}</span>
+                </div>
+                <p class="helper">${uiEsc(u('templateHint'))}</p>
+              </section>
+            </div>
+            <div class="settings-panel settings-panel--log" id="ui-settings-panel-log" role="tabpanel" aria-labelledby="ui-settings-tab-log" hidden>
+              <div class="log-actions"><button class="btn btn--ghost btn--sm" type="button" data-action="clear-log">${uiIcon('trash')}${uiEsc(u('clearLog'))}</button></div>
+              <div class="log-body" id="ui-log-entries" role="log" aria-label="${uiEsc(u('runtimeLog'))}"></div>
+            </div>
           </div>
-        </div>
-      </section>
-
-      <button class="launcher" id="ui-launcher" type="button" data-action="show-panel" aria-label="${uiEsc(u('openDownloader'))}" hidden>
-        <span class="brand-mark">${uiIcon('download')}</span>
-        <span class="launcher-label">${uiEsc(u('openDownloader'))}</span>
-        <span class="launcher-meta" id="ui-launcher-meta"></span>
-      </button>
+        </section>
+      </div>
 
       <div class="overlay manager-overlay" id="pud-review-modal" hidden>
         <section class="manager-dialog" id="ui-manager-dialog" role="dialog" aria-modal="true" aria-labelledby="ui-manager-title" tabindex="-1">
@@ -6937,6 +7232,7 @@ code,
             <button class="preview-nav preview-nav--prev" id="ui-preview-prev" type="button" data-action="preview-prev" aria-label="${uiEsc(u('previewPrev'))}" title="${uiEsc(u('previewPrev'))}">${uiIcon('chevronLeft')}</button>
             <img id="ui-preview-image" alt="" draggable="false">
             <button class="preview-nav preview-nav--next" id="ui-preview-next" type="button" data-action="preview-next" aria-label="${uiEsc(u('previewNext'))}" title="${uiEsc(u('previewNext'))}">${uiIcon('chevronRight')}</button>
+            <div class="preview-progress" id="ui-preview-progress" role="progressbar" aria-label="${uiEsc(u('previewLoading'))}" aria-busy="false" hidden><span class="preview-progress-bar"></span></div>
           </div>
           <div class="preview-filmstrip" id="ui-preview-filmstrip" role="group" aria-label="${uiEsc(u('previewFilmstripAria'))}">
             <div class="preview-filmstrip-track" id="ui-preview-filmstrip-track"></div>
@@ -6985,18 +7281,23 @@ code,
       readingNote: get('ui-reading-note'),
       taskZone: get('ui-task-zone'),
       reviewSection: get('ui-review-section'),
-      settingsTrigger: get('ui-settings-trigger'),
-      settingsSummary: get('ui-settings-summary'),
-      settingsContent: get('ui-settings-content'),
+      settingsBtn: get('ui-settings-btn'),
+      settingsOverlay: get('ui-settings-overlay'),
+      settingsDialog: get('ui-settings-dialog'),
+      settingsPanelSettings: get('ui-settings-panel-settings'),
+      settingsPanelLog: get('ui-settings-panel-log'),
+      settingsContent: s.querySelector('.settings-content'),
+      settingsTabButtons: uiAll('[data-action="set-settings-tab"]'),
+      logTabCount: get('ui-settings-log-count'),
       autoBookmarkCheck: get('ui-setting-auto'),
       privateBookmarkCheck: get('ui-setting-private'),
       autoDownloadOnLikeCheck: get('ui-setting-like'),
       concurrencySelect: get('ui-setting-concurrency'),
       concurrencyHelp: get('ui-concurrency-help'),
-      templateInput: get('ui-setting-template'),
-      logTrigger: get('ui-log-trigger'),
-      logSummary: get('ui-log-summary'),
-      logContent: get('ui-log-content'),
+      templateSingleInput: get('ui-setting-template-single'),
+      templateMultiInput: get('ui-setting-template-multi'),
+      templatePreviewSingle: get('ui-template-preview-single'),
+      templatePreviewMulti: get('ui-template-preview-multi'),
       logEntries: get('ui-log-entries'),
       launcher: get('ui-launcher'),
       launcherMeta: get('ui-launcher-meta'),
@@ -7034,6 +7335,7 @@ code,
       previewMode: get('ui-preview-mode'),
       previewTitle: get('ui-preview-title'),
       previewImage: get('ui-preview-image'),
+      previewProgress: get('ui-preview-progress'),
       previewCounter: get('ui-preview-counter'),
       previewPrev: get('ui-preview-prev'),
       previewNext: get('ui-preview-next'),
@@ -7089,12 +7391,42 @@ code,
     setTimeout(() => { ui.announcer.textContent = message; }, 20);
   }
 
-  function uiApplyDisclosureState() {
-    if (!ui.panel) return;
-    ui.settingsTrigger.setAttribute('aria-expanded', String(ui.settingsOpen));
-    ui.settingsContent.hidden = !ui.settingsOpen;
-    ui.logTrigger.setAttribute('aria-expanded', String(ui.logOpen));
-    ui.logContent.hidden = !ui.logOpen;
+  function uiSyncSettingsTab() {
+    if (!ui.settingsDialog) return;
+    const isLog = ui.settingsTab === 'log';
+    for (const button of ui.settingsTabButtons || []) {
+      const selected = (button.dataset.value === 'log') === isLog;
+      uiSetAttr(button, 'aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    }
+    if (ui.settingsPanelSettings) ui.settingsPanelSettings.hidden = isLog;
+    if (ui.settingsPanelLog) ui.settingsPanelLog.hidden = !isLog;
+    if (isLog && ui.logEntries) ui.logEntries.scrollTop = 0;
+  }
+
+  function uiOpenSettings(tab = 'settings', opener = null) {
+    if (!ui.settingsOverlay || !ui.settingsOverlay.hidden) return;
+    ui.settingsOpen = true;
+    ui.settingsReturnFocus = opener || ui.shadow.activeElement;
+    ui.settingsTab = tab === 'log' ? 'log' : 'settings';
+    ui.settingsOverlay.hidden = false;
+    ui.settingsOverlay.inert = false;
+    uiSetBackgroundInert(true);
+    uiSyncControls();
+    uiSyncSettingsTab();
+    uiRenderLogHistory();
+    uiFocus(ui.settingsDialog);
+  }
+
+  function uiCloseSettings(restoreFocus = true) {
+    if (!ui.settingsOverlay || ui.settingsOverlay.hidden) return;
+    ui.settingsOpen = false;
+    ui.settingsOverlay.hidden = true;
+    ui.settingsOverlay.inert = true;
+    uiSetBackgroundInert(false);
+    const target = ui.settingsReturnFocus;
+    ui.settingsReturnFocus = null;
+    if (restoreFocus) uiFocus(target && target.isConnected ? target : ui.settingsBtn);
   }
 
   function uiInferLogLevel(message) {
@@ -7118,10 +7450,11 @@ code,
     return line;
   }
 
-  function uiUpdateLogSummary() {
-    if (!ui.logSummary) return;
-    ui.logSummary.textContent = '';
-    ui.logSummary.title = '';
+  function uiUpdateLogCount() {
+    if (!ui.logTabCount) return;
+    const count = ui.logHistory.length;
+    ui.logTabCount.textContent = String(count);
+    ui.logTabCount.hidden = count === 0;
   }
 
   function uiRenderLogHistory() {
@@ -7135,7 +7468,7 @@ code,
     } else {
       for (const entry of ui.logHistory) state.log.append(uiBuildLogEntry(entry));
     }
-    uiUpdateLogSummary();
+    uiUpdateLogCount();
   }
 
   function uiSyncFilterControls() {
@@ -7155,18 +7488,25 @@ code,
     uiUpdateDimensionWarning();
   }
 
+  function uiUpdateTemplatePreviews() {
+    if (ui.templatePreviewSingle) ui.templatePreviewSingle.textContent = templatePreviewName('single');
+    if (ui.templatePreviewMulti) ui.templatePreviewMulti.textContent = templatePreviewName('multi');
+  }
+
   function uiSyncControls() {
     if (!ui.panel) return;
     ui.autoBookmarkCheck.checked = state.autoBookmark;
     ui.privateBookmarkCheck.checked = state.bookmarkPrivate;
     ui.autoDownloadOnLikeCheck.checked = state.autoDownloadOnLike;
     ui.concurrencySelect.value = String(state.maxConcurrent);
-    ui.templateInput.value = state.filenameTemplate;
+    if (ui.concurrencyHelp) ui.concurrencyHelp.textContent = uiConcurrencyHelpText();
+    ui.templateSingleInput.value = state.filenameTemplateSingle;
+    ui.templateMultiInput.value = state.filenameTemplateMulti;
+    uiUpdateTemplatePreviews();
     ui.sortSelect.value = state.reviewSort;
     for (const button of ui.tabButtons) uiSetAttr(button, 'aria-selected', String(button.dataset.value === state.reviewFilter));
     uiSyncViewControls();
     uiSyncFilterControls();
-    uiRenderSettingsSummary();
   }
 
   function uiApplyStyles(shadow) {
@@ -7207,11 +7547,15 @@ code,
     ui.previewThumbMap = new Map();
     ui.previewReturnFocus = null;
     ui.managerReturnFocus = null;
+    ui.settingsReturnFocus = null;
+    ui.settingsOpen = false;
+    ui.settingsTab = 'settings';
     ui.confirmItems = [];
     ui.confirmKind = null;
     ui.confirmReturnFocus = null;
     uiClearPreviewPreload();
     uiResetPreviewZoom();
+    ui.previewImageLoadToken = 0;
     ui.previewLoadToken += 1;
     ui.panel = null;
     const host = document.createElement('div');
@@ -7253,8 +7597,11 @@ code,
     ui.managerOverlay.hidden = true;
     ui.previewOverlay.hidden = true;
     ui.confirmOverlay.hidden = true;
+    ui.settingsOverlay.hidden = true;
+    ui.settingsOverlay.inert = true;
+    uiSetPreviewLoading(false);
     uiSyncControls();
-    uiApplyDisclosureState();
+    uiSyncSettingsTab();
     uiRenderLogHistory();
     uiRefreshFromState();
 
@@ -7282,20 +7629,6 @@ code,
     return isSafariBrowser()
       ? u('safariConcurrencyHelp', { actual: Math.min(2, state.maxConcurrent) })
       : u('concurrencyHelp');
-  }
-
-  function uiRenderSettingsSummary() {
-    if (!ui.settingsSummary) return;
-    const privacy = state.autoBookmark
-      ? (state.bookmarkPrivate ? u('privacyPrivate') : u('privacyPublic'))
-      : u('autoBookmarkOff');
-    const actualConcurrency = Math.min(2, state.maxConcurrent);
-    let summary = isSafariBrowser()
-      ? u('settingsSummarySafari', { concurrency: state.maxConcurrent, actual: actualConcurrency, privacy })
-      : u('settingsSummary', { concurrency: state.maxConcurrent, privacy });
-    if (state.autoDownloadOnLike) summary += ' · ' + u('settingsLikeAuto');
-    ui.settingsSummary.textContent = summary;
-    if (ui.concurrencyHelp) ui.concurrencyHelp.textContent = uiConcurrencyHelpText();
   }
 
   function uiRenderLauncher() {
@@ -8577,6 +8910,47 @@ code,
     preload.onerror = null;
   }
 
+  function uiSetPreviewLoading(loading) {
+    if (!ui.previewProgress) return;
+    const active = Boolean(loading);
+    ui.previewProgress.hidden = !active;
+    uiSetAttr(ui.previewProgress, 'aria-busy', String(active));
+    uiSetAttr(ui.previewProgress, 'aria-label', u('previewLoading'));
+    if (ui.previewCanvas) uiSetAttr(ui.previewCanvas, 'aria-busy', String(active));
+  }
+
+  function uiClearPreviewImageLoad() {
+    ui.previewImageLoadToken = 0;
+    if (!ui.previewImage) return;
+    ui.previewImage.onload = null;
+    ui.previewImage.onerror = null;
+  }
+
+  function uiTrackPreviewImageLoad(token, source) {
+    const img = ui.previewImage;
+    if (!img) return;
+    uiClearPreviewImageLoad();
+    ui.previewImageLoadToken = token;
+    const done = () => {
+      if (ui.previewLoadToken !== token || ui.previewImageLoadToken !== token) return;
+      uiClearPreviewImageLoad();
+      uiSetPreviewLoading(false);
+    };
+    img.onload = done;
+    img.onerror = done;
+    uiSetPreviewLoading(true);
+    if (img.getAttribute('src') === source && img.complete && img.naturalWidth > 0) done();
+  }
+
+  function uiFinishPreviewImageLoadIfReady() {
+    const img = ui.previewImage;
+    if (!img || !ui.previewImageLoadToken || ui.previewImageLoadToken !== ui.previewLoadToken) return;
+    if (img.getAttribute('src') && img.complete && img.naturalWidth > 0) {
+      uiClearPreviewImageLoad();
+      uiSetPreviewLoading(false);
+    }
+  }
+
   function uiApplyPreviewMode(mode, item) {
     const title = item ? item.title : '';
     ui.previewDisplayedMode = mode;
@@ -8819,8 +9193,10 @@ code,
       if (!sameSource) {
         ui.previewLoadToken += 1;
         uiClearPreviewPreload();
+        uiClearPreviewImageLoad();
         if (!sameItem || ui.previewDisplayedSource !== source) uiResetPreviewZoom();
       }
+      uiSetPreviewLoading(false);
       ui.previewPopulatedKey = itemKey;
       ui.previewDisplayedSource = source;
       uiApplyPreviewMode('cached', item);
@@ -8832,20 +9208,24 @@ code,
         if (showingOriginal) {
           source = originalUrl;
           ui.previewPopulatedKey = itemKey;
+          uiSetPreviewLoading(false);
           uiApplyPreviewMode('original', item);
         } else if (loadingOriginal) {
           source = thumbUrl;
           ui.previewPopulatedKey = itemKey;
+          uiSetPreviewLoading(true);
           uiApplyPreviewMode('thumb', item);
         } else {
           ui.previewLoadToken += 1;
           const token = ui.previewLoadToken;
           uiClearPreviewPreload();
+          uiClearPreviewImageLoad();
           if (!sameItem || ui.previewDisplayedSource !== thumbUrl) uiResetPreviewZoom();
           source = thumbUrl;
           ui.previewPopulatedKey = itemKey;
           ui.previewDisplayedSource = thumbUrl;
           uiApplyPreviewMode('thumb', item);
+          uiSetPreviewLoading(true);
           const preload = new Image();
           ui.previewPreload = preload;
           ui.previewPreloadTarget = originalUrl;
@@ -8857,6 +9237,7 @@ code,
             preload.onerror = null;
             ui.previewDisplayedSource = originalUrl;
             ui.previewDisplayedMode = 'original';
+            uiSetPreviewLoading(false);
             if (ui.previewImage.getAttribute('src') !== originalUrl) ui.previewImage.src = originalUrl;
             uiApplyPreviewMode('original', item);
             uiPreviewZoomRevalidate();
@@ -8869,6 +9250,7 @@ code,
             preload.onerror = null;
             ui.previewDisplayedSource = thumbUrl;
             ui.previewDisplayedMode = 'thumb';
+            uiSetPreviewLoading(false);
             if (ui.previewImage.getAttribute('src') !== thumbUrl) ui.previewImage.src = thumbUrl;
             uiApplyPreviewMode('thumb', item);
           };
@@ -8879,10 +9261,13 @@ code,
         const sameSource = sameItem && ui.previewDisplayedMode === 'original' && ui.previewDisplayedSource === originalUrl;
         if (!sameSource) {
           ui.previewLoadToken += 1;
+          const token = ui.previewLoadToken;
           uiClearPreviewPreload();
+          uiClearPreviewImageLoad();
           if (!sameItem || ui.previewDisplayedSource !== originalUrl) uiResetPreviewZoom();
           ui.previewDisplayedSource = originalUrl;
           uiApplyPreviewMode('original', item);
+          uiTrackPreviewImageLoad(token, originalUrl);
         }
         ui.previewPopulatedKey = itemKey;
       } else {
@@ -8891,6 +9276,8 @@ code,
         if (!sameSource) {
           ui.previewLoadToken += 1;
           uiClearPreviewPreload();
+          uiClearPreviewImageLoad();
+          uiSetPreviewLoading(false);
           if (!sameItem || ui.previewDisplayedSource !== thumbUrl) uiResetPreviewZoom();
           ui.previewDisplayedSource = thumbUrl;
           uiApplyPreviewMode('thumb', item);
@@ -8899,6 +9286,7 @@ code,
       }
     }
     if (ui.previewImage.getAttribute('src') !== source) ui.previewImage.src = source;
+    uiFinishPreviewImageLoadIfReady();
     ui.previewTitle.textContent = item.filename;
     ui.previewTitle.title = item.filename;
     ui.previewTitleMain.textContent = item.title;
@@ -9075,6 +9463,8 @@ code,
     ui.managerOverlay.inert = false;
     if (ui.previewObjectUrl) uiReleasePreviewBlob();
     uiClearPreviewPreload();
+    uiClearPreviewImageLoad();
+    uiSetPreviewLoading(false);
     uiResetPreviewZoom();
     ui.previewPopulatedKey = null;
     ui.previewDisplayedSource = '';
@@ -9168,10 +9558,7 @@ code,
 
   function uiSetPanelHidden(hidden) {
     ui.panelHidden = hidden;
-    if (!hidden && ui.logOpen) {
-      ui.logOpen = false;
-      uiApplyDisclosureState();
-    }
+    if (hidden && ui.settingsOpen) uiCloseSettings(false);
     uiRenderMainActions();
     uiFocus(hidden ? ui.launcher : ui.collectBtn);
   }
@@ -9213,6 +9600,7 @@ code,
     if (event.target === ui.managerOverlay) { uiCloseManager(true); return; }
     if (event.target === ui.previewOverlay) { uiClosePreview(true); return; }
     if (event.target === ui.confirmOverlay) { uiCloseConfirm(true); return; }
+    if (event.target === ui.settingsOverlay) { uiCloseSettings(true); return; }
     const node = event.target instanceof Element ? event.target.closest('[data-action]') : null;
     if (!node) return;
     const action = node.dataset.action;
@@ -9225,15 +9613,16 @@ code,
       case 'toggle-pause': uiTogglePause(); break;
       case 'open-manager': uiOpenManager(node.dataset.targetId || null, node); break;
       case 'close-manager': uiCloseManager(true); break;
-      case 'toggle-settings':
-        ui.settingsOpen = !ui.settingsOpen;
-        uiApplyDisclosureState();
+      case 'open-settings': uiOpenSettings('settings', node); break;
+      case 'close-settings': uiCloseSettings(true); break;
+      case 'set-settings-tab': {
+        const tab = node.dataset.value === 'log' ? 'log' : 'settings';
+        if (ui.settingsTab === tab) break;
+        ui.settingsTab = tab;
+        uiSyncSettingsTab();
+        uiFocus(node);
         break;
-      case 'toggle-log':
-        ui.logOpen = !ui.logOpen;
-        uiApplyDisclosureState();
-        if (ui.logOpen) state.log.scrollTop = 0;
-        break;
+      }
       case 'clear-log': uiClearLog(); break;
       case 'set-status-filter':
         state.reviewFilter = node.dataset.value;
@@ -9360,22 +9749,19 @@ code,
     if (setting === 'autoBookmark') {
       state.autoBookmark = target.checked;
       log(t(state.autoBookmark ? 'logAutoBookmarkOn' : 'logAutoBookmarkOff'), 'info');
-      uiRenderSettingsSummary();
     } else if (setting === 'privateBookmark') {
       state.bookmarkPrivate = target.checked;
       log(t('logBookmarkPrivacy', { privacy: state.bookmarkPrivate ? t('privacyPrivateShort') : t('privacyPublicShort') }), 'info');
-      uiRenderSettingsSummary();
     } else if (setting === 'autoDownloadOnLike') {
       state.autoDownloadOnLike = target.checked;
       persistSettings();
       log(state.autoDownloadOnLike ? u('likeSettingOn') : u('likeSettingOff'), 'info');
-      uiRenderSettingsSummary();
     } else if (setting === 'maxConcurrent') {
       state.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT_LIMIT, Number(target.value) || DEFAULT_CONCURRENT));
       persistSettings();
       log(isSafariBrowser() ? t('logConcurrencySetSafari', { n: state.maxConcurrent, actual: Math.min(2, state.maxConcurrent) }) : t('logConcurrencySet', { n: state.maxConcurrent }), 'info');
       pump();
-      uiRenderSettingsSummary();
+      if (ui.concurrencyHelp) ui.concurrencyHelp.textContent = uiConcurrencyHelpText();
       uiRefreshFromState();
     } else if (setting === 'sort') {
       state.reviewSort = target.value;
@@ -9387,14 +9773,20 @@ code,
   function uiHandleInput(event) {
     const target = event.target;
     if (!(target instanceof Element)) return;
-    if (target.matches('[data-setting="template"]')) {
+    if (target.matches('[data-setting="templateSingle"], [data-setting="templateMulti"]')) {
+      const single = target.dataset.setting === 'templateSingle';
+      const fallback = single ? DEFAULT_TEMPLATE_SINGLE : DEFAULT_TEMPLATE_MULTI;
       const nextTemplate = target.value.trim();
       if (!nextTemplate) {
-        state.filenameTemplate = DEFAULT_TEMPLATE;
-        target.value = DEFAULT_TEMPLATE;
+        if (single) state.filenameTemplateSingle = fallback;
+        else state.filenameTemplateMulti = fallback;
+        target.value = fallback;
+      } else if (single) {
+        state.filenameTemplateSingle = nextTemplate;
       } else {
-        state.filenameTemplate = nextTemplate;
+        state.filenameTemplateMulti = nextTemplate;
       }
+      uiUpdateTemplatePreviews();
       persistSettings();
       uiDebounce('template', 150, refreshQueuedFilenames);
       return;
@@ -9415,6 +9807,7 @@ code,
   function uiTopOpenLayer() {
     if (!ui.confirmOverlay.hidden) return ui.confirmOverlay;
     if (!ui.previewOverlay.hidden) return ui.previewOverlay;
+    if (!ui.settingsOverlay.hidden) return ui.settingsOverlay;
     if (!ui.managerOverlay.hidden) return ui.managerOverlay;
     return null;
   }
@@ -9567,8 +9960,22 @@ code,
       event.preventDefault();
       if (top === ui.confirmOverlay) uiCloseConfirm(true);
       else if (top === ui.previewOverlay) uiClosePreview(true);
+      else if (top === ui.settingsOverlay) uiCloseSettings(true);
       else if (top === ui.managerOverlay) uiCloseManager(true);
       return;
+    }
+    if (top === ui.settingsOverlay && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && ui.settingsTabButtons && ui.settingsTabButtons.length) {
+      const activeTab = ui.shadow.activeElement;
+      if (activeTab && activeTab.getAttribute && activeTab.getAttribute('role') === 'tab') {
+        event.preventDefault();
+        const index = Math.max(0, ui.settingsTabButtons.indexOf(activeTab));
+        const delta = event.key === 'ArrowRight' ? 1 : -1;
+        const nextTab = ui.settingsTabButtons[(index + delta + ui.settingsTabButtons.length) % ui.settingsTabButtons.length];
+        ui.settingsTab = nextTab.dataset.value === 'log' ? 'log' : 'settings';
+        uiSyncSettingsTab();
+        uiFocus(nextTab);
+        return;
+      }
     }
     if (top === ui.previewOverlay && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       if (event.key === 'ArrowDown') {
