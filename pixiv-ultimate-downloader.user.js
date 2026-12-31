@@ -31,88 +31,14 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.9.3';
+  const VERSION = '0.9.3';  
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
   const DEFAULT_TEMPLATE = '{artist}_{id}_p{page}';
   const SETTINGS_KEY = 'pud-settings-v1';
-  const LANG_KEY = 'pud-language';
   function detectLanguage(){const prefs=Array.isArray(navigator.languages)&&navigator.languages.length?navigator.languages:[navigator.language||'en'];for(const raw of prefs){const tag=String(raw||'').replace(/_/g,'-').toLowerCase();if(tag==='ja'||tag.startsWith('ja-'))return 'ja';if(tag==='zh'||tag.startsWith('zh-')){const p=tag.split('-'),script=p.find(x=>x==='hans'||x==='hant'),region=p.find(x=>['cn','sg','tw','hk','mo'].includes(x));if(script==='hant'||['tw','hk','mo'].includes(region))return 'zh-TW';return 'zh-CN';}if(/^[a-z]{2,3}($|-)/.test(tag))return 'en';}return 'en';}
   const LANGUAGE=detectLanguage();
-
-  const TEXT = {
-    en: {
-      title: 'Pixiv Ultimate Downloader',
-      collect: 'Add works to download list',
-      saveNext: 'Save next selected ({n})',
-      pause: 'Pause / Resume',
-      clear: 'Clear log',
-      hide: 'Hide',
-      language: '中文',
-      ready: 'Ready. Sign in to Pixiv before downloading.',
-      notArtwork: 'This is not an artwork page.',
-      noWorks: 'No artwork links found in the currently loaded page.',
-      scanning: 'Found {n} works. Reading work details…',
-      added: 'Added {n} file(s) to queue.',
-      status: 'Pending {q} · Fetching {a} · Saved {d} · Failed {f}',
-      paused: ' · Paused',
-      downloaded: 'Downloaded: {name}',
-      failed: 'Failed: {name} ({reason})',
-      apiError: 'Pixiv request failed: HTTP {status}',
-      apiBodyError: 'Pixiv returned an error response.',
-      noPages: 'No page data returned for work {id}.',
-      noImage: 'No usable image URL on page {page}.',
-      noGM: 'GM_download is unavailable. Check Tampermonkey permissions.',
-      noXHR: 'GM_xmlhttpRequest is unavailable. Update Tampermonkey and check script permissions.',
-      emptyImage: 'Pixiv returned an empty image file.',
-      noAccess: 'The original image could not be downloaded. Check Pixiv access and Tampermonkey permissions.',
-      readFailed: 'Could not read work {id}: {reason}',
-      nav: 'Page navigation detected: {path}',
-      started: 'Userscript started.',
-      pausedLog: 'Queue paused.',
-      resumedLog: 'Queue resumed.',
-      langChanged: 'Language changed to English.',
-      safari: 'Safari download behavior must be verified on your installed Tampermonkey version.',
-      progress: 'Progress {p}%',
-      manualSave: 'Manual save test image',
-    },
-    'zh-CN': {
-      title: 'Pixiv 原图下载器',
-      collect: '加入下载清单',
-      saveNext: '保存下一张所选图片（{n}）',
-      pause: '暂停 / 继续',
-      clear: '清空',
-      hide: '隐藏',
-      ready: '就绪。下载前请先登录 Pixiv。',
-      notArtwork: '当前页面不是作品详情页。',
-      noWorks: '当前已加载页面中没有找到作品链接。',
-      scanning: '发现 {n} 个作品，正在读取作品信息……',
-      added: '已将 {n} 个文件加入队列。',
-      status: '清单 {c} · 待下载 {q} · 下载中 {a} · 成功 {d} · 失败 {f}',
-      paused: ' · 已暂停',
-      downloaded: '已下载：{name}',
-      failed: '下载失败：{name}（{reason}）',
-      apiError: 'Pixiv 请求失败：HTTP {status}',
-      apiBodyError: 'Pixiv 返回错误。',
-      noPages: '作品 {id} 没有返回页面数据。',
-      noImage: '第 {page} 页没有可用图片地址。',
-      noGM: 'GM_download 不可用，请检查 Tampermonkey 权限。',
-      noXHR: 'GM_xmlhttpRequest 不可用，请更新 Tampermonkey 并检查脚本权限。',
-      emptyImage: 'Pixiv 返回了空图片文件。',
-      noAccess: '原图下载失败，请检查 Pixiv 访问权限和 Tampermonkey 权限。',
-      readFailed: '读取作品 {id} 失败：{reason}',
-      nav: '检测到页面导航：{path}',
-      started: '脚本已启动。',
-      pausedLog: '下载队列已暂停。',
-      resumedLog: '下载队列已继续。',
-      safari: 'Safari 下载行为需要在你当前安装的 Tampermonkey 版本中实测。',
-      progress: '进度 {p}%',
-      manualSave: '手动保存待测图片',
-    },
-    'zh-TW': {title:'Pixiv 原圖下載器',collect:'加入下載清單',saveNext:'儲存所選圖片（{n}）',pause:'暫停 / 繼續',clear:'清空',hide:'隱藏',ready:'就緒。下載前請先登入 Pixiv。',notArtwork:'目前頁面不是作品詳情頁。',noWorks:'目前頁面找不到作品連結。',scanning:'找到 {n} 個作品，正在讀取資訊……',added:'已將 {n} 個檔案加入佇列。',status:'清單 {c} · 待下載 {q} · 下載中 {a} · 成功 {d} · 失敗 {f}',paused:' · 已暫停',downloaded:'已下載：{name}',failed:'下載失敗：{name}（{reason}）',apiError:'Pixiv 請求失敗：HTTP {status}',apiBodyError:'Pixiv 傳回錯誤。',noPages:'作品 {id} 沒有頁面資料。',noImage:'第 {page} 頁沒有可用圖片網址。',noGM:'GM_download 無法使用，請檢查 Tampermonkey 權限。',noXHR:'GM_xmlhttpRequest 無法使用，請更新 Tampermonkey 並檢查腳本權限。',emptyImage:'Pixiv 傳回空圖片檔案。',noAccess:'原圖下載失敗，請檢查 Pixiv 與 Tampermonkey 權限。',readFailed:'讀取作品 {id} 失敗：{reason}',nav:'偵測到頁面導覽：{path}',started:'腳本已啟動。',pausedLog:'下載佇列已暫停。',resumedLog:'下載佇列已繼續。',safari:'Safari 下載行為需要在目前安裝的 Tampermonkey 版本中實測。',progress:'進度 {p}%',manualSave:'手動儲存測試圖片'},
-    ja: {title:'Pixiv オリジナル画像ダウンローダー',collect:'ダウンロードリストに追加',saveNext:'選択した画像を保存（{n}）',pause:'一時停止 / 再開',clear:'ログを消去',hide:'非表示',ready:'準備完了。ダウンロード前にPixivへログインしてください。',notArtwork:'現在のページは作品詳細ページではありません。',noWorks:'現在のページに作品リンクがありません。',scanning:'{n} 件の作品が見つかりました。情報を読み込んでいます…',added:'{n} 件のファイルをキューに追加しました。',status:'リスト {c} · 待機中 {q} · 取得中 {a} · 保存済み {d} · 失敗 {f}',paused:' · 一時停止中',downloaded:'ダウンロード済み：{name}',failed:'失敗：{name}（{reason}）',apiError:'Pixivリクエスト失敗：HTTP {status}',apiBodyError:'Pixivからエラーが返されました。',noPages:'作品 {id} のページデータがありません。',noImage:'{page} ページ目に有効な画像URLがありません。',noGM:'GM_downloadを利用できません。Tampermonkeyの権限を確認してください。',noXHR:'GM_xmlhttpRequestを利用できません。Tampermonkeyを更新し、権限を確認してください。',emptyImage:'Pixivから空の画像ファイルが返されました。',noAccess:'オリジナル画像を取得できません。PixivとTampermonkeyの権限を確認してください。',readFailed:'作品 {id} の読み込みに失敗：{reason}',nav:'ページ遷移を検出：{path}',started:'ユーザースクリプトを開始しました。',pausedLog:'キューを一時停止しました。',resumedLog:'キューを再開しました。',safari:'Safariのダウンロード動作は、インストール済みのTampermonkeyで確認してください。',progress:'進捗 {p}%',manualSave:'手動保存テスト画像'},
-  };
 
   const state = {
     queue: [], active: 0, done: 0, failed: 0, skipped: 0, paused: false,
@@ -127,8 +53,6 @@
     reviewAdvancedFilters: { keywordMode: 'all', keywords: '', scopes: ['title', 'artist', 'id', 'tags', 'filename'], types: ['illustration', 'manga', 'ugoira'], contentRatings: [0, 1, 2], minWidth: '', maxWidth: '', minHeight: '', maxHeight: '', orientations: ['landscape', 'portrait', 'square'] },
   };
 
-  const EXTRA_TEXT={"en":{"查看全部":"View all","暂无图片预览":"No image previews yet","当前分类暂无图片。":"No images in this category.","未知作者":"Unknown artist","原图：":"Original: ","尺寸待获取":"Dimensions pending","大小：":"Size: ","已触发保存":"Save triggered","等待获取原图":"Waiting for original","等待选择保存":"Waiting for selection","保留":"Keep","删除记录":"Remove record","全部":"All","未保存":"Pending","已保存":"Saved","当前筛选：":"Filtered: ","保存所选图片（":"Save selected images (","尚未获取":"Not fetched yet","作品详情":"Artwork details","图片分页":"Artwork pages","保存成功后自动收藏作品":"Automatically bookmark after saving","使用私密收藏（推荐）":"Use private bookmarks (recommended)","Pixiv 下载器":"Pixiv Downloader","文件命名模板":"Filename template","下载并发数：":"Download concurrency: ","图片预览":"Image preview","图片管理":"Image manager","高级筛选":"Advanced filters","收起筛选":"Hide filters","排序":"Sort","加入时间（新→旧）":"Added (newest first)","加入时间（旧→新）":"Added (oldest first)","作者名称":"Artist","作品 ID":"Artwork ID","页码（按作品）":"Page (by artwork)","文件名":"Filename","全选":"Select all","反选":"Invert selection","清空选择":"Clear selection","批量删除":"Delete selected","01 · 关键词筛选":"01 · Keyword filters","匹配方式":"Match mode","包含全部关键词（AND）":"Contains all keywords (AND)","包含任意关键词（OR）":"Contains any keyword (OR)","排除包含关键词的图片（NOT）":"Exclude matching keywords (NOT)","输入关键词，多个关键词用空格分隔":"Enter keywords separated by spaces","02 · 检索范围":"02 · Search fields","作品标题":"Artwork title","作品标签":"Artwork tags","03 · 作品类型":"03 · Artwork type","04 · 内容分级":"04 · Content rating","全年龄":"General audience","05 · 图片方向":"05 · Orientation","06 · 图片尺寸（px）":"06 · Image dimensions (px)","插画":"Illustration","漫画":"Manga","动图（Ugoira）":"Ugoira","04 · 图片方向":"04 · Orientation","横版":"Landscape","竖版":"Portrait","正方形":"Square","05 · 图片尺寸（px）":"05 · Image dimensions (px)","最小宽度":"Minimum width","最大宽度":"Maximum width","最小高度":"Minimum height","最大高度":"Maximum height","不限":"Any","重置筛选":"Reset filters","运行日志":"Runtime log","收起":"Collapse","展开":"Expand"},"zh-TW":{"查看全部":"全部查看","暂无图片预览":"暫無圖片預覽","当前分类暂无图片。":"目前分類沒有圖片。","未知作者":"未知作者","原图：":"原圖：","尺寸待获取":"尺寸待取得","大小：":"大小：","已触发保存":"已觸發儲存","等待获取原图":"等待取得原圖","等待选择保存":"等待選擇儲存","保留":"保留","删除记录":"刪除記錄","全部":"全部","未保存":"未儲存","已保存":"已儲存","当前筛选：":"目前篩選：","保存所选图片（":"儲存所選圖片（","尚未获取":"尚未取得","作品详情":"作品詳情","图片分页":"圖片分頁","保存成功后自动收藏作品":"儲存成功後自動收藏作品","使用私密收藏（推荐）":"使用私人收藏（推薦）","Pixiv 下载器":"Pixiv 下載器","文件命名模板":"檔案命名範本","下载并发数：":"下載並發數：","图片预览":"圖片預覽","图片管理":"圖片管理","高级筛选":"進階篩選","收起筛选":"收起篩選","排序":"排序","加入时间（新→旧）":"加入時間（新→舊）","加入时间（旧→新）":"加入時間（舊→新）","作者名称":"作者名稱","作品 ID":"作品 ID","页码（按作品）":"頁碼（按作品）","文件名":"檔案名稱","全选":"全選","反选":"反選","清空选择":"清空選取","批量删除":"批次刪除","01 · 关键词筛选":"01 · 關鍵字篩選","匹配方式":"符合方式","包含全部关键词（AND）":"包含所有關鍵字（AND）","包含任意关键词（OR）":"包含任一關鍵字（OR）","排除包含关键词的图片（NOT）":"排除包含關鍵字的圖片（NOT）","输入关键词，多个关键词用空格分隔":"輸入關鍵字，多個關鍵字以空格分隔","02 · 检索范围":"02 · 搜尋範圍","作品标题":"作品標題","作品标签":"作品標籤","03 · 作品类型":"03 · 作品類型","04 · 内容分级":"04 · 內容分級","全年龄":"全年齡","05 · 图片方向":"05 · 圖片方向","06 · 图片尺寸（px）":"06 · 圖片尺寸（px）","插画":"插畫","漫画":"漫畫","动图（Ugoira）":"動圖（Ugoira）","04 · 图片方向":"04 · 圖片方向","横版":"橫向","竖版":"直向","正方形":"正方形","05 · 图片尺寸（px）":"05 · 圖片尺寸（px）","最小宽度":"最小寬度","最大宽度":"最大寬度","最小高度":"最小高度","最大高度":"最大高度","不限":"不限","重置筛选":"重設篩選","运行日志":"執行日誌","收起":"收起","展开":"展開"},"ja":{"查看全部":"すべて表示","暂无图片预览":"画像プレビューはありません","当前分类暂无图片。":"このカテゴリに画像はありません。","未知作者":"不明な作者","原图：":"オリジナル：","尺寸待获取":"サイズ未取得","大小：":"サイズ：","已触发保存":"保存を開始しました","等待获取原图":"オリジナル画像の取得待ち","等待选择保存":"保存する画像の選択待ち","保留":"保持","删除记录":"記録を削除","全部":"すべて","未保存":"未保存","已保存":"保存済み","当前筛选：":"絞り込み：","保存所选图片（":"選択した画像を保存（","尚未获取":"未取得","作品详情":"作品詳細","图片分页":"作品ページ","保存成功后自动收藏作品":"保存後に作品を自動ブックマーク","使用私密收藏（推荐）":"非公開ブックマークを使用（推奨）","Pixiv 下载器":"Pixiv ダウンローダー","文件命名模板":"ファイル名テンプレート","下载并发数：":"ダウンロード同時実行数：","图片预览":"画像プレビュー","图片管理":"画像管理","高级筛选":"詳細フィルター","收起筛选":"フィルターを閉じる","排序":"並べ替え","加入时间（新→旧）":"追加日時（新しい順）","加入时间（旧→新）":"追加日時（古い順）","作者名称":"作者名","作品 ID":"作品ID","页码（按作品）":"ページ（作品ごと）","文件名":"ファイル名","全选":"すべて選択","反选":"選択を反転","清空选择":"選択を解除","批量删除":"選択項目を削除","01 · 关键词筛选":"01 · キーワードフィルター","匹配方式":"一致方法","包含全部关键词（AND）":"すべてのキーワードを含む（AND）","包含任意关键词（OR）":"いずれかのキーワードを含む（OR）","排除包含关键词的图片（NOT）":"キーワードを含む画像を除外（NOT）","输入关键词，多个关键词用空格分隔":"キーワードを入力（複数はスペース区切り）","02 · 检索范围":"02 · 検索対象","作品标题":"作品タイトル","作品标签":"作品タグ","03 · 作品类型":"03 · 作品タイプ","04 · 内容分级":"04 · コンテンツレーティング","全年龄":"全年齢","05 · 图片方向":"05 · 画像の向き","06 · 图片尺寸（px）":"06 · 画像サイズ（px）","插画":"イラスト","漫画":"マンガ","动图（Ugoira）":"うごイラ","04 · 图片方向":"04 · 画像の向き","横版":"横長","竖版":"縦長","正方形":"正方形","05 · 图片尺寸（px）":"05 · 画像サイズ（px）","最小宽度":"最小幅","最大宽度":"最大幅","最小高度":"最小高さ","最大高度":"最大高さ","不限":"指定なし","重置筛选":"フィルターをリセット","运行日志":"実行ログ","收起":"折りたたむ","展开":"展開"}};
-  const L=source=>EXTRA_TEXT[state.language]?.[source]||source;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let savedSettings = {};
   try {
@@ -275,61 +199,9 @@
     }
     uiUpdatePendingFilenames();
   }
-  const t = (key, values = {}) => {
-    let value = TEXT[state.language][key] || TEXT.en[key] || key;
-    for (const [name, replacement] of Object.entries(values)) {
-      value = value.replaceAll('{' + name + '}', String(replacement));
-    }
-    return value;
-  };
 
   function log(message, explicitLevel) {
     const originalMessage = typeof message === 'string' ? message : String(message);
-    if (typeof message === 'string' && state.language !== 'zh-CN') {
-      const phrases = {
-        en: {
-          '正在读取':'Reading ', '（第 ':' (attempt ', '/3 次）……':'/3)…',
-          '请求达到 20 秒超时，正在中止……':'Request timed out after 20 seconds; aborting…',
-          '请求超时（20 秒，包含响应内容读取）':'Request timed out (20 seconds, including response body)',
-          '读取失败：':'Read failed: ', '读取失败':'Read failed',
-          '已将 ':'Added ', ' 张图片加入审核清单；仅读取缩略图，尚未请求原图。':' image(s) to review; thumbnails only, originals not requested yet.',
-          '作品详情':'artwork details', '图片分页':'artwork pages',
-          '信息读取完成，共 ':'details loaded; pages: ', '页。':' page(s).',
-          '正在读取，已忽略重复请求。':' is already being read; duplicate request ignored.',
-          '已触发浏览器保存：':'Browser save triggered: ', '下载失败：':'Download failed: ',
-          '下载队列已暂停。':'Queue paused.', '下载队列已继续。':'Queue resumed.',
-          '清单':'List', '待下载':'Pending', '下载中':'Fetching', '成功':'Saved', '失败':'Failed'
-        },
-        ja: {
-          '正在读取':'読み込み中：', '（第 ':'（', '/3 次）……':'/3回目）……',
-          '请求达到 20 秒超时，正在中止……':'20秒でタイムアウトしました。中止しています…',
-          '请求超时（20 秒，包含响应内容读取）':'リクエストがタイムアウトしました（本文を含む20秒）',
-          '读取失败：':'読み込み失敗：', '读取失败':'読み込み失敗',
-          '已将 ':'追加：', ' 张图片加入审核清单；仅读取缩略图，尚未请求原图。':'枚の画像を確認リストに追加しました。サムネイルのみ取得し、オリジナル画像は未取得です。',
-          '作品详情':'作品詳細', '图片分页':'作品ページ',
-          '信息读取完成，共 ':'詳細読み込み完了。ページ数：', '页。':'ページ。',
-          '正在读取，已忽略重复请求。':'は読み込み中のため、重複リクエストを無視しました。',
-          '已触发浏览器保存：':'ブラウザー保存を開始：', '下载失败：':'ダウンロード失敗：',
-          '下载队列已暂停。':'ダウンロードキューを一時停止しました。', '下载队列已继续。':'ダウンロードキューを再開しました。',
-          '清单':'リスト', '待下载':'待機中', '下载中':'取得中', '成功':'保存済み', '失败':'失敗'
-        },
-        'zh-TW': {
-          '正在读取':'正在讀取', '（第 ':'（第 ', '/3 次）……':'/3 次）……',
-          '请求达到 20 秒超时，正在中止……':'請求達到 20 秒逾時，正在中止……',
-          '请求超时（20 秒，包含响应内容读取）':'請求逾時（20 秒，包含回應內容讀取）',
-          '读取失败：':'讀取失敗：', '读取失败':'讀取失敗',
-          '已将 ':'已將 ', ' 张图片加入审核清单；仅读取缩略图，尚未请求原图。':' 張圖片加入審核清單；僅讀取縮圖，尚未請求原圖。',
-          '作品详情':'作品詳情', '图片分页':'圖片分頁',
-          '信息读取完成，共 ':'資訊讀取完成，共 ', '页。':' 頁。',
-          '正在读取，已忽略重复请求。':' 正在讀取，已忽略重複請求。',
-          '已触发浏览器保存：':'已觸發瀏覽器儲存：', '下载失败：':'下載失敗：',
-          '下载队列已暂停。':'下載佇列已暫停。', '下载队列已继续。':'下載佇列已繼續。',
-          '清单':'清單', '待下载':'待下載', '下载中':'下載中', '成功':'成功', '失败':'失敗'
-        }
-      };
-      const replacements = phrases[state.language] || {};
-      for (const [source, target] of Object.entries(replacements)) message = message.replaceAll(source, target);
-    }
     console.info(PREFIX, message);
     const entry = { message: String(message), level: explicitLevel || uiInferLogLevel(originalMessage) };
     ui.logHistory.unshift(entry);
@@ -375,7 +247,7 @@
       const controller = new AbortController();
       let timeoutId;
       try {
-        if (!silent) log('正在读取' + label + '（第 ' + attempt + '/' + attempts + ' 次）……');
+        if (!silent) log(t('logReading', { label, attempt, attempts }), 'info');
         // The timeout must cover BOTH response headers and JSON body parsing.
         // Some stalled responses deliver headers but never finish the body.
         const requestPromise = (async () => {
@@ -391,26 +263,26 @@
         })();
         const timeoutPromise = new Promise((resolve, reject) => {
           timeoutId = setTimeout(() => {
-            if (!silent) log(label + '请求达到 ' + timeoutSeconds + ' 秒超时，正在中止……', 'warning');
+            if (!silent) log(t('logRequestTimeout', { label, seconds: timeoutSeconds }), 'warning');
             controller.abort();
-            reject(new Error('请求超时（' + timeoutSeconds + ' 秒，包含响应内容读取）'));
+            reject(new Error(t('errorRequestTimeoutBody', { seconds: timeoutSeconds })));
           }, timeoutMs);
         });
         return await Promise.race([requestPromise, timeoutPromise]);
       } catch (error) {
         lastError = error;
-        if (!silent) log(label + '读取失败：' + (error?.message || String(error)), 'error');
+        if (!silent) log(t('logReadFailed', { label, reason: error?.message || String(error) }), 'error');
         if (attempt < attempts) await sleep(attempt * 1000);
       } finally {
         clearTimeout(timeoutId);
       }
     }
-    throw lastError || new Error('读取失败');
+    throw lastError || new Error(t('errorReadFailed'));
   }
   async function getArtworkTasks(id) {
     const [detail, pages] = await Promise.all([
-      pixivJson('/ajax/illust/' + encodeURIComponent(id), L("作品详情")),
-      pixivJson('/ajax/illust/' + encodeURIComponent(id) + '/pages', L("图片分页")),
+      pixivJson('/ajax/illust/' + encodeURIComponent(id), t('artworkDetails')),
+      pixivJson('/ajax/illust/' + encodeURIComponent(id) + '/pages', t('artworkPages')),
     ]);
     if (!Array.isArray(pages) || !pages.length) throw new Error(t('noPages', { id }));
     const title = String(detail?.title || 'Pixiv');
@@ -463,7 +335,7 @@
 
   function isSafariBrowser() {
     const ua = navigator.userAgent || '';
-    return /Safari\//.test(ua) && !/(Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS)/.test(ua);
+    return /Safari\//.test(ua) && !/(Chrome|Chromium|CriOS|Edg|OPR|OPiOS|OPT\/|Firefox|FxiOS)/.test(ua);
   }
 
   function renderSaveQueue() {
@@ -472,7 +344,7 @@
 
   function formatFileSize(bytes) {
     const size = Number(bytes);
-    if (!Number.isFinite(size) || size <= 0) return L("尚未获取");
+    if (!Number.isFinite(size) || size <= 0) return t('sizePending');
     if (size < 1024) return size + ' B';
     if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB';
     if (size < 1024 * 1024 * 1024) return (size / (1024 * 1024)).toFixed(2) + ' MB';
@@ -612,7 +484,7 @@
     state.reviewItems.splice(reviewIndex, 1);
     blobCacheRemove(item);
     if (item.url && !state.reviewItems.some(other => other.url === item.url) && !state.queue.some(task => task.url === item.url)) state.seen.delete(item.url);
-    if (!silent) log((wasSaved ? '[审核] 已从管理器移除已保存记录（磁盘文件不受影响）：' : '[审核] 已移除待保存记录：') + item.filename);
+    if (!silent) log(t(wasSaved ? 'logRemovedSaved' : 'logRemovedPending', { name: item.filename }), 'info');
     if (!deferRender) renderSaveQueue();
     notifyPickerReviewChanged();
   }
@@ -661,7 +533,7 @@
     const timeoutPromise = new Promise((resolve, reject) => {
       timer = setTimeout(() => {
         controller.abort();
-        reject(new Error('请求超时（' + Math.round(timeoutMs / 1000) + ' 秒）'));
+        reject(new Error(t('errorRequestTimeout', { seconds: Math.round(timeoutMs / 1000) })));
       }, timeoutMs);
     });
     return Promise.race([Promise.resolve().then(() => run(controller.signal)), timeoutPromise])
@@ -699,7 +571,7 @@
         lastStatus = error?.message || String(error);
       }
     }
-    throw new Error('无法从当前页面或 Pixiv 首页读取 CSRF Token' + (lastStatus ? '（' + lastStatus + '）' : '') + '。请确认已登录 Pixiv 后刷新页面。');
+    throw new Error(lastStatus ? t('errorCsrfTokenStatus', { status: lastStatus }) : t('errorCsrfToken'));
   }
 
   async function bookmarkArtwork(task) {
@@ -707,7 +579,7 @@
     if (state.bookmarkPromises.has(task.id)) return state.bookmarkPromises.get(task.id);
     const promise = (async () => {
       const token = await getPixivCsrfToken();
-      if (!token) throw new Error('Pixiv CSRF Token 为空');
+      if (!token) throw new Error(t('errorCsrfEmpty'));
       const data = await fetchWithAbortTimeout(FETCH_TIMEOUT_MS, async (signal) => {
         likeHookSuppressDepth += 1;
         let responsePromise;
@@ -724,13 +596,13 @@
         const response = await responsePromise;
         if (!response.ok) {
           const detail = await response.text().catch(() => '');
-          throw new Error('收藏请求 HTTP ' + response.status + (detail ? '：' + detail.slice(0, 180) : ''));
+          throw new Error(t('errorBookmarkHttp', { status: response.status, detail: detail ? t('errorColonDetail', { detail: detail.slice(0, 180) }) : '' }));
         }
         return response.json();
       });
-      if (data.error || data.body?.error) throw new Error(data.message || data.body?.message || 'Pixiv 拒绝了收藏请求');
+      if (data.error || data.body?.error) throw new Error(data.message || data.body?.message || t('errorBookmarkRejected'));
       state.bookmarked.add(task.id);
-      log('[收藏] 已自动收藏作品：' + task.id + '（' + (state.bookmarkPrivate ? '私密' : '公开') + '）', 'success');
+      log(t('logBookmarked', { id: task.id, privacy: state.bookmarkPrivate ? t('privacyPrivateShort') : t('privacyPublicShort') }), 'success');
     })();
     state.bookmarkPromises.set(task.id, promise);
     try { await promise; } finally { state.bookmarkPromises.delete(task.id); }
@@ -745,7 +617,7 @@
     }).catch((error) => {
       const reason = error?.message || String(error);
       if (item) item.bookmarkError = reason;
-      log('[收藏失败] 作品 ' + task.id + '：' + reason, 'error');
+      log(t('logBookmarkFailed', { id: task.id, reason }), 'error');
       if (ui.panel && (!item || item.status !== 'removed')) uiRenderReviewList();
     });
   }
@@ -967,16 +839,14 @@
       item.status = 'saved';
       item.selected = false;
       item.lastError = null;
-      log(wasSaved
-        ? '[保存] 该图片之前已触发过保存，本次再次触发：' + item.filename
-        : '[保存] 已触发浏览器保存：' + item.filename, 'success');
+      log(t(wasSaved ? 'logSaveTriggeredAgain' : 'logSaveTriggered', { name: item.filename }), 'success');
       setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
       if (!deferRender) renderSaveQueue();
       return true;
     } catch (error) {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
-      item.lastError = '浏览器保存触发失败：' + (error?.message || String(error));
-      log('[保存] 触发失败，图片仍保留在审核列表：' + (error?.message || String(error)), 'error');
+      item.lastError = t('errorNativeSaveFailed', { reason: error?.message || String(error) });
+      log(t('logSaveTriggerFailed', { reason: error?.message || String(error) }), 'error');
       return false;
     }
   }
@@ -985,7 +855,7 @@
     const selected = Array.isArray(items)
       ? items.filter(entry => entry && (entry.status === 'pending' || entry.status === 'saved'))
       : state.pendingSave.filter(entry => entry.selected && (entry.status === 'pending' || entry.status === 'saved'));
-    if (!selected.length) return log('[保存] 请先勾选至少一张要保存的图片。');
+    if (!selected.length) return log(t('logSaveNoneSelected'), 'warning');
     let started = 0;
     const cached = [];
     for (const item of selected) {
@@ -1004,7 +874,7 @@
     }
     let pumped = false;
     if (started) {
-      log('[保存] 已启动 ' + started + ' 张图片的原图获取；获取完成后将自动触发浏览器保存。');
+      log(t('logSaveStarted', { count: started }), 'info');
       pumped = pump();
     }
     for (const item of cached) {
@@ -1012,7 +882,7 @@
       scheduleBookmark(item);
     }
     if (!pumped) renderStatus();
-    if (!started && !cached.length) log('[保存] 没有可启动的图片。');
+    if (!started && !cached.length) log(t('logSaveNothingToStart'), 'info');
   }
 
   function saveBlob(blob, filename, task) {
@@ -1034,39 +904,39 @@
         return;
       }
       // Tampermonkey supports Blob downloads in GM_download since v5.4.6226.
-      log('[保存] 准备调用 GM_download：' + filename);
+      log(t('logGmPreparing', { name: filename }), 'info');
       let settled = false;
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        log('[保存] GM_download 60 秒内没有返回回调；原图已暂存，可重新勾选该图片并再次保存。', 'warning');
-        reject(new Error('GM_download 回调超时（60 秒）；原图已暂存，可重新勾选并再次保存'));
+        log(t('logGmTimeout'), 'warning');
+        reject(new Error(t('errorGmTimeout')));
       }, 60000);
-      const finish = (callback, value, message) => {
+      const finish = (callback, value, message, level) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        log(message);
+        log(message, level);
         callback(value);
       };
       try {
       const info = typeof GM_info !== 'undefined' ? GM_info : null;
-      log('[诊断] Tampermonkey 下载模式：' + (info?.downloadMode || '未知') + '；Tampermonkey 版本：' + (info?.version || '未知') + '。');
+      log(t('logDiagTm', { mode: info?.downloadMode || t('unknownValue'), version: info?.version || t('unknownValue') }), 'info');
       const downloadResult = GM_download({
         url: blob,
         name: filename,
         saveAs: false,
-        onload: () => finish(resolve, true, '[保存] GM_download onload：下载完成。'),
+        onload: () => finish(resolve, true, t('logGmOnload'), 'success'),
         onerror: (error) => {
           const reason = error?.error || 'unknown';
           const details = error?.details ? ': ' + error.details : '';
-          finish(reject, new Error(reason + details), '[保存] GM_download onerror：' + reason + details);
+          finish(reject, new Error(reason + details), t('logGmOnerror', { reason, details }), 'error');
         },
-        ontimeout: () => finish(reject, new Error('Download timed out'), '[保存] GM_download ontimeout：下载超时。'),
+        ontimeout: () => finish(reject, new Error('Download timed out'), t('logGmOntimeout'), 'warning'),
       });
-      log('[诊断] GM_download 已返回；返回值类型：' + typeof downloadResult + '。');
+      log(t('logDiagGmReturn', { type: typeof downloadResult }), 'info');
       } catch (error) {
-        finish(reject, error, '[保存] 调用 GM_download 时抛出异常：' + (error?.message || String(error)));
+        finish(reject, error, t('logGmThrew', { reason: error?.message || String(error) }), 'error');
       }
     });
   }
@@ -1094,19 +964,19 @@
       };
       const abortRequest = (reason) => {
         if (settled) return;
-        log('[下载] ' + reason + '，主动中止：' + task.filename);
+        log(t('logDownloadAborted', { reason, name: task.filename }), 'warning');
         try { requestHandle?.abort?.(); } catch (error) {
-          log('[下载] 中止请求时发生异常：' + (error?.message || String(error)));
+          log(t('logDownloadAbortError', { reason: error?.message || String(error) }), 'error');
         }
         finish(reject, new Error(reason));
       };
       const armStallTimer = () => {
         clearTimeout(stallTimer);
-        stallTimer = setTimeout(() => abortRequest('原图请求连续 90 秒没有收到新数据'), 90000);
+        stallTimer = setTimeout(() => abortRequest(t('errorDownloadStall')), 90000);
       };
       armStallTimer();
-      hardTimer = setTimeout(() => abortRequest('原图请求总时长超过 5 分钟'), 300000);
-      log('[下载] 开始请求原图：' + task.filename + '；当前并发 ' + state.active + '/' + state.maxConcurrent + '。');
+      hardTimer = setTimeout(() => abortRequest(t('errorDownloadHardTimeout')), 300000);
+      log(t('logDownloadStart', { name: task.filename, active: state.active, max: state.maxConcurrent }), 'info');
       try {
         requestHandle = gmXhr({
           method: 'GET',
@@ -1144,9 +1014,9 @@
           onload: async (response) => {
             if (settled) return;
             clearRequestTimers(); // The transfer is complete; do not time out the subsequent browser-save step.
-            log('[下载] 原图请求返回：HTTP ' + response.status + '。');
+            log(t('logDownloadResponse', { status: response.status }), 'info');
             if (response.status < 200 || response.status >= 300) {
-              finish(reject, new Error('图片服务器 HTTP ' + response.status + (response.statusText ? ' ' + response.statusText : '')));
+              finish(reject, new Error(t('errorImageServerHttp', { status: response.status, statusText: response.statusText ? ' ' + response.statusText : '' })));
               return;
             }
             const blob = response.response;
@@ -1175,19 +1045,19 @@
               }
               renderReviewList();
             }
-            log('[下载] Blob 接收完成：' + (blob.size / 1024).toFixed(1) + ' KB。');
+            log(t('logDownloadBlob', { kb: (blob.size / 1024).toFixed(1) }), 'info');
             try {
               const saved = await saveBlob(blob, task.filename, task);
               finish(resolve, saved !== false);
             } catch (error) { finish(reject, error); }
           },
           onerror: (response) => {
-            log('[下载] 图片请求 onerror：HTTP ' + (response?.status || '未知') + '。');
-            finish(reject, new Error('图片请求失败' + (response?.status ? '（HTTP ' + response.status + '）' : '')));
+            log(t('logDownloadOnerror', { status: response?.status || t('unknownValue') }), 'error');
+            finish(reject, new Error(t('errorImageRequestFailed', { detail: response?.status ? t('errorHttpStatusParen', { status: response.status }) : '' })));
           },
           ontimeout: () => {
-            log('[下载] 图片请求触发 Tampermonkey 超时。');
-            finish(reject, new Error('图片请求超时（Tampermonkey）'));
+            log(t('logDownloadTmTimeout'), 'warning');
+            finish(reject, new Error(t('errorImageTmTimeout')));
           },
         });
       } catch (error) {
@@ -1218,9 +1088,9 @@
         if (task.reviewItem) {
           task.reviewItem.status = 'pending';
           task.reviewItem.selected = true;
-          if (!task.reviewItem.lastError) task.reviewItem.lastError = '浏览器保存未能触发';
+          if (!task.reviewItem.lastError) task.reviewItem.lastError = t('errorBrowserSaveNotTriggered');
         }
-        log('[审核] 已跳过：' + task.filename, 'warning');
+        log(t('logSkipped', { name: task.filename }), 'warning');
       }
     } catch (error) {
       state.failed += 1;
@@ -1229,7 +1099,7 @@
         task.reviewItem.selected = true;
         task.reviewItem.lastError = error?.message || String(error);
       }
-      log(t('failed', { name: task.filename, reason: error.message }), 'error');
+      log(t('downloadFailed', { name: task.filename, reason: error.message }), 'error');
     }
   }
 
@@ -1273,7 +1143,7 @@
       addedItems.push(item);
       added += 1;
     }
-    log('已将 ' + added + ' 张图片加入审核清单；仅读取缩略图，尚未请求原图。' + (skipped ? '（跳过重复项 ' + skipped + ' 个）' : ''), 'info');
+    log(t('logEnqueued', { added }) + (skipped ? t('logEnqueuedSkipped', { skipped }) : ''), 'info');
     renderSaveQueue();
     notifyPickerReviewChanged();
     return addedItems;
@@ -1282,13 +1152,13 @@
 
   async function readAndEnqueue(id) {
     if (state.reading.has(id)) {
-      log('作品 ' + id + ' 正在读取，已忽略重复请求。');
+      log(t('logReadDuplicate', { id }), 'info');
       return [];
     }
     state.reading.add(id);
     try {
       const tasks = await getArtworkTasks(id);
-      log('作品 ' + id + ' 信息读取完成，共 ' + tasks.length + ' 页。');
+      log(t('logReadDone', { id, count: tasks.length }), 'info');
       return enqueueReview(tasks);
     } catch (error) {
       log(t('readFailed', { id, reason: error.message }), 'error');
@@ -1373,7 +1243,7 @@
     const key = String(id);
     if (state.pickerTypeCache.has(key) || state.pickerTypePending.has(key)) return;
     state.pickerTypePending.add(key);
-    pixivJson('/ajax/illust/' + encodeURIComponent(key), '作品类型', { silent: true, attempts: 1 })
+    pixivJson('/ajax/illust/' + encodeURIComponent(key), t('artworkType'), { silent: true, attempts: 1 })
       .then((detail) => {
         const type = artworkTypeFromIllustDetail(detail);
         state.pickerTypeCache.set(key, type || null);
@@ -1874,8 +1744,8 @@
     }
     document.documentElement.style.cursor = state.pickerActive ? 'crosshair' : '';
     uiRenderMainActions();
-    if (state.pickerActive) log('鼠标拾取模式已开启：左键选择作品，右键退出。');
-    else log('鼠标拾取模式已关闭。');
+    if (state.pickerActive) log(t('logPickerOn'), 'info');
+    else log(t('logPickerOff'), 'info');
   }
 
   async function togglePickedArtwork(id) {
@@ -1885,11 +1755,11 @@
     if (existing.length) {
       const locked = existing.filter(item => item.status === 'queued' || item.status === 'downloading');
       if (locked.length) {
-        log('作品 ' + id + ' 正在获取原图，当前无法从清单取消。');
+        log(t('logPickerCancelLocked', { id }), 'warning');
         return;
       }
       for (const item of existing) removeReviewItem(item, { deferRender: true, silent: true });
-      log('已从下载清单取消作品 ' + id + '（' + existing.length + ' 张图片）。');
+      log(t('logPickerRemoved', { id, count: existing.length }), 'info');
       refreshPickerArtwork(id);
       renderSaveQueue();
       return;
@@ -1898,7 +1768,7 @@
     try {
       await readAndEnqueue(id);
       refreshPickerArtwork(id);
-      if (artworkIsInReview(id)) log('已通过鼠标拾取加入作品 ' + id + '。');
+      if (artworkIsInReview(id)) log(t('logPickerAdded', { id }), 'info');
     } finally {
       state.pickerReading.delete(id);
     }
@@ -4698,7 +4568,7 @@ code,
     rotateCcw: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>',
   };
 
-  const UI_TEXT = {
+  const I18N = {
     'zh-CN': {
       hideDownloader: '隐藏下载器',
       collect: '加入下载清单',
@@ -4753,7 +4623,7 @@ code,
       settingsLikeAuto: '点赞自动下载',
       concurrency: '下载并发数',
       concurrencyOption: '{n} 路',
-      safariConcurrencyHelp: 'Safari 实际最多同时获取 2 张图片。并发数保存在本机。',
+      safariConcurrencyHelp: 'Safari 实际最多同时获取 {actual} 张图片。并发数保存在本机。',
       filenameTemplate: '文件命名模板',
       varArtist: '作者',
       varTitle: '标题',
@@ -4859,9 +4729,7 @@ code,
       statusQueued: '等待获取原图',
       statusError: '获取失败 · 可重新保存',
       statusPending: '等待选择保存',
-      mediaFetching: '获取中 {p}%',
       mediaWaiting: '等待获取',
-      mediaFailed: '获取失败',
       dimsPending: '尺寸待获取',
       sizePending: '尚未获取',
       unknownArtist: '未知作者',
@@ -4895,11 +4763,104 @@ code,
       cancel: '取消',
       removeRecord: '移除记录',
       removeRecords: '移除 {n} 条记录',
-      pickerModeAria: '拾取模式已开启',
       recordKept: '已保留：{title}',
       recordUnkept: '已取消选择：{title}',
       recordRemoved: '记录已移除',
       recordsRemoved: '已移除 {n} 条记录',
+      apiError: 'Pixiv 请求失败：HTTP {status}',
+      apiBodyError: 'Pixiv 返回错误。',
+      noPages: '作品 {id} 没有返回页面数据。',
+      noImage: '第 {page} 页没有可用图片地址。',
+      noGM: 'GM_download 不可用，请检查 Tampermonkey 权限。',
+      noXHR: 'GM_xmlhttpRequest 不可用，请更新 Tampermonkey 并检查脚本权限。',
+      emptyImage: 'Pixiv 返回了空图片文件。',
+      downloaded: '已下载：{name}',
+      downloadFailed: '下载失败：{name}（{reason}）',
+      readFailed: '读取作品 {id} 失败：{reason}',
+      notArtwork: '当前页面不是作品详情页。',
+      noWorks: '当前已加载页面中没有找到作品链接。',
+      scanning: '发现 {n} 个作品，正在读取作品信息……',
+      started: '脚本已启动。',
+      pausedLog: '下载队列已暂停。',
+      resumedLog: '下载队列已继续。',
+      safari: 'Safari 下载行为需要在你当前安装的 Tampermonkey 版本中实测。',
+      ready: '就绪。下载前请先登录 Pixiv。',
+      artworkDetails: '作品详情',
+      artworkPages: '图片分页',
+      artworkType: '作品类型',
+      logBootBrowser: '[诊断] 浏览器类型：{mode}。',
+      bootModeSafari: 'Safari 原生保存',
+      bootModeGm: 'GM_download',
+      logBootInfo: '加入下载清单只读取作品信息和缩略图；点击“保存所选图片”后才请求原图并自动触发浏览器保存。',
+      logReading: '正在读取{label}（第 {attempt}/{attempts} 次）……',
+      logRequestTimeout: '{label}请求达到 {seconds} 秒超时，正在中止……',
+      errorRequestTimeoutBody: '请求超时（{seconds} 秒，包含响应内容读取）',
+      logReadFailed: '{label}读取失败：{reason}',
+      errorReadFailed: '读取失败',
+      errorRequestTimeout: '请求超时（{seconds} 秒）',
+      errorCsrfToken: '无法从当前页面或 Pixiv 首页读取 CSRF Token。请确认已登录 Pixiv 后刷新页面。',
+      errorCsrfTokenStatus: '无法从当前页面或 Pixiv 首页读取 CSRF Token（{status}）。请确认已登录 Pixiv 后刷新页面。',
+      errorCsrfEmpty: 'Pixiv CSRF Token 为空',
+      errorBookmarkHttp: '收藏请求 HTTP {status}{detail}',
+      errorColonDetail: '：{detail}',
+      errorBookmarkRejected: 'Pixiv 拒绝了收藏请求',
+      logBookmarked: '[收藏] 已自动收藏作品：{id}（{privacy}）',
+      privacyPrivateShort: '私密',
+      privacyPublicShort: '公开',
+      logBookmarkFailed: '[收藏失败] 作品 {id}：{reason}',
+      logPickerOn: '鼠标拾取模式已开启：左键选择作品，右键退出。',
+      logPickerOff: '鼠标拾取模式已关闭。',
+      logPickerCancelLocked: '作品 {id} 正在获取原图，当前无法从清单取消。',
+      logPickerRemoved: '已从下载清单取消作品 {id}（{count} 张图片）。',
+      logPickerAdded: '已通过鼠标拾取加入作品 {id}。',
+      logRemovedSaved: '[审核] 已从管理器移除已保存记录（磁盘文件不受影响）：{name}',
+      logRemovedPending: '[审核] 已移除待保存记录：{name}',
+      logRemovedBatch: '[审核] 已批量移除 {n} 张图片记录。',
+      logSkipped: '[审核] 已跳过：{name}',
+      logEnqueued: '已将 {added} 张图片加入审核清单；仅读取缩略图，尚未请求原图。',
+      logEnqueuedSkipped: '（跳过重复项 {skipped} 个）',
+      logReadDuplicate: '作品 {id} 正在读取，已忽略重复请求。',
+      logReadDone: '作品 {id} 信息读取完成，共 {count} 页。',
+      logSaveTriggeredAgain: '[保存] 该图片之前已触发过保存，本次再次触发：{name}',
+      logSaveTriggered: '[保存] 已触发浏览器保存：{name}',
+      errorNativeSaveFailed: '浏览器保存触发失败：{reason}',
+      logSaveTriggerFailed: '[保存] 触发失败，图片仍保留在审核列表：{reason}',
+      logSaveNoneSelected: '[保存] 请先勾选至少一张要保存的图片。',
+      logSaveStarted: '[保存] 已启动 {count} 张图片的原图获取；获取完成后将自动触发浏览器保存。',
+      logSaveQueuedPaused: '[保存] 已加入队列 {count} 张图片；当前处于暂停状态，继续后开始获取原图。',
+      logSaveNothingToStart: '[保存] 没有可启动的图片。',
+      logGmPreparing: '[保存] 准备调用 GM_download：{name}',
+      logGmTimeout: '[保存] GM_download 60 秒内没有返回回调；原图已暂存，可重新勾选该图片并再次保存。',
+      errorGmTimeout: 'GM_download 回调超时（60 秒）；原图已暂存，可重新勾选并再次保存',
+      logDiagTm: '[诊断] Tampermonkey 下载模式：{mode}；Tampermonkey 版本：{version}。',
+      unknownValue: '未知',
+      logGmOnload: '[保存] GM_download onload：下载完成。',
+      logGmOnerror: '[保存] GM_download onerror：{reason}{details}',
+      logGmOntimeout: '[保存] GM_download ontimeout：下载超时。',
+      logDiagGmReturn: '[诊断] GM_download 已返回；返回值类型：{type}。',
+      logGmThrew: '[保存] 调用 GM_download 时抛出异常：{reason}',
+      errorDownloadStall: '原图请求连续 90 秒没有收到新数据',
+      errorDownloadHardTimeout: '原图请求总时长超过 5 分钟',
+      logDownloadAborted: '[下载] {reason}，主动中止：{name}',
+      logDownloadAbortError: '[下载] 中止请求时发生异常：{reason}',
+      logDownloadStart: '[下载] 开始请求原图：{name}；当前并发 {active}/{max}。',
+      logDownloadResponse: '[下载] 原图请求返回：HTTP {status}。',
+      errorImageServerHttp: '图片服务器 HTTP {status}{statusText}',
+      logDownloadBlob: '[下载] Blob 接收完成：{kb} KB。',
+      logDownloadOnerror: '[下载] 图片请求 onerror：HTTP {status}。',
+      errorImageRequestFailed: '图片请求失败{detail}',
+      errorHttpStatusParen: '（HTTP {status}）',
+      logDownloadTmTimeout: '[下载] 图片请求触发 Tampermonkey 超时。',
+      errorImageTmTimeout: '图片请求超时（Tampermonkey）',
+      errorBrowserSaveNotTriggered: '浏览器保存未能触发',
+      logFiltersReset: '[筛选] 已恢复默认筛选条件。',
+      logAutoBookmarkOn: '[设置] 自动收藏已开启。',
+      logAutoBookmarkOff: '[设置] 自动收藏已关闭。',
+      logBookmarkPrivacy: '[设置] 收藏可见性：{privacy}。',
+      logConcurrencySet: '[设置] 下载并发数已设为 {n} 路。',
+      logConcurrencySetSafari: '[设置] 下载并发数已设为 {n} 路；Safari 实际最多同时获取 {actual} 张。',
+      settingsSummarySafari: '并发 {concurrency}（实际最多 {actual}） · {privacy}',
+      concurrencyHelp: '并发数保存在本机。',
     },
     'zh-TW': {
       hideDownloader: '隱藏下載器',
@@ -4955,7 +4916,7 @@ code,
       settingsLikeAuto: '按讚自動下載',
       concurrency: '下載並行數',
       concurrencyOption: '{n} 路',
-      safariConcurrencyHelp: 'Safari 實際最多同時取得 2 張圖片。並行數儲存在本機。',
+      safariConcurrencyHelp: 'Safari 實際最多同時取得 {actual} 張圖片。並行數儲存在本機。',
       filenameTemplate: '檔案命名範本',
       varArtist: '作者',
       varTitle: '標題',
@@ -5061,9 +5022,7 @@ code,
       statusQueued: '等待取得原圖',
       statusError: '取得失敗 · 可重新儲存',
       statusPending: '等待選擇儲存',
-      mediaFetching: '取得中 {p}%',
       mediaWaiting: '等待取得',
-      mediaFailed: '取得失敗',
       dimsPending: '尺寸待取得',
       sizePending: '尚未取得',
       unknownArtist: '未知作者',
@@ -5097,13 +5056,106 @@ code,
       cancel: '取消',
       removeRecord: '移除記錄',
       removeRecords: '移除 {n} 條記錄',
-      pickerModeAria: '拾取模式已開啟',
       recordKept: '已保留：{title}',
       recordUnkept: '已取消選擇：{title}',
       recordRemoved: '記錄已移除',
       recordsRemoved: '已移除 {n} 條記錄',
+      apiError: 'Pixiv 請求失敗：HTTP {status}',
+      apiBodyError: 'Pixiv 傳回錯誤。',
+      noPages: '作品 {id} 沒有頁面資料。',
+      noImage: '第 {page} 頁沒有可用圖片網址。',
+      noGM: 'GM_download 無法使用，請檢查 Tampermonkey 權限。',
+      noXHR: 'GM_xmlhttpRequest 無法使用，請更新 Tampermonkey 並檢查腳本權限。',
+      emptyImage: 'Pixiv 傳回空圖片檔案。',
+      downloaded: '已下載：{name}',
+      downloadFailed: '下載失敗：{name}（{reason}）',
+      readFailed: '讀取作品 {id} 失敗：{reason}',
+      notArtwork: '目前頁面不是作品詳情頁。',
+      noWorks: '目前頁面找不到作品連結。',
+      scanning: '找到 {n} 個作品，正在讀取資訊……',
+      started: '腳本已啟動。',
+      pausedLog: '下載佇列已暫停。',
+      resumedLog: '下載佇列已繼續。',
+      safari: 'Safari 下載行為需要在目前安裝的 Tampermonkey 版本中實測。',
+      ready: '就緒。下載前請先登入 Pixiv。',
+      artworkDetails: '作品詳情',
+      artworkPages: '圖片分頁',
+      artworkType: '作品類型',
+      logBootBrowser: '[診斷] 瀏覽器類型：{mode}。',
+      bootModeSafari: 'Safari 原生儲存',
+      bootModeGm: 'GM_download',
+      logBootInfo: '加入下載清單只讀取作品資訊和縮圖；點擊「儲存所選圖片」後才請求原圖並自動觸發瀏覽器儲存。',
+      logReading: '正在讀取{label}（第 {attempt}/{attempts} 次）……',
+      logRequestTimeout: '{label} 請求達到 {seconds} 秒逾時，正在中止……',
+      errorRequestTimeoutBody: '請求逾時（{seconds} 秒，包含回應內容讀取）',
+      logReadFailed: '{label}讀取失敗：{reason}',
+      errorReadFailed: '讀取失敗',
+      errorRequestTimeout: '請求逾時（{seconds} 秒）',
+      errorCsrfToken: '無法從目前頁面或 Pixiv 首頁讀取 CSRF Token。請確認已登入 Pixiv 後重新整理頁面。',
+      errorCsrfTokenStatus: '無法從目前頁面或 Pixiv 首頁讀取 CSRF Token（{status}）。請確認已登入 Pixiv 後重新整理頁面。',
+      errorCsrfEmpty: 'Pixiv CSRF Token 為空',
+      errorBookmarkHttp: '收藏請求 HTTP {status}{detail}',
+      errorColonDetail: '：{detail}',
+      errorBookmarkRejected: 'Pixiv 拒絕了收藏請求',
+      logBookmarked: '[收藏] 已自動收藏作品：{id}（{privacy}）',
+      privacyPrivateShort: '私密',
+      privacyPublicShort: '公開',
+      logBookmarkFailed: '[收藏失敗] 作品 {id}：{reason}',
+      logPickerOn: '滑鼠拾取模式已開啟：左鍵選擇作品，右鍵退出。',
+      logPickerOff: '滑鼠拾取模式已關閉。',
+      logPickerCancelLocked: '作品 {id} 正在取得原圖，目前無法從清單取消。',
+      logPickerRemoved: '已從下載清單取消作品 {id}（{count} 張圖片）。',
+      logPickerAdded: '已透過滑鼠拾取加入作品 {id}。',
+      logRemovedSaved: '[審核] 已從管理器移除已儲存記錄（磁碟檔案不受影響）：{name}',
+      logRemovedPending: '[審核] 已移除待儲存記錄：{name}',
+      logRemovedBatch: '[審核] 已批次移除 {n} 張圖片記錄。',
+      logSkipped: '[審核] 已略過：{name}',
+      logEnqueued: '已將 {added} 張圖片加入審核清單；僅讀取縮圖，尚未請求原圖。',
+      logEnqueuedSkipped: '（略過重複項目 {skipped} 個）',
+      logReadDuplicate: '作品 {id} 正在讀取，已忽略重複請求。',
+      logReadDone: '作品 {id} 資訊讀取完成，共 {count} 頁。',
+      logSaveTriggeredAgain: '[儲存] 此圖片先前已觸發過儲存，本次再次觸發：{name}',
+      logSaveTriggered: '[儲存] 已觸發瀏覽器儲存：{name}',
+      errorNativeSaveFailed: '瀏覽器儲存觸發失敗：{reason}',
+      logSaveTriggerFailed: '[儲存] 觸發失敗，圖片仍保留在審核清單：{reason}',
+      logSaveNoneSelected: '[儲存] 請先勾選至少一張要儲存的圖片。',
+      logSaveStarted: '[儲存] 已開始取得 {count} 張圖片的原圖；取得完成後將自動觸發瀏覽器儲存。',
+      logSaveQueuedPaused: '[儲存] 已將 {count} 張圖片加入佇列；目前為暫停狀態，繼續後開始取得原圖。',
+      logSaveNothingToStart: '[儲存] 沒有可開始的圖片。',
+      logGmPreparing: '[儲存] 準備呼叫 GM_download：{name}',
+      logGmTimeout: '[儲存] GM_download 60 秒內沒有傳回回呼；原圖已暫存，可重新勾選該圖片並再次儲存。',
+      errorGmTimeout: 'GM_download 回呼逾時（60 秒）；原圖已暫存，可重新勾選並再次儲存',
+      logDiagTm: '[診斷] Tampermonkey 下載模式：{mode}；Tampermonkey 版本：{version}。',
+      unknownValue: '未知',
+      logGmOnload: '[儲存] GM_download onload：下載完成。',
+      logGmOnerror: '[儲存] GM_download onerror：{reason}{details}',
+      logGmOntimeout: '[儲存] GM_download ontimeout：下載逾時。',
+      logDiagGmReturn: '[診斷] GM_download 已傳回；傳回值類型：{type}。',
+      logGmThrew: '[儲存] 呼叫 GM_download 時擲出例外：{reason}',
+      errorDownloadStall: '原圖請求連續 90 秒沒有收到新資料',
+      errorDownloadHardTimeout: '原圖請求總時長超過 5 分鐘',
+      logDownloadAborted: '[下載] {reason}，主動中止：{name}',
+      logDownloadAbortError: '[下載] 中止請求時發生例外：{reason}',
+      logDownloadStart: '[下載] 開始請求原圖：{name}；目前並行 {active}/{max}。',
+      logDownloadResponse: '[下載] 原圖請求傳回：HTTP {status}。',
+      errorImageServerHttp: '圖片伺服器 HTTP {status}{statusText}',
+      logDownloadBlob: '[下載] Blob 接收完成：{kb} KB。',
+      logDownloadOnerror: '[下載] 圖片請求 onerror：HTTP {status}。',
+      errorImageRequestFailed: '圖片請求失敗{detail}',
+      errorHttpStatusParen: '（HTTP {status}）',
+      logDownloadTmTimeout: '[下載] 圖片請求觸發 Tampermonkey 逾時。',
+      errorImageTmTimeout: '圖片請求逾時（Tampermonkey）',
+      errorBrowserSaveNotTriggered: '瀏覽器儲存未能觸發',
+      logFiltersReset: '[篩選] 已恢復預設篩選條件。',
+      logAutoBookmarkOn: '[設定] 自動收藏已開啟。',
+      logAutoBookmarkOff: '[設定] 自動收藏已關閉。',
+      logBookmarkPrivacy: '[設定] 收藏可見性：{privacy}。',
+      logConcurrencySet: '[設定] 下載並行數已設為 {n} 路。',
+      logConcurrencySetSafari: '[設定] 下載並行數已設為 {n} 路；Safari 實際最多同時取得 {actual} 張。',
+      settingsSummarySafari: '並行 {concurrency}（實際最多 {actual}） · {privacy}',
+      concurrencyHelp: '並行數儲存在本機。',
     },
-    ja: {
+    'ja': {
       hideDownloader: 'ダウンローダーを隠す',
       collect: 'ダウンロードリストに追加',
       primaryActionsAria: '主な操作',
@@ -5157,7 +5209,7 @@ code,
       settingsLikeAuto: 'いいね自動DL',
       concurrency: 'ダウンロード並列数',
       concurrencyOption: '{n} 並列',
-      safariConcurrencyHelp: 'Safari では実際に最大 2 枚まで同時取得します。並列数はこの端末に保存されます。',
+      safariConcurrencyHelp: 'Safari では実際に最大 {actual} 枚まで同時取得します。並列数はこの端末に保存されます。',
       filenameTemplate: 'ファイル名テンプレート',
       varArtist: '作者',
       varTitle: 'タイトル',
@@ -5263,9 +5315,7 @@ code,
       statusQueued: '元画像の取得待ち',
       statusError: '取得失敗 · 再保存で再試行可能',
       statusPending: '保存の選択待ち',
-      mediaFetching: '取得中 {p}%',
       mediaWaiting: '取得待ち',
-      mediaFailed: '取得失敗',
       dimsPending: 'サイズは未取得',
       sizePending: '未取得',
       unknownArtist: '作者不明',
@@ -5299,13 +5349,106 @@ code,
       cancel: 'キャンセル',
       removeRecord: '記録を削除',
       removeRecords: '{n} 件の記録を削除',
-      pickerModeAria: '選択モード中',
       recordKept: '保持しました：{title}',
       recordUnkept: '選択を解除しました：{title}',
       recordRemoved: '記録を削除しました',
       recordsRemoved: '{n} 件の記録を削除しました',
+      apiError: 'Pixivリクエスト失敗：HTTP {status}',
+      apiBodyError: 'Pixivからエラーが返されました。',
+      noPages: '作品 {id} のページデータがありません。',
+      noImage: '{page} ページ目に有効な画像URLがありません。',
+      noGM: 'GM_downloadを利用できません。Tampermonkeyの権限を確認してください。',
+      noXHR: 'GM_xmlhttpRequestを利用できません。Tampermonkeyを更新し、権限を確認してください。',
+      emptyImage: 'Pixivから空の画像ファイルが返されました。',
+      downloaded: 'ダウンロード済み：{name}',
+      downloadFailed: '失敗：{name}（{reason}）',
+      readFailed: '作品 {id} の読み込みに失敗：{reason}',
+      notArtwork: '現在のページは作品詳細ページではありません。',
+      noWorks: '現在のページに作品リンクがありません。',
+      scanning: '{n} 件の作品が見つかりました。情報を読み込んでいます…',
+      started: 'ユーザースクリプトを開始しました。',
+      pausedLog: 'キューを一時停止しました。',
+      resumedLog: 'キューを再開しました。',
+      safari: 'Safariのダウンロード動作は、インストール済みのTampermonkeyで確認してください。',
+      ready: '準備完了。ダウンロード前にPixivへログインしてください。',
+      artworkDetails: '作品詳細',
+      artworkPages: '作品ページ',
+      artworkType: '作品タイプ',
+      logBootBrowser: '[診断] ブラウザー種別：{mode}。',
+      bootModeSafari: 'Safari ネイティブ保存',
+      bootModeGm: 'GM_download',
+      logBootInfo: 'ダウンロードリストへの追加時は作品情報とサムネイルのみを読み込み、「選択した画像を保存」を押すとオリジナル画像を取得してブラウザー保存を開始します。',
+      logReading: '{label}を読み込んでいます（{attempt}/{attempts} 回目）…',
+      logRequestTimeout: '{label} のリクエストが {seconds} 秒でタイムアウトしました。中止しています…',
+      errorRequestTimeoutBody: 'リクエストがタイムアウトしました（本文を含む{seconds}秒）',
+      logReadFailed: '{label}の読み込みに失敗：{reason}',
+      errorReadFailed: '読み込みに失敗しました',
+      errorRequestTimeout: 'リクエストがタイムアウトしました（{seconds} 秒）',
+      errorCsrfToken: '現在のページまたは Pixiv トップページから CSRF Token を取得できません。Pixiv にログインしてページを再読み込みしてください。',
+      errorCsrfTokenStatus: '現在のページまたは Pixiv トップページから CSRF Token を取得できません（{status}）。Pixiv にログインしてページを再読み込みしてください。',
+      errorCsrfEmpty: 'Pixiv CSRF Token が空です',
+      errorBookmarkHttp: 'ブックマークリクエスト HTTP {status}{detail}',
+      errorColonDetail: '：{detail}',
+      errorBookmarkRejected: 'Pixiv がブックマークリクエストを拒否しました',
+      logBookmarked: '[ブックマーク] 作品を自動ブックマークしました：{id}（{privacy}）',
+      privacyPrivateShort: '非公開',
+      privacyPublicShort: '公開',
+      logBookmarkFailed: '[ブックマーク失敗] 作品 {id}：{reason}',
+      logPickerOn: 'マウスピッカーモードを開始しました：左クリックで作品を選択、右クリックで終了。',
+      logPickerOff: 'マウスピッカーモードを終了しました。',
+      logPickerCancelLocked: '作品 {id} はオリジナル画像を取得中のため、リストからキャンセルできません。',
+      logPickerRemoved: 'ダウンロードリストから作品 {id} を削除しました（{count} 枚）。',
+      logPickerAdded: 'マウスピッカーで作品 {id} を追加しました。',
+      logRemovedSaved: '[確認] 保存済みレコードを管理画面から削除しました（ディスク上のファイルは残ります）：{name}',
+      logRemovedPending: '[確認] 保存待ちレコードを削除しました：{name}',
+      logRemovedBatch: '[確認] {n} 件の画像レコードを一括削除しました。',
+      logSkipped: '[確認] スキップしました：{name}',
+      logEnqueued: '{added} 枚の画像を確認リストに追加しました。サムネイルのみ取得し、オリジナル画像は未取得です。',
+      logEnqueuedSkipped: '（重複 {skipped} 件をスキップ）',
+      logReadDuplicate: '作品 {id} は読み込み中のため、重複リクエストを無視しました。',
+      logReadDone: '作品 {id} の情報読み込み完了。全 {count} ページ。',
+      logSaveTriggeredAgain: '[保存] この画像は以前にも保存を開始済みです。今回もう一度開始します：{name}',
+      logSaveTriggered: '[保存] ブラウザー保存を開始：{name}',
+      errorNativeSaveFailed: 'ブラウザー保存の開始に失敗しました：{reason}',
+      logSaveTriggerFailed: '[保存] 開始に失敗しました。画像は確認リストに残っています：{reason}',
+      logSaveNoneSelected: '[保存] 保存する画像を少なくとも 1 枚選択してください。',
+      logSaveStarted: '[保存] {count} 枚のオリジナル画像の取得を開始しました。取得後にブラウザー保存を自動で開始します。',
+      logSaveQueuedPaused: '[保存] {count} 枚の画像をキューに追加しました。現在一時停止中のため、再開後に取得を開始します。',
+      logSaveNothingToStart: '[保存] 開始できる画像がありません。',
+      logGmPreparing: '[保存] GM_download を呼び出します：{name}',
+      logGmTimeout: '[保存] GM_download から 60 秒以内にコールバックがありませんでした。オリジナル画像はキャッシュ済みのため、再度選択して保存できます。',
+      errorGmTimeout: 'GM_download のコールバックがタイムアウトしました（60 秒）。オリジナル画像はキャッシュ済みのため、再度選択して保存できます',
+      logDiagTm: '[診断] Tampermonkey ダウンロードモード：{mode}；Tampermonkey バージョン：{version}。',
+      unknownValue: '不明',
+      logGmOnload: '[保存] GM_download onload：ダウンロード完了。',
+      logGmOnerror: '[保存] GM_download onerror：{reason}{details}',
+      logGmOntimeout: '[保存] GM_download ontimeout：ダウンロードがタイムアウトしました。',
+      logDiagGmReturn: '[診断] GM_download が返りました。戻り値の型：{type}。',
+      logGmThrew: '[保存] GM_download の呼び出しで例外が発生しました：{reason}',
+      errorDownloadStall: 'オリジナル画像のリクエストで 90 秒間新しいデータを受信しませんでした',
+      errorDownloadHardTimeout: 'オリジナル画像のリクエストが合計 5 分を超えました',
+      logDownloadAborted: '[ダウンロード] {reason} のため中止しました：{name}',
+      logDownloadAbortError: '[ダウンロード] リクエスト中止時に例外が発生しました：{reason}',
+      logDownloadStart: '[ダウンロード] オリジナル画像のリクエストを開始：{name}；現在の並列数 {active}/{max}。',
+      logDownloadResponse: '[ダウンロード] オリジナル画像の応答：HTTP {status}。',
+      errorImageServerHttp: '画像サーバー HTTP {status}{statusText}',
+      logDownloadBlob: '[ダウンロード] Blob 受信完了：{kb} KB。',
+      logDownloadOnerror: '[ダウンロード] 画像リクエスト onerror：HTTP {status}。',
+      errorImageRequestFailed: '画像リクエストに失敗しました{detail}',
+      errorHttpStatusParen: '（HTTP {status}）',
+      logDownloadTmTimeout: '[ダウンロード] 画像リクエストが Tampermonkey のタイムアウトになりました。',
+      errorImageTmTimeout: '画像リクエストがタイムアウトしました（Tampermonkey）',
+      errorBrowserSaveNotTriggered: 'ブラウザー保存を開始できませんでした',
+      logFiltersReset: '[フィルター] デフォルトのフィルター条件に戻しました。',
+      logAutoBookmarkOn: '[設定] 自動ブックマークを有効にしました。',
+      logAutoBookmarkOff: '[設定] 自動ブックマークを無効にしました。',
+      logBookmarkPrivacy: '[設定] ブックマークの公開範囲：{privacy}。',
+      logConcurrencySet: '[設定] ダウンロード並列数を {n} に設定しました。',
+      logConcurrencySetSafari: '[設定] ダウンロード並列数を {n} に設定しました；Safari では実際の最大同時取得数は {actual} 枚です。',
+      settingsSummarySafari: '並列 {concurrency}（実際は最大 {actual}） · {privacy}',
+      concurrencyHelp: '並列数はこの端末に保存されます。',
     },
-    en: {
+    'en': {
       hideDownloader: 'Hide downloader',
       collect: 'Add works to download list',
       primaryActionsAria: 'Primary actions',
@@ -5359,7 +5502,7 @@ code,
       settingsLikeAuto: 'Like auto-download',
       concurrency: 'Download concurrency',
       concurrencyOption: '{n}',
-      safariConcurrencyHelp: 'Safari fetches at most 2 images at once in practice. Concurrency is stored on this device.',
+      safariConcurrencyHelp: 'Safari fetches at most {actual} images at once in practice. Concurrency is stored on this device.',
       filenameTemplate: 'Filename template',
       varArtist: 'artist',
       varTitle: 'title',
@@ -5465,9 +5608,7 @@ code,
       statusQueued: 'Waiting to fetch original',
       statusError: 'Fetch failed · save again to retry',
       statusPending: 'Waiting for selection',
-      mediaFetching: 'Fetching {p}%',
       mediaWaiting: 'Waiting',
-      mediaFailed: 'Fetch failed',
       dimsPending: 'Dimensions pending',
       sizePending: 'Not fetched yet',
       unknownArtist: 'Unknown artist',
@@ -5501,22 +5642,116 @@ code,
       cancel: 'Cancel',
       removeRecord: 'Remove record',
       removeRecords: 'Remove {n} records',
-      pickerModeAria: 'Picker mode on',
       recordKept: 'Kept: {title}',
       recordUnkept: 'Selection removed: {title}',
       recordRemoved: 'Record removed',
       recordsRemoved: 'Removed {n} records',
+      apiError: 'Pixiv request failed: HTTP {status}',
+      apiBodyError: 'Pixiv returned an error response.',
+      noPages: 'No page data returned for work {id}.',
+      noImage: 'No usable image URL on page {page}.',
+      noGM: 'GM_download is unavailable. Check Tampermonkey permissions.',
+      noXHR: 'GM_xmlhttpRequest is unavailable. Update Tampermonkey and check script permissions.',
+      emptyImage: 'Pixiv returned an empty image file.',
+      downloaded: 'Downloaded: {name}',
+      downloadFailed: 'Failed: {name} ({reason})',
+      readFailed: 'Could not read work {id}: {reason}',
+      notArtwork: 'This is not an artwork page.',
+      noWorks: 'No artwork links found in the currently loaded page.',
+      scanning: 'Found {n} works. Reading work details…',
+      started: 'Userscript started.',
+      pausedLog: 'Queue paused.',
+      resumedLog: 'Queue resumed.',
+      safari: 'Safari download behavior must be verified on your installed Tampermonkey version.',
+      ready: 'Ready. Sign in to Pixiv before downloading.',
+      artworkDetails: 'Artwork details',
+      artworkPages: 'Artwork pages',
+      artworkType: 'Artwork type',
+      logBootBrowser: '[Diagnostics] Browser type: {mode}.',
+      bootModeSafari: 'Safari native save',
+      bootModeGm: 'GM_download',
+      logBootInfo: 'Adding to the download list only reads artwork metadata and thumbnails; originals are fetched and browser saving starts only after you click “Save selected images”.',
+      logReading: 'Reading {label} (attempt {attempt}/{attempts})…',
+      logRequestTimeout: '{label} request timed out after {seconds} seconds; aborting…',
+      errorRequestTimeoutBody: 'Request timed out ({seconds} seconds, including response body)',
+      logReadFailed: '{label} read failed: {reason}',
+      errorReadFailed: 'Read failed',
+      errorRequestTimeout: 'Request timed out ({seconds} seconds)',
+      errorCsrfToken: 'Could not read the CSRF token from the current page or the Pixiv homepage. Sign in to Pixiv and reload the page.',
+      errorCsrfTokenStatus: 'Could not read the CSRF token from the current page or the Pixiv homepage ({status}). Sign in to Pixiv and reload the page.',
+      errorCsrfEmpty: 'Pixiv CSRF token is empty',
+      errorBookmarkHttp: 'Bookmark request HTTP {status}{detail}',
+      errorColonDetail: ': {detail}',
+      errorBookmarkRejected: 'Pixiv rejected the bookmark request',
+      logBookmarked: '[Bookmark] Auto-bookmarked artwork: {id} ({privacy})',
+      privacyPrivateShort: 'Private',
+      privacyPublicShort: 'Public',
+      logBookmarkFailed: '[Bookmark failed] Artwork {id}: {reason}',
+      logPickerOn: 'Mouse picker enabled: left-click to select artworks, right-click to exit.',
+      logPickerOff: 'Mouse picker disabled.',
+      logPickerCancelLocked: 'Artwork {id} is fetching the original image and cannot be removed from the list right now.',
+      logPickerRemoved: 'Removed artwork {id} from the download list ({count} image(s)).',
+      logPickerAdded: 'Added artwork {id} via mouse picker.',
+      logRemovedSaved: '[Review] Removed saved record from manager (files on disk unaffected): {name}',
+      logRemovedPending: '[Review] Removed pending record: {name}',
+      logRemovedBatch: '[Review] Removed {n} image records.',
+      logSkipped: '[Review] Skipped: {name}',
+      logEnqueued: 'Added {added} image(s) to the review list; thumbnails only, originals not requested yet.',
+      logEnqueuedSkipped: ' ({skipped} duplicate(s) skipped)',
+      logReadDuplicate: 'Artwork {id} is already being read; duplicate request ignored.',
+      logReadDone: 'Artwork {id} details loaded; {count} page(s).',
+      logSaveTriggeredAgain: '[Save] This image was already saved before; triggering save again: {name}',
+      logSaveTriggered: '[Save] Browser save triggered: {name}',
+      errorNativeSaveFailed: 'Browser save failed to start: {reason}',
+      logSaveTriggerFailed: '[Save] Failed to trigger save; image remains in the review list: {reason}',
+      logSaveNoneSelected: '[Save] Select at least one image to save first.',
+      logSaveStarted: '[Save] Started fetching originals for {count} image(s); browser saving starts automatically when fetching completes.',
+      logSaveQueuedPaused: '[Save] Queued {count} image(s); the queue is paused, fetching starts after you resume.',
+      logSaveNothingToStart: '[Save] No images to start.',
+      logGmPreparing: '[Save] Calling GM_download: {name}',
+      logGmTimeout: '[Save] GM_download did not call back within 60 seconds; the original is cached, so select the image again and save again.',
+      errorGmTimeout: 'GM_download callback timed out (60 seconds); the original is cached, so select it again and save again',
+      logDiagTm: '[Diagnostics] Tampermonkey download mode: {mode}; Tampermonkey version: {version}.',
+      unknownValue: 'unknown',
+      logGmOnload: '[Save] GM_download onload: download complete.',
+      logGmOnerror: '[Save] GM_download onerror: {reason}{details}',
+      logGmOntimeout: '[Save] GM_download ontimeout: download timed out.',
+      logDiagGmReturn: '[Diagnostics] GM_download returned; return value type: {type}.',
+      logGmThrew: '[Save] GM_download threw an exception: {reason}',
+      errorDownloadStall: 'No new data received from the original image request for 90 seconds',
+      errorDownloadHardTimeout: 'Original image request exceeded 5 minutes in total',
+      logDownloadAborted: '[Download] {reason}; aborting: {name}',
+      logDownloadAbortError: '[Download] Error while aborting request: {reason}',
+      logDownloadStart: '[Download] Requesting original image: {name}; concurrency {active}/{max}.',
+      logDownloadResponse: '[Download] Original image response: HTTP {status}.',
+      errorImageServerHttp: 'Image server HTTP {status}{statusText}',
+      logDownloadBlob: '[Download] Blob received: {kb} KB.',
+      logDownloadOnerror: '[Download] Image request onerror: HTTP {status}.',
+      errorImageRequestFailed: 'Image request failed{detail}',
+      errorHttpStatusParen: ' (HTTP {status})',
+      logDownloadTmTimeout: '[Download] Image request hit the Tampermonkey timeout.',
+      errorImageTmTimeout: 'Image request timed out (Tampermonkey)',
+      errorBrowserSaveNotTriggered: 'Browser save was not triggered',
+      logFiltersReset: '[Filters] Restored default filter conditions.',
+      logAutoBookmarkOn: '[Settings] Auto-bookmark enabled.',
+      logAutoBookmarkOff: '[Settings] Auto-bookmark disabled.',
+      logBookmarkPrivacy: '[Settings] Bookmark visibility: {privacy}.',
+      logConcurrencySet: '[Settings] Download concurrency set to {n}.',
+      logConcurrencySetSafari: '[Settings] Download concurrency set to {n}; Safari actually fetches at most {actual} image(s) at once.',
+      settingsSummarySafari: 'Concurrency {concurrency} (actual max {actual}) · {privacy}',
+      concurrencyHelp: 'Concurrency is stored on this device.',
     },
   };
 
-  function u(key, values = {}) {
-    const locale = UI_TEXT[state.language] || UI_TEXT['zh-CN'];
-    let value = locale[key] ?? UI_TEXT['zh-CN'][key] ?? key;
+  function t(key, values = {}) {
+    const locale = I18N[state.language] || I18N['zh-CN'];
+    let value = locale[key] ?? I18N['zh-CN'][key] ?? key;
     for (const [name, replacement] of Object.entries(values)) {
-      value = value.replaceAll(`{${name}}`, String(replacement));
+      value = value.replaceAll(`{${name}}`, () => String(replacement));
     }
     return value;
   }
+  const u = t;
 
   function uiEsc(value) {
     return String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -6043,11 +6278,9 @@ code,
 
   function uiInferLogLevel(message) {
     const text = String(message || '');
-    if (/失败|错误|失败。|onerror|Error|error|unable|failed/i.test(text)) return 'error';
-    if (/已触发浏览器保存|已下载|已自动收藏|已跳过|已将 |原图获取完成|onload：下载完成|成功/.test(text)) {
-      return /跳过/.test(text) ? 'warning' : 'success';
-    }
-    if (/超时|跳过|暂停|请先|不可用|暂存|警告|需要/.test(text)) return 'warning';
+    if (/\b(error|failed|failure|unable|exception|onerror)\b/i.test(text)) return 'error';
+    if (/\b(success|succeeded|downloaded|completed|complete|onload)\b/i.test(text)) return 'success';
+    if (/\b(warning|timeout|timed out|skipped|paused)\b/i.test(text)) return 'warning';
     return 'info';
   }
 
@@ -6192,10 +6425,11 @@ code,
 
     if (!ui.bootLogged) {
       ui.bootLogged = true;
-      log('[诊断] 浏览器类型：' + (isSafariBrowser() ? 'Safari 原生保存' : 'GM_download') + '。', 'info');
+      const safari = isSafariBrowser();
+      log(t('logBootBrowser', { mode: t(safari ? 'bootModeSafari' : 'bootModeGm') }), 'info');
       log(t('started'), 'info');
-      log(t('safari'), 'warning');
-      log('加入下载清单只读取作品信息和缩略图；点击“保存所选图片”后才请求原图并自动触发浏览器保存。', 'info');
+      if (safari) log(t('safari'), 'warning');
+      log(t('logBootInfo'), 'info');
       log(t('ready'), 'info');
     }
   }
@@ -7406,8 +7640,8 @@ code,
     uiCloseConfirm(false);
     const singleSaved = items.length === 1 && items[0].status === 'saved';
     for (const item of items) removeReviewItem(item, { deferRender: true, silent: true });
-    if (items.length > 1) log('[审核] 已批量移除 ' + items.length + ' 张图片记录。');
-    else if (items.length === 1) log((singleSaved ? '[审核] 已从管理器移除已保存记录（磁盘文件不受影响）：' : '[审核] 已移除待保存记录：') + items[0].filename);
+    if (items.length > 1) log(t('logRemovedBatch', { n: items.length }), 'info');
+    else if (items.length === 1) log(t(singleSaved ? 'logRemovedSaved' : 'logRemovedPending', { name: items[0].filename }), 'info');
     uiFocus(ui.managerDialog);
     uiAnnounce(kind === 'batch' ? u('recordsRemoved', { n: items.length }) : u('recordRemoved'));
     renderSaveQueue();
@@ -7421,7 +7655,7 @@ code,
   function uiResetAdvancedFilters() {
     state.reviewAdvancedFilters = uiDefaultAdvancedFilters();
     uiSyncFilterControls();
-    log('[筛选] 已恢复默认筛选条件。');
+    log(t('logFiltersReset'), 'info');
     uiRenderManager();
     uiFocus(ui.filterToggle);
   }
@@ -7571,11 +7805,11 @@ code,
     const setting = target.dataset.setting;
     if (setting === 'autoBookmark') {
       state.autoBookmark = target.checked;
-      log('[设置] 自动收藏已' + (state.autoBookmark ? '开启' : '关闭') + '。');
+      log(t(state.autoBookmark ? 'logAutoBookmarkOn' : 'logAutoBookmarkOff'), 'info');
       uiRenderSettingsSummary();
     } else if (setting === 'privateBookmark') {
       state.bookmarkPrivate = target.checked;
-      log('[设置] 收藏可见性：' + (state.bookmarkPrivate ? '私密' : '公开') + '。');
+      log(t('logBookmarkPrivacy', { privacy: state.bookmarkPrivate ? t('privacyPrivateShort') : t('privacyPublicShort') }), 'info');
       uiRenderSettingsSummary();
     } else if (setting === 'autoDownloadOnLike') {
       state.autoDownloadOnLike = target.checked;
@@ -7585,7 +7819,7 @@ code,
     } else if (setting === 'maxConcurrent') {
       state.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT_LIMIT, Number(target.value) || DEFAULT_CONCURRENT));
       persistSettings();
-      log('[设置] 下载并发数已设为 ' + state.maxConcurrent + ' 路；Safari 实际最多同时获取 2 张。');
+      log(t('logConcurrencySet', { n: state.maxConcurrent }), 'info');
       pump();
       uiRenderSettingsSummary();
       renderStatus();
