@@ -2,7 +2,7 @@
 
 **Tampermonkey userscript for Safari, Chrome, Edge and Firefox.**
 
-- **Version:** 0.9.4
+- **Version:** 0.9.5
 - **Primary target:** macOS Safari + Tampermonkey
 
 ## Mouse-pick artwork collection / 鼠标拾取作品
