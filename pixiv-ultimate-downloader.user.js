@@ -57,9 +57,10 @@
     autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false,
     log: null, language: LANGUAGE, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
     reviewFilter: 'all', reviewSort: 'added-desc',
-    pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null, pickerStyleBackup: new WeakMap(),
-    pickerAnchorBackup: new WeakMap(), pickerStyledAnchors: new Set(), pickerTypeCache: new Map(), pickerTypePending: new Set(),
+    pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null,
+    pickerTypeCache: new Map(), pickerTypePending: new Set(),
     pickerBadge: null, pickerHint: null, pickerHintTimer: null, pickerHoverTimer: null, pickerRefreshTimer: null,
+    pickerOverlay: null, pickerMarks: new Map(),
     pickerScrollBound: false, pickerOnScroll: null, pickerOnResize: null, pickerMutationObserver: null,
     reviewAdvancedFilters: uiDefaultAdvancedFilters(),
   };
@@ -1465,12 +1466,40 @@
   }
 
   const PICKER_CSS = `
-.pud-picker-anchor { position: relative; }
+.pud-picker-overlay {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483645 !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-sizing: border-box !important;
+}
+.pud-picker-mark {
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  z-index: 1 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.95), 0 0 14px rgba(22, 163, 74, 0.3) !important;
+  pointer-events: none !important;
+  box-sizing: border-box !important;
+  transform: none !important;
+}
 .pud-picker-marker {
   position: absolute !important;
   top: 6px !important;
   right: 6px !important;
-  z-index: 20 !important;
+  z-index: 2 !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -1746,48 +1775,99 @@
     }, 1600);
   }
 
-  function stylePickerAnchor(anchor) {
-    if (!state.pickerAnchorBackup.has(anchor)) {
-      state.pickerAnchorBackup.set(anchor, {
-        position: anchor.style.getPropertyValue('position'),
-        priority: anchor.style.getPropertyPriority('position'),
-        hadClass: anchor.classList.contains('pud-picker-anchor'),
-      });
-    }
-    anchor.classList.add('pud-picker-anchor');
-    let position = '';
-    try { position = window.getComputedStyle(anchor).position; } catch { position = ''; }
-    if (!position || position === 'static') anchor.style.setProperty('position', 'relative', 'important');
-    state.pickerStyledAnchors.add(anchor);
+  function pickerThumbnailTarget(anchor) {
+    if (!anchor) return null;
+    return anchor.querySelector('img') || anchor.querySelector('picture, canvas');
   }
 
-  function restorePickerAnchor(anchor) {
-    if (!anchor) return;
-    const marker = anchor.querySelector('[data-pud-picker-marker]');
-    if (marker) marker.remove();
-    const backup = state.pickerAnchorBackup.get(anchor);
-    if (backup) {
-      if (backup.position) anchor.style.setProperty('position', backup.position, backup.priority || '');
-      else anchor.style.removeProperty('position');
-      if (!backup.hadClass) anchor.classList.remove('pud-picker-anchor');
-      state.pickerAnchorBackup.delete(anchor);
-    } else {
-      anchor.classList.remove('pud-picker-anchor');
+  function pickerMarkRadius(anchor, target) {
+    let radius = '';
+    try { radius = window.getComputedStyle(anchor).borderRadius; } catch { radius = ''; }
+    if (!radius || radius === '0px') {
+      try { radius = window.getComputedStyle(target).borderRadius; } catch { radius = ''; }
     }
-    state.pickerStyledAnchors.delete(anchor);
+    return radius || '0px';
   }
 
-  function ensurePickerMarker(anchor) {
-    let marker = anchor.querySelector('[data-pud-picker-marker]');
+  function ensurePickerOverlay() {
+    if (state.pickerOverlay?.isConnected) return state.pickerOverlay;
+    if (state.pickerOverlay) state.pickerOverlay.remove();
+    const root = document.createElement('div');
+    root.className = 'pud-picker-overlay';
+    root.setAttribute('data-pud-picker-overlay', '');
+    root.setAttribute('aria-hidden', 'true');
+    (document.body || document.documentElement).appendChild(root);
+    state.pickerOverlay = root;
+    return root;
+  }
+
+  function ensurePickerMark(anchor) {
+    let mark = state.pickerMarks.get(anchor);
+    if (mark?.root?.isConnected) return mark;
+    if (mark?.root) mark.root.remove();
+    const root = document.createElement('div');
+    root.className = 'pud-picker-mark';
+    root.setAttribute('data-pud-picker-mark', '');
+    root.setAttribute('aria-hidden', 'true');
+    const badge = document.createElement('span');
+    badge.className = 'pud-picker-marker';
+    badge.setAttribute('data-pud-picker-marker', '');
+    badge.textContent = '✓ ' + u('pickerMarkerAdded');
+    root.appendChild(badge);
+    mark = { root, badge };
+    state.pickerMarks.set(anchor, mark);
+    return mark;
+  }
+
+  function removePickerMark(anchor) {
+    const mark = state.pickerMarks.get(anchor);
+    if (!mark) return;
+    mark.root.remove();
+    state.pickerMarks.delete(anchor);
+    if (!state.pickerMarks.size && state.pickerOverlay) {
+      state.pickerOverlay.remove();
+      state.pickerOverlay = null;
+    }
+  }
+
+  function pickerRectVisible(rect) {
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < vh && rect.right > 0 && rect.left < vw;
+  }
+
+  function positionPickerMark(anchor, target, rect) {
+    const overlay = ensurePickerOverlay();
+    const mark = ensurePickerMark(anchor);
+    if (mark.root.parentNode !== overlay) overlay.appendChild(mark.root);
     const text = '✓ ' + u('pickerMarkerAdded');
-    if (!marker) {
-      marker = document.createElement('span');
-      marker.className = 'pud-picker-marker';
-      marker.setAttribute('data-pud-picker-marker', '');
-      marker.setAttribute('aria-hidden', 'true');
-      anchor.appendChild(marker);
+    if (mark.badge.textContent !== text) mark.badge.textContent = text;
+    mark.root.style.setProperty('left', rect.left + 'px', 'important');
+    mark.root.style.setProperty('top', rect.top + 'px', 'important');
+    mark.root.style.setProperty('width', rect.width + 'px', 'important');
+    mark.root.style.setProperty('height', rect.height + 'px', 'important');
+    mark.root.style.setProperty('border-radius', pickerMarkRadius(anchor, target), 'important');
+  }
+
+  function syncPickerMarkPositions() {
+    for (const anchor of Array.from(state.pickerMarks.keys())) {
+      const mark = state.pickerMarks.get(anchor);
+      if (!anchor.isConnected || !mark?.root?.isConnected) {
+        removePickerMark(anchor);
+        continue;
+      }
+      const target = pickerThumbnailTarget(anchor);
+      if (!target || !target.isConnected) {
+        removePickerMark(anchor);
+        continue;
+      }
+      const rect = target.getBoundingClientRect();
+      if (!pickerRectVisible(rect)) {
+        removePickerMark(anchor);
+        continue;
+      }
+      positionPickerMark(anchor, target, rect);
     }
-    if (marker.textContent !== text) marker.textContent = text;
   }
 
   function clearPickerMarkers() {
@@ -1795,10 +1875,12 @@
       clearTimeout(state.pickerRefreshTimer);
       state.pickerRefreshTimer = null;
     }
-    for (const anchor of Array.from(state.pickerStyledAnchors)) restorePickerAnchor(anchor);
-    document.querySelectorAll('.pud-picker-anchor').forEach(anchor => restorePickerAnchor(anchor));
-    document.querySelectorAll('[data-pud-picker-marker]').forEach(marker => marker.remove());
-    state.pickerStyledAnchors.clear();
+    for (const anchor of Array.from(state.pickerMarks.keys())) removePickerMark(anchor);
+    state.pickerMarks.clear();
+    if (state.pickerOverlay) {
+      state.pickerOverlay.remove();
+      state.pickerOverlay = null;
+    }
   }
 
   function refreshPickerMarkers() {
@@ -1820,18 +1902,20 @@
     const seen = new Set();
     for (const anchor of document.querySelectorAll('a[href*="/artworks/"]')) {
       const id = artworkIdFromUrl(anchor.href);
-      if (!id) continue;
+      if (!id || !ids.has(String(id))) continue;
+      const target = pickerThumbnailTarget(anchor);
+      if (!target || !target.isConnected) continue;
+      const rect = target.getBoundingClientRect();
+      if (!pickerRectVisible(rect)) continue;
       seen.add(anchor);
-      const isCard = Boolean(anchor.querySelector('img, picture, canvas'));
-      if (isCard && ids.has(String(id))) {
-        stylePickerAnchor(anchor);
-        ensurePickerMarker(anchor);
-      } else if (state.pickerAnchorBackup.has(anchor) || anchor.querySelector('[data-pud-picker-marker]')) {
-        restorePickerAnchor(anchor);
-      }
+      positionPickerMark(anchor, target, rect);
     }
-    for (const anchor of Array.from(state.pickerStyledAnchors)) {
-      if (!anchor.isConnected || !seen.has(anchor)) restorePickerAnchor(anchor);
+    for (const anchor of Array.from(state.pickerMarks.keys())) {
+      if (!anchor.isConnected || !seen.has(anchor)) removePickerMark(anchor);
+    }
+    if (!state.pickerMarks.size && state.pickerOverlay) {
+      state.pickerOverlay.remove();
+      state.pickerOverlay = null;
     }
   }
 
@@ -1852,13 +1936,13 @@
 
   function isPickerOwnNode(node) {
     if (!(node instanceof Element)) return false;
-    if (node.matches('[data-pud-picker-marker], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root')) return true;
-    return Boolean(node.closest?.('[data-pud-picker-marker], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root'));
+    if (node.matches('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root')) return true;
+    return Boolean(node.closest?.('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root'));
   }
 
   function isPickerOwnMutation(record) {
     const target = record.target;
-    if (target instanceof Element && target.closest('[data-pud-picker-marker], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root')) return true;
+    if (target instanceof Element && target.closest('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root')) return true;
     const nodes = [...record.addedNodes, ...record.removedNodes];
     if (!nodes.length) return false;
     return nodes.every(isPickerOwnNode);
@@ -1870,11 +1954,14 @@
       state.pickerOnScroll = () => {
         if (!state.pickerActive) return;
         if (state.pickerHoverAnchor) positionPickerBadge(state.pickerHoverAnchor);
+        syncPickerMarkPositions();
         schedulePickerMarkersRefresh(120);
       };
       state.pickerOnResize = () => {
         if (!state.pickerActive) return;
         if (state.pickerHoverAnchor) positionPickerBadge(state.pickerHoverAnchor);
+        syncPickerMarkPositions();
+        schedulePickerMarkersRefresh(120);
       };
       window.addEventListener('scroll', state.pickerOnScroll, true);
       window.addEventListener('resize', state.pickerOnResize, { passive: true });
@@ -1903,24 +1990,8 @@
     }
   }
 
-  function updatePickerAnchor(anchor) {
-    if (!anchor) return;
-    const image = anchor.querySelector('img');
-    if (!image) return;
-    const original = state.pickerStyleBackup.get(image);
-    if (original) {
-      image.style.outline = original.outline;
-      image.style.outlineOffset = original.outlineOffset;
-      image.style.borderRadius = original.borderRadius;
-      state.pickerStyleBackup.delete(image);
-    }
-  }
-
   function refreshPickerArtwork(id) {
     if (!state.pickerActive) return;
-    document.querySelectorAll('a[href*="/artworks/"]').forEach(anchor => {
-      if (!id || artworkIdFromUrl(anchor.href) === String(id)) updatePickerAnchor(anchor);
-    });
     refreshPickerMarkers();
     if (state.pickerHoverAnchor) refreshPickerBadge();
   }
@@ -1938,7 +2009,6 @@
       unbindPickerObservers();
       clearPickerMarkers();
       removePickerStyle();
-      document.querySelectorAll('a[href*="/artworks/"]').forEach(anchor => updatePickerAnchor(anchor));
     } else {
       ensurePickerStyle();
       bindPickerObservers();
@@ -1987,11 +2057,9 @@
       const picked = pickerAnchorFromTarget(event.target);
       if (!picked || picked.anchor === state.pickerHoverAnchor) return;
       clearPickerHoverTimer();
-      if (state.pickerHoverAnchor) updatePickerAnchor(state.pickerHoverAnchor);
       state.pickerHoverAnchor = picked.anchor;
       state.pickerHoverKind = picked.kind;
       state.pickerHoverId = picked.id;
-      updatePickerAnchor(picked.anchor);
       refreshPickerBadge();
       if (picked.kind === 'artwork' && !pickerResolvedType(picked.id).known) {
         schedulePickerTypeLookup(picked.anchor, picked.id);
@@ -2002,12 +2070,10 @@
       if (!state.pickerActive || !state.pickerHoverAnchor) return;
       const next = event.relatedTarget;
       if (next instanceof Node && state.pickerHoverAnchor.contains(next)) return;
-      const previous = state.pickerHoverAnchor;
       clearPickerHoverTimer();
       state.pickerHoverAnchor = null;
       state.pickerHoverKind = null;
       state.pickerHoverId = null;
-      updatePickerAnchor(previous);
       hidePickerBadge();
     }, true);
 
@@ -3272,6 +3338,7 @@ code,
 
 .preview-overlay {
   z-index: 30;
+  padding: 16px 0;
 }
 
 .confirm-overlay {
@@ -4180,8 +4247,9 @@ code,
 .preview-dialog {
   display: flex;
   flex-direction: column;
-  width: min(1040px, 100%);
-  height: min(820px, 100%);
+  width: 90vw;
+  max-width: 100%;
+  height: 100%;
   overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: 14px;
@@ -4628,6 +4696,10 @@ code,
     padding: 8px;
   }
 
+  .preview-overlay {
+    padding: 16px 0;
+  }
+
   .manager-dialog {
     border-radius: 12px;
   }
@@ -4662,6 +4734,10 @@ code,
 
   .overlay {
     padding: 8px;
+  }
+
+  .preview-overlay {
+    padding: 16px 0;
   }
 
   .manager-dialog,
