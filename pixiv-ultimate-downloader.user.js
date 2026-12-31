@@ -949,7 +949,7 @@
     }
     document.documentElement.style.cursor = state.pickerActive ? 'crosshair' : '';
     uiRenderMainActions();
-    if (state.pickerActive) log('鼠标拾取模式已开启：左键添加/取消作品，右键退出。');
+    if (state.pickerActive) log('鼠标拾取模式已开启：左键选择作品，右键退出。');
     else log('鼠标拾取模式已关闭。');
   }
 
@@ -3757,9 +3757,9 @@ code,
       collect: '加入下载清单',
       primaryActionsAria: '主要操作',
       pickerLabel: '鼠标拾取作品',
-      pickerTitleOff: '鼠标拾取作品：左键切换加入/移除，右键退出',
-      pickerTitleOn: '拾取模式已开启：左键切换作品，右键退出',
-      pickerModeOn: '拾取模式已开启 · 左键切换作品，右键退出',
+      pickerTitleOff: '鼠标拾取作品：左键选择作品，右键退出',
+      pickerTitleOn: '拾取模式已开启：左键选择作品，右键退出',
+      pickerModeOn: '拾取模式已开启 · 左键选择作品，右键退出',
       saveSelected: '保存所选图片（{n}）',
       saveTipReady: '保存所有已勾选的记录，包括其他筛选中的已选项',
       saveTipEmpty: '先勾选要保存的图片',
@@ -3943,9 +3943,9 @@ code,
       collect: '加入下載清單',
       primaryActionsAria: '主要操作',
       pickerLabel: '滑鼠拾取作品',
-      pickerTitleOff: '滑鼠拾取作品：左鍵切換加入／移除，右鍵退出',
-      pickerTitleOn: '拾取模式已開啟：左鍵切換作品，右鍵退出',
-      pickerModeOn: '拾取模式已開啟 · 左鍵切換作品，右鍵退出',
+      pickerTitleOff: '滑鼠拾取作品：左鍵選擇作品，右鍵退出',
+      pickerTitleOn: '拾取模式已開啟：左鍵選擇作品，右鍵退出',
+      pickerModeOn: '拾取模式已開啟 · 左鍵選擇作品，右鍵退出',
       saveSelected: '儲存所選圖片（{n}）',
       saveTipReady: '儲存所有已勾選的記錄，包括其他篩選中的已選項',
       saveTipEmpty: '先勾選要儲存的圖片',
@@ -4129,9 +4129,9 @@ code,
       collect: 'ダウンロードリストに追加',
       primaryActionsAria: '主な操作',
       pickerLabel: 'マウスで作品を選択',
-      pickerTitleOff: 'マウスで作品を選択：左クリックで追加／解除、右クリックで終了',
-      pickerTitleOn: '選択モード中：左クリックで作品を切り替え、右クリックで終了',
-      pickerModeOn: '選択モード中 · 左クリックで作品を切り替え、右クリックで終了',
+      pickerTitleOff: 'マウスで作品を選択：左クリックで作品を選択、右クリックで終了',
+      pickerTitleOn: '選択モード中：左クリックで作品を選択、右クリックで終了',
+      pickerModeOn: '選択モード中 · 左クリックで作品を選択、右クリックで終了',
       saveSelected: '選択した画像を保存（{n}）',
       saveTipReady: '他のフィルターで選択した項目も含め、チェック済みをすべて保存',
       saveTipEmpty: '先に保存する画像を選択してください',
@@ -4315,9 +4315,9 @@ code,
       collect: 'Add works to download list',
       primaryActionsAria: 'Primary actions',
       pickerLabel: 'Pick artworks with the mouse',
-      pickerTitleOff: 'Pick artworks with the mouse: left-click to add/remove, right-click to exit',
-      pickerTitleOn: 'Picker mode is on: left-click toggles works, right-click exits',
-      pickerModeOn: 'Picker mode on · left-click toggles a work, right-click exits',
+      pickerTitleOff: 'Pick artworks with the mouse: left-click selects works, right-click exits',
+      pickerTitleOn: 'Picker mode is on: left-click selects works, right-click exits',
+      pickerModeOn: 'Picker mode on · left-click selects a work, right-click exits',
       saveSelected: 'Save selected images ({n})',
       saveTipReady: 'Save every selected record, including selections outside the current filter',
       saveTipEmpty: 'Select at least one image to save',
@@ -4964,9 +4964,8 @@ code,
 
   function uiUpdateLogSummary() {
     if (!ui.logSummary) return;
-    const latest = ui.logHistory[0];
-    ui.logSummary.textContent = latest ? latest.message : u('noLogs');
-    ui.logSummary.title = latest ? latest.message : '';
+    ui.logSummary.textContent = '';
+    ui.logSummary.title = '';
   }
 
   function uiRenderLogHistory() {
@@ -5798,6 +5797,10 @@ code,
 
   function uiSetPanelHidden(hidden) {
     ui.panelHidden = hidden;
+    if (!hidden && ui.logOpen) {
+      ui.logOpen = false;
+      uiApplyDisclosureState();
+    }
     uiRenderMainActions();
     uiFocus(hidden ? ui.launcher : ui.collectBtn);
   }
@@ -5889,7 +5892,12 @@ code,
       }
       case 'delete-one': {
         const item = uiItemByKey(node.dataset.id);
-        if (item && !isLocked(item)) uiOpenDeleteConfirm([item], 'single', node);
+        if (item && !isLocked(item)) {
+          removeReviewItem(item);
+          uiFocus(ui.managerDialog);
+          uiAnnounce(u('recordRemoved'));
+          renderSaveQueue();
+        }
         break;
       }
       case 'close-preview': uiClosePreview(true); break;
