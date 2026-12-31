@@ -39,6 +39,15 @@
   const LEGACY_DEFAULT_TEMPLATE = '{artist} - {title} - {id}{pageSuffix}';
   const SETTINGS_VERSION = 2;
   const SETTINGS_KEY = 'pud-settings-v1';
+  const REVIEW_STORAGE_KEY = 'pud-review-v1';
+  const REVIEW_STORAGE_VERSION = 1;
+  const REVIEW_PERSIST_DEBOUNCE_MS = 400;
+  const REVIEW_SORT_VALUES = ['added-desc', 'added-asc', 'artist', 'id', 'page', 'filename'];
+  const REVIEW_FILTER_VALUES = ['all', 'pending', 'saved'];
+  const REVIEW_SCOPE_VALUES = ['title', 'artist', 'id', 'tags', 'filename'];
+  const REVIEW_TYPE_VALUES = ['illustration', 'manga', 'ugoira'];
+  const REVIEW_RATING_VALUES = [0, 1, 2];
+  const REVIEW_ORIENTATION_VALUES = ['landscape', 'portrait', 'square'];
   function detectLanguage(){const prefs=Array.isArray(navigator.languages)&&navigator.languages.length?navigator.languages:[navigator.language||'en'];for(const raw of prefs){const tag=String(raw||'').replace(/_/g,'-').toLowerCase();if(tag==='ja'||tag.startsWith('ja-'))return 'ja';if(tag==='zh'||tag.startsWith('zh-')){const p=tag.split('-'),script=p.find(x=>x==='hans'||x==='hant'),region=p.find(x=>['cn','sg','tw','hk','mo'].includes(x));if(script==='hant'||['tw','hk','mo'].includes(region))return 'zh-TW';return 'zh-CN';}if(/^[a-z]{2,3}($|-)/.test(tag))return 'en';}return 'en';}
   const LANGUAGE=detectLanguage();
 
@@ -73,10 +82,203 @@
     state.filenameTemplate = DEFAULT_TEMPLATE;
   }
   if (typeof savedSettings.autoDownloadOnLike === 'boolean') state.autoDownloadOnLike = savedSettings.autoDownloadOnLike;
+  if (REVIEW_FILTER_VALUES.includes(savedSettings.reviewFilter)) state.reviewFilter = savedSettings.reviewFilter;
+  if (REVIEW_SORT_VALUES.includes(savedSettings.reviewSort)) state.reviewSort = savedSettings.reviewSort;
+  if (savedSettings.reviewAdvancedFilters !== undefined) state.reviewAdvancedFilters = normalizeReviewAdvancedFilters(savedSettings.reviewAdvancedFilters);
   function persistSettings() {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ version: SETTINGS_VERSION, maxConcurrent: state.maxConcurrent, filenameTemplate: state.filenameTemplate, autoDownloadOnLike: state.autoDownloadOnLike })); } catch { /* storage may be unavailable */ }
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+        version: SETTINGS_VERSION,
+        maxConcurrent: state.maxConcurrent,
+        filenameTemplate: state.filenameTemplate,
+        autoDownloadOnLike: state.autoDownloadOnLike,
+        reviewFilter: state.reviewFilter,
+        reviewSort: state.reviewSort,
+        reviewAdvancedFilters: state.reviewAdvancedFilters,
+      }));
+    } catch { /* storage may be unavailable */ }
   }
   if (savedSettingsVersion < SETTINGS_VERSION && Object.keys(savedSettings).length > 0) persistSettings();
+
+  function normalizeReviewAdvancedFilters(raw) {
+    const defaults = uiDefaultAdvancedFilters();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
+    const result = { ...defaults };
+    if (raw.keywordMode === 'all' || raw.keywordMode === 'any' || raw.keywordMode === 'not') result.keywordMode = raw.keywordMode;
+    if (typeof raw.keywords === 'string') result.keywords = raw.keywords;
+    const pickList = (value, allowed, numeric) => {
+      if (!Array.isArray(value)) return null;
+      const picked = [];
+      for (const entry of value) {
+        if (numeric) {
+          if (typeof entry !== 'number' || !Number.isInteger(entry) || !allowed.includes(entry) || picked.includes(entry)) continue;
+          picked.push(entry);
+        } else {
+          if (typeof entry !== 'string' || !allowed.includes(entry) || picked.includes(entry)) continue;
+          picked.push(entry);
+        }
+      }
+      if (numeric) picked.sort((a, b) => a - b);
+      return picked;
+    };
+    const scopes = pickList(raw.scopes, REVIEW_SCOPE_VALUES, false);
+    if (scopes) result.scopes = scopes;
+    const types = pickList(raw.types, REVIEW_TYPE_VALUES, false);
+    if (types) result.types = types;
+    const ratings = pickList(raw.contentRatings, REVIEW_RATING_VALUES, true);
+    if (ratings) result.contentRatings = ratings;
+    const orientations = pickList(raw.orientations, REVIEW_ORIENTATION_VALUES, false);
+    if (orientations) result.orientations = orientations;
+    for (const key of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight']) {
+      const value = raw[key];
+      if (typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value.trim())) result[key] = value.trim();
+      else if (typeof value === 'number' && Number.isFinite(value) && value >= 0) result[key] = String(Math.floor(value));
+    }
+    return result;
+  }
+
+  let reviewPersistTimer = null;
+
+  function reviewItemToRecord(item) {
+    return {
+      id: String(item.id ?? ''),
+      url: String(item.url || ''),
+      thumbnailUrl: typeof item.thumbnailUrl === 'string' ? item.thumbnailUrl : '',
+      previewUrl: typeof item.previewUrl === 'string' ? item.previewUrl : '',
+      filename: typeof item.filename === 'string' ? item.filename : '',
+      extension: typeof item.extension === 'string' ? item.extension : 'jpg',
+      title: typeof item.title === 'string' ? item.title : '',
+      artist: typeof item.artist === 'string' ? item.artist : '',
+      page: Number(item.page) || 0,
+      pageCount: Number(item.pageCount) || 0,
+      type: typeof item.type === 'string' ? item.type : 'unknown',
+      tags: Array.isArray(item.tags) ? item.tags.map((tag) => String(tag)) : [],
+      contentRating: REVIEW_RATING_VALUES.includes(item.contentRating) ? item.contentRating : null,
+      width: Number(item.width) || 0,
+      height: Number(item.height) || 0,
+      originalSize: Number(item.originalSize) || 0,
+      addedAt: Number(item.addedAt) || 0,
+      selected: Boolean(item.selected),
+      status: typeof item.status === 'string' ? item.status : 'pending',
+      lastError: typeof item.lastError === 'string' && item.lastError ? item.lastError : null,
+      bookmarkError: typeof item.bookmarkError === 'string' && item.bookmarkError ? item.bookmarkError : null,
+      alreadyBookmarked: Boolean(item.alreadyBookmarked),
+    };
+  }
+
+  function persistReviewItemsNow() {
+    if (reviewPersistTimer) {
+      clearTimeout(reviewPersistTimer);
+      reviewPersistTimer = null;
+    }
+    const items = [];
+    for (const item of state.reviewItems) {
+      if (!item || !item.url || item.status === 'removed') continue;
+      items.push(reviewItemToRecord(item));
+    }
+    try {
+      if (!items.length) localStorage.removeItem(REVIEW_STORAGE_KEY);
+      else localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify({ version: REVIEW_STORAGE_VERSION, items }));
+    } catch { /* storage may be unavailable or full */ }
+  }
+
+  function scheduleReviewPersist() {
+    if (reviewPersistTimer) clearTimeout(reviewPersistTimer);
+    reviewPersistTimer = setTimeout(() => {
+      reviewPersistTimer = null;
+      persistReviewItemsNow();
+    }, REVIEW_PERSIST_DEBOUNCE_MS);
+  }
+
+  function restoreReviewItemRecord(record) {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
+    const url = typeof record.url === 'string' ? record.url.trim() : '';
+    const id = record.id != null ? String(record.id).trim() : '';
+    if (!url || !id) return null;
+    const rawStatus = typeof record.status === 'string' ? record.status : 'pending';
+    if (rawStatus === 'removed') return null;
+    const interrupted = rawStatus === 'queued' || rawStatus === 'downloading';
+    const status = rawStatus === 'saved' ? 'saved' : 'pending';
+    let extension = typeof record.extension === 'string' ? record.extension.replace(/^\.+/, '') : '';
+    if (!extension) {
+      try { extension = new URL(url).pathname.match(/\.([a-zA-Z0-9]+)$/)?.[1] || 'jpg'; } catch { extension = 'jpg'; }
+    }
+    const title = typeof record.title === 'string' && record.title ? record.title : 'Pixiv';
+    const artist = typeof record.artist === 'string' ? record.artist : '';
+    const page = Math.max(1, Math.floor(Number(record.page)) || 1);
+    const pageCount = Math.max(page, Math.floor(Number(record.pageCount)) || page);
+    const thumbnailUrl = typeof record.thumbnailUrl === 'string' ? record.thumbnailUrl : '';
+    const previewUrl = typeof record.previewUrl === 'string' && record.previewUrl ? record.previewUrl : (thumbnailUrl || url);
+    const filename = typeof record.filename === 'string' && record.filename
+      ? record.filename
+      : formatFilename({ id, artist, title, page, pageCount, extension }, extension);
+    return {
+      id, url, thumbnailUrl, previewUrl, filename, extension, title, artist, page, pageCount,
+      type: typeof record.type === 'string' && record.type ? record.type : 'unknown',
+      tags: Array.isArray(record.tags) ? record.tags.filter((tag) => typeof tag === 'string') : [],
+      contentRating: REVIEW_RATING_VALUES.includes(record.contentRating) ? record.contentRating : null,
+      width: Number(record.width) > 0 ? Number(record.width) : 0,
+      height: Number(record.height) > 0 ? Number(record.height) : 0,
+      originalSize: Number(record.originalSize) > 0 ? Number(record.originalSize) : 0,
+      addedAt: Number.isFinite(Number(record.addedAt)) && Number(record.addedAt) > 0 ? Number(record.addedAt) : Date.now(),
+      selected: interrupted ? true : record.selected === true,
+      status,
+      lastError: typeof record.lastError === 'string' && record.lastError ? record.lastError : null,
+      bookmarkError: typeof record.bookmarkError === 'string' && record.bookmarkError ? record.bookmarkError : null,
+      alreadyBookmarked: record.alreadyBookmarked === true,
+      blob: null, progressLoaded: 0, progressTotal: 0,
+    };
+  }
+
+  function readStoredReviewItems() {
+    let raw;
+    try { raw = localStorage.getItem(REVIEW_STORAGE_KEY); } catch { return []; }
+    if (!raw) return [];
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { return []; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
+    if (parsed.version !== undefined && parsed.version !== REVIEW_STORAGE_VERSION) return [];
+    if (!Array.isArray(parsed.items)) return [];
+    const items = [];
+    const urls = new Set();
+    for (const record of parsed.items) {
+      const item = restoreReviewItemRecord(record);
+      if (!item || urls.has(item.url)) continue;
+      urls.add(item.url);
+      items.push(item);
+    }
+    return items;
+  }
+
+  async function restoreReviewItemsFromStorage() {
+    await Promise.resolve();
+    let items = [];
+    try { items = readStoredReviewItems(); } catch { items = []; }
+    if (!items.length) return 0;
+    let restored = 0;
+    for (const item of items) {
+      if (state.reviewItems.some((existing) => existing.url === item.url)) continue;
+      state.seen.add(item.url);
+      state.reviewItems.push(item);
+      restored += 1;
+    }
+    if (!restored) return 0;
+    filteredReviewCache = null;
+    log(t('logReviewRestored', { n: restored }), 'info');
+    if (ui.panel) {
+      uiSyncControls();
+      uiUpdateFilterMeta();
+      uiRefreshFromState();
+    }
+    notifyPickerReviewChanged();
+    scheduleReviewPersist();
+    return restored;
+  }
+
+  function flushPersistedState() {
+    persistReviewItemsNow();
+    persistSettings();
+  }
 
   const BLOB_CACHE_MAX_ITEMS = 8;
   const BLOB_CACHE_MAX_BYTES = 100 * 1024 * 1024;
@@ -206,6 +408,7 @@
     for (const item of state.reviewItems) {
       if (item.status === 'pending') item.filename = formatFilename(item, item.extension);
     }
+    scheduleReviewPersist();
     uiUpdatePendingFilenames();
   }
 
@@ -461,6 +664,7 @@
     if (mode === 'all') visible.forEach(item => { item.selected = true; });
     else if (mode === 'invert') visible.forEach(item => { item.selected = !item.selected; });
     else visible.forEach(item => { item.selected = false; });
+    scheduleReviewPersist();
     uiRefreshFromState();
   }
 
@@ -474,6 +678,7 @@
     state.reviewItems.splice(reviewIndex, 1);
     blobCacheRemove(item);
     if (item.url && !state.reviewItems.some(other => other.url === item.url) && !state.queue.some(task => task.url === item.url)) state.seen.delete(item.url);
+    scheduleReviewPersist();
     if (!silent) log(t(wasSaved ? 'logRemovedSaved' : 'logRemovedPending', { name: item.filename }), 'info');
     if (!deferRender) uiRefreshFromState();
     notifyPickerReviewChanged();
@@ -602,11 +807,11 @@
     if (!state.autoBookmark || task.alreadyBookmarked || state.bookmarked.has(task.id)) return;
     const item = task.reviewItem || (state.reviewItems.includes(task) ? task : null);
     bookmarkArtwork(task).then(() => {
-      if (item) item.bookmarkError = null;
+      if (item) { item.bookmarkError = null; scheduleReviewPersist(); }
       if (ui.panel && (!item || item.status !== 'removed')) uiRenderReviewList();
     }).catch((error) => {
       const reason = error?.message || String(error);
-      if (item) item.bookmarkError = reason;
+      if (item) { item.bookmarkError = reason; scheduleReviewPersist(); }
       log(t('logBookmarkFailed', { id: task.id, reason }), 'error');
       if (ui.panel && (!item || item.status !== 'removed')) uiRenderReviewList();
     });
@@ -724,6 +929,7 @@
           item.alreadyBookmarked = true;
           item.bookmarkError = null;
         }
+        scheduleReviewPersist();
         state.bookmarked.add(id);
         log(u('likeAutoAdded', { id }), 'success');
         await manualSavePending(items);
@@ -829,6 +1035,7 @@
       item.status = 'saved';
       item.selected = false;
       item.lastError = null;
+      scheduleReviewPersist();
       log(t(wasSaved ? 'logSaveTriggeredAgain' : 'logSaveTriggered', { name: item.filename }), 'success');
       setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
       if (!deferRender) uiRefreshFromState();
@@ -836,6 +1043,7 @@
     } catch (error) {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       item.lastError = t('errorNativeSaveFailed', { reason: error?.message || String(error) });
+      scheduleReviewPersist();
       log(t('logSaveTriggerFailed', { reason: error?.message || String(error) }), 'error');
       return false;
     }
@@ -865,6 +1073,7 @@
       state.queue.push({ ...item, reviewItem: item });
       started += 1;
     }
+    scheduleReviewPersist();
     let pumped = false;
     if (started) {
       log(state.paused ? t('logSaveQueuedPaused', { count: started }) : t('logSaveStarted', { count: started }), 'info');
@@ -888,6 +1097,7 @@
           return;
         }
         item.status = 'downloading';
+        scheduleReviewPersist();
         resolve(triggerNativeSave(item, { deferRender: true }));
       });
     }
@@ -1036,6 +1246,7 @@
                 const dimensions = await readImageDimensions(blob);
                 if (dimensions) { item.width = dimensions.width; item.height = dimensions.height; }
               }
+              scheduleReviewPersist();
               uiRenderReviewList();
             }
             log(t('logDownloadBlob', { kb: (blob.size / 1024).toFixed(1) }), 'info');
@@ -1061,7 +1272,11 @@
 
   async function runTask(task) {
     try {
-      if (task.reviewItem) { task.reviewItem.status = 'downloading'; task.reviewItem.progressLoaded = 0; task.reviewItem.progressTotal = 0; task.reviewItem.lastError = null; }
+      if (task.reviewItem) {
+        task.reviewItem.status = 'downloading';
+        task.reviewItem.progressLoaded = 0; task.reviewItem.progressTotal = 0; task.reviewItem.lastError = null;
+        scheduleReviewPersist();
+      }
       const saved = await download(task);
       if (saved) {
         state.done += 1;
@@ -1069,6 +1284,7 @@
           task.reviewItem.status = 'saved';
           task.reviewItem.selected = false;
           task.reviewItem.lastError = null;
+          scheduleReviewPersist();
         }
         log(t('downloaded', { name: task.filename }), 'success');
         scheduleBookmark(task);
@@ -1078,6 +1294,7 @@
           task.reviewItem.status = 'pending';
           task.reviewItem.selected = true;
           if (!task.reviewItem.lastError) task.reviewItem.lastError = t('errorBrowserSaveNotTriggered');
+          scheduleReviewPersist();
         }
         log(t('logSkipped', { name: task.filename }), 'warning');
       }
@@ -1087,6 +1304,7 @@
         task.reviewItem.status = 'pending';
         task.reviewItem.selected = true;
         task.reviewItem.lastError = error?.message || String(error);
+        scheduleReviewPersist();
       }
       log(t('downloadFailed', { name: task.filename, reason: error.message }), 'error');
     }
@@ -1131,6 +1349,7 @@
       addedItems.push(item);
       added += 1;
     }
+    scheduleReviewPersist();
     log(t('logEnqueued', { added }) + (skipped ? t('logEnqueuedSkipped', { skipped }) : ''), 'info');
     uiRefreshFromState();
     notifyPickerReviewChanged();
@@ -4805,6 +5024,7 @@ code,
       logSkipped: '[审核] 已跳过：{name}',
       logEnqueued: '已将 {added} 张图片加入审核清单；仅读取缩略图，尚未请求原图。',
       logEnqueuedSkipped: '（跳过重复项 {skipped} 个）',
+      logReviewRestored: '[审核] 已恢复 {n} 项审核清单。',
       logReadDuplicate: '作品 {id} 正在读取，已忽略重复请求。',
       logReadDone: '作品 {id} 信息读取完成，共 {count} 页。',
       logSaveTriggeredAgain: '[保存] 该图片之前已触发过保存，本次再次触发：{name}',
@@ -5098,6 +5318,7 @@ code,
       logSkipped: '[審核] 已略過：{name}',
       logEnqueued: '已將 {added} 張圖片加入審核清單；僅讀取縮圖，尚未請求原圖。',
       logEnqueuedSkipped: '（略過重複項目 {skipped} 個）',
+      logReviewRestored: '[審核] 已恢復 {n} 項審核清單。',
       logReadDuplicate: '作品 {id} 正在讀取，已忽略重複請求。',
       logReadDone: '作品 {id} 資訊讀取完成，共 {count} 頁。',
       logSaveTriggeredAgain: '[儲存] 此圖片先前已觸發過儲存，本次再次觸發：{name}',
@@ -5391,6 +5612,7 @@ code,
       logSkipped: '[確認] スキップしました：{name}',
       logEnqueued: '{added} 枚の画像を確認リストに追加しました。サムネイルのみ取得し、オリジナル画像は未取得です。',
       logEnqueuedSkipped: '（重複 {skipped} 件をスキップ）',
+      logReviewRestored: '[確認] {n} 件の確認リストを復元しました。',
       logReadDuplicate: '作品 {id} は読み込み中のため、重複リクエストを無視しました。',
       logReadDone: '作品 {id} の情報読み込み完了。全 {count} ページ。',
       logSaveTriggeredAgain: '[保存] この画像は以前にも保存を開始済みです。今回もう一度開始します：{name}',
@@ -5684,6 +5906,7 @@ code,
       logSkipped: '[Review] Skipped: {name}',
       logEnqueued: 'Added {added} image(s) to the review list; thumbnails only, originals not requested yet.',
       logEnqueuedSkipped: ' ({skipped} duplicate(s) skipped)',
+      logReviewRestored: '[Review] Restored {n} review item(s).',
       logReadDuplicate: 'Artwork {id} is already being read; duplicate request ignored.',
       logReadDone: 'Artwork {id} details loaded; {count} page(s).',
       logSaveTriggeredAgain: '[Save] This image was already saved before; triggering save again: {name}',
@@ -6323,6 +6546,7 @@ code,
     ui.concurrencySelect.value = String(state.maxConcurrent);
     ui.templateInput.value = state.filenameTemplate;
     ui.sortSelect.value = state.reviewSort;
+    for (const button of ui.tabButtons) uiSetAttr(button, 'aria-selected', String(button.dataset.value === state.reviewFilter));
     uiSyncFilterControls();
     uiRenderSettingsSummary();
   }
@@ -7305,6 +7529,7 @@ code,
     if (uiFocusManagerCard(id, true)) return true;
     state.reviewFilter = 'all';
     state.reviewAdvancedFilters = uiDefaultAdvancedFilters();
+    persistSettings();
     uiSyncFilterControls();
     uiRenderManager();
     if (uiFocusManagerCard(id, true)) return true;
@@ -7643,6 +7868,7 @@ code,
 
   function uiResetAdvancedFilters() {
     state.reviewAdvancedFilters = uiDefaultAdvancedFilters();
+    persistSettings();
     uiSyncFilterControls();
     log(t('logFiltersReset'), 'info');
     uiRenderManager();
@@ -7695,6 +7921,7 @@ code,
     else next.delete(value);
     state.reviewAdvancedFilters[group] = Array.from(next);
     if (numeric) state.reviewAdvancedFilters[group].sort((a, b) => a - b);
+    persistSettings();
     uiRenderManager();
   }
 
@@ -7726,6 +7953,7 @@ code,
       case 'clear-log': uiClearLog(); break;
       case 'set-status-filter':
         state.reviewFilter = node.dataset.value;
+        persistSettings();
         uiRenderManager();
         uiFocus(ui.tabButtons.find((button) => button.dataset.value === state.reviewFilter));
         break;
@@ -7775,6 +8003,7 @@ code,
       const item = uiItemByKey(target.dataset.cardSelect);
       if (!item || isLocked(item)) return;
       item.selected = target.checked;
+      scheduleReviewPersist();
       uiRefreshFromState();
       const replacement = ui.shadow.querySelector(`[data-card-select="${target.dataset.cardSelect}"]`);
       uiFocus(replacement);
@@ -7787,6 +8016,7 @@ code,
     }
     if (target.matches('[data-filter="keywordMode"]')) {
       state.reviewAdvancedFilters.keywordMode = target.value;
+      persistSettings();
       uiRenderManager();
       return;
     }
@@ -7813,6 +8043,7 @@ code,
       uiRefreshFromState();
     } else if (setting === 'sort') {
       state.reviewSort = target.value;
+      persistSettings();
       uiRenderManager();
     }
   }
@@ -7841,6 +8072,7 @@ code,
     } else {
       return;
     }
+    persistSettings();
     uiDebounce('filters', 160, uiRenderManager);
   }
 
@@ -7905,6 +8137,9 @@ code,
     }
   }
 
+  restoreReviewItemsFromStorage().catch(() => {});
+  window.addEventListener('pagehide', flushPersistedState);
+  window.addEventListener('beforeunload', flushPersistedState);
   state.language = LANGUAGE;
   installLikeBookmarkHook();
   window.addEventListener('pagehide', clearBlobCache);
