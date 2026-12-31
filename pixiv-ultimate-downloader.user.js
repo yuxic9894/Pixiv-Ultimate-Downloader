@@ -52,7 +52,7 @@
   const LANGUAGE=detectLanguage();
 
   const state = {
-    queue: [], active: 0, done: 0, failed: 0, skipped: 0, paused: false,
+    queue: [], active: 0, activeTasks: new Map(), done: 0, failed: 0, skipped: 0, paused: false,
     seen: new Set(), reading: new Set(), reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
     autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false,
     log: null, language: LANGUAGE, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
@@ -1164,15 +1164,22 @@
         if (settled) return;
         settled = true;
         clearRequestTimers();
+        task.abort = null;
         callback(value);
       };
-      const abortRequest = (reason) => {
-        if (settled) return;
-        log(t('logDownloadAborted', { reason, name: task.filename }), 'warning');
+      const abortRequest = (reason, message = t('logDownloadAborted', { reason, name: task.filename })) => {
+        if (settled) return false;
+        log(message, 'warning');
         try { requestHandle?.abort?.(); } catch (error) {
           log(t('logDownloadAbortError', { reason: error?.message || String(error) }), 'error');
         }
         finish(reject, new Error(reason));
+        return true;
+      };
+      task.abort = () => {
+        if (settled) return false;
+        task.cancelled = true;
+        return abortRequest(t('errorTaskCancelled'), t('logTaskCancelled', { name: task.filename }));
       };
       const armStallTimer = () => {
         clearTimeout(stallTimer);
@@ -1247,9 +1254,11 @@
                 const dimensions = await readImageDimensions(blob);
                 if (dimensions) { item.width = dimensions.width; item.height = dimensions.height; }
               }
+              if (settled) return;
               scheduleReviewPersist();
               uiRenderReviewList();
             }
+            if (settled) return;
             log(t('logDownloadBlob', { kb: (blob.size / 1024).toFixed(1) }), 'info');
             try {
               const saved = await saveBlob(blob, task.filename, task);
@@ -1300,6 +1309,16 @@
         log(t('logSkipped', { name: task.filename }), 'warning');
       }
     } catch (error) {
+      if (task.cancelled) {
+        if (task.reviewItem) {
+          task.reviewItem.status = 'pending';
+          task.reviewItem.selected = true;
+          task.reviewItem.progressLoaded = 0; task.reviewItem.progressTotal = 0;
+          task.reviewItem.lastError = null;
+          scheduleReviewPersist();
+        }
+        return;
+      }
       state.failed += 1;
       if (task.reviewItem) {
         task.reviewItem.status = 'pending';
@@ -1319,13 +1338,57 @@
       const task = state.queue.shift();
       state.active += 1;
       started += 1;
+      if (task.reviewItem) state.activeTasks.set(task.reviewItem, task);
       runTask(task).finally(() => {
+        if (task.reviewItem && state.activeTasks.get(task.reviewItem) === task) state.activeTasks.delete(task.reviewItem);
         state.active = Math.max(0, state.active - 1);
         if (!pump()) uiRefreshFromState();
       });
     }
     if (started) uiRefreshFromState();
     return started > 0;
+  }
+
+  function isFailedItem(item) {
+    return Boolean(item) && item.status === 'pending' && Boolean(item.lastError);
+  }
+
+  function retryFailedItems(items) {
+    const targets = (Array.isArray(items) ? items : []).filter(isFailedItem);
+    if (!targets.length) return false;
+    for (const item of targets) {
+      item.lastError = null;
+      item.selected = true;
+    }
+    manualSavePending(targets);
+    return true;
+  }
+
+  function cancelTask(item) {
+    if (!item) return false;
+    if (item.status === 'queued') {
+      const index = state.queue.findIndex((task) => task.reviewItem === item || task === item);
+      if (index < 0) return false;
+      state.queue.splice(index, 1);
+      item.status = 'pending';
+      item.selected = true;
+      item.progressLoaded = 0;
+      item.progressTotal = 0;
+      item.lastError = null;
+      scheduleReviewPersist();
+      log(t('logTaskCancelQueued', { name: item.filename }), 'info');
+      uiRefreshFromState();
+      uiFocusManagerCard(uiItemKey(item));
+      return true;
+    }
+    if (item.status === 'downloading') {
+      const task = state.activeTasks.get(item);
+      if (!task || typeof task.abort !== 'function') return false;
+      const aborted = task.abort();
+      if (aborted) uiFocusManagerCard(uiItemKey(item));
+      return aborted;
+    }
+    return false;
   }
 
   function enqueueReview(tasks) {
@@ -2813,6 +2876,13 @@ code,
   padding: 0 6px;
 }
 
+.retry-failed-button {
+  flex: none;
+  height: 26px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
 .progress-head {
   display: flex;
   align-items: baseline;
@@ -3897,6 +3967,16 @@ code,
   color: var(--danger);
 }
 
+.icon-button--card.card-cancel:hover:not(:disabled) {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.icon-button--card.card-retry:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .icon-button--card .icon {
   width: 13px;
   height: 13px;
@@ -4936,6 +5016,8 @@ code,
       clearSelection: '清空选择',
       batchDelete: '批量删除',
       batchDeleteAria: '批量删除当前筛选中的 {n} 条已选记录',
+      retryFailed: '重试失败项 ({n})',
+      retryFailedAria: '重试全部 {n} 个失败项',
       sort: '排序',
       sortAddedDesc: '加入时间（新→旧）',
       sortAddedAsc: '加入时间（旧→新）',
@@ -5020,6 +5102,10 @@ code,
       removeTitle: '仅移除管理器记录，不删除磁盘文件',
       removeLockedTitle: '正在获取原图，暂时不能删除记录',
       removeAria: '移除记录：{title}',
+      cancelTaskTitle: '取消这个任务',
+      cancelTaskAria: '取消任务：{title}',
+      retryOneTitle: '重新保存这张图片',
+      retryOneAria: '重试保存：{title}',
       previewAria: '预览 {title}，第 {page} 页，共 {total} 页',
       bookmarkFailed: '收藏失败',
       previewModeCached: '已缓存原图 · 本地预览',
@@ -5125,6 +5211,9 @@ code,
       errorDownloadHardTimeout: '原图请求总时长超过 5 分钟',
       logDownloadAborted: '[下载] {reason}，主动中止：{name}',
       logDownloadAbortError: '[下载] 中止请求时发生异常：{reason}',
+      logTaskCancelQueued: '[下载] 已取消排队中的任务：{name}',
+      logTaskCancelled: '[下载] 已取消任务：{name}',
+      errorTaskCancelled: '任务已取消',
       logDownloadStart: '[下载] 开始请求原图：{name}；当前并发 {active}/{max}。',
       logDownloadResponse: '[下载] 原图请求返回：HTTP {status}。',
       errorImageServerHttp: '图片服务器 HTTP {status}{statusText}',
@@ -5230,6 +5319,8 @@ code,
       clearSelection: '清除選取',
       batchDelete: '批次刪除',
       batchDeleteAria: '批次刪除目前篩選中的 {n} 條已選記錄',
+      retryFailed: '重試失敗項 ({n})',
+      retryFailedAria: '重試全部 {n} 個失敗項',
       sort: '排序',
       sortAddedDesc: '加入時間（新→舊）',
       sortAddedAsc: '加入時間（舊→新）',
@@ -5314,6 +5405,10 @@ code,
       removeTitle: '僅移除管理器記錄，不刪除磁碟檔案',
       removeLockedTitle: '正在取得原圖，暫時不能刪除記錄',
       removeAria: '移除記錄：{title}',
+      cancelTaskTitle: '取消這個任務',
+      cancelTaskAria: '取消任務：{title}',
+      retryOneTitle: '重新儲存這張圖片',
+      retryOneAria: '重試儲存：{title}',
       previewAria: '預覽 {title}，第 {page} 頁，共 {total} 頁',
       bookmarkFailed: '收藏失敗',
       previewModeCached: '已快取原圖 · 本機預覽',
@@ -5419,6 +5514,9 @@ code,
       errorDownloadHardTimeout: '原圖請求總時長超過 5 分鐘',
       logDownloadAborted: '[下載] {reason}，主動中止：{name}',
       logDownloadAbortError: '[下載] 中止請求時發生例外：{reason}',
+      logTaskCancelQueued: '[下載] 已取消排隊中的任務：{name}',
+      logTaskCancelled: '[下載] 已取消任務：{name}',
+      errorTaskCancelled: '任務已取消',
       logDownloadStart: '[下載] 開始請求原圖：{name}；目前並行 {active}/{max}。',
       logDownloadResponse: '[下載] 原圖請求傳回：HTTP {status}。',
       errorImageServerHttp: '圖片伺服器 HTTP {status}{statusText}',
@@ -5524,6 +5622,8 @@ code,
       clearSelection: '選択解除',
       batchDelete: '一括削除',
       batchDeleteAria: '現在のフィルターで選択中の {n} 件を一括削除',
+      retryFailed: '失敗項目を再試行 ({n})',
+      retryFailedAria: '失敗した {n} 件をすべて再試行',
       sort: '並び替え',
       sortAddedDesc: '追加日時（新しい順）',
       sortAddedAsc: '追加日時（古い順）',
@@ -5608,6 +5708,10 @@ code,
       removeTitle: 'マネージャーの記録だけを削除し、ディスク上のファイルは削除しません',
       removeLockedTitle: '元画像を取得中のため記録を削除できません',
       removeAria: '記録を削除：{title}',
+      cancelTaskTitle: 'このタスクをキャンセル',
+      cancelTaskAria: 'タスクをキャンセル：{title}',
+      retryOneTitle: 'この画像を再保存',
+      retryOneAria: '再試行：{title}',
       previewAria: '{title} をプレビュー、{page} / {total} ページ',
       bookmarkFailed: 'ブックマーク失敗',
       previewModeCached: 'キャッシュ済み元画像 · ローカルプレビュー',
@@ -5713,6 +5817,9 @@ code,
       errorDownloadHardTimeout: 'オリジナル画像のリクエストが合計 5 分を超えました',
       logDownloadAborted: '[ダウンロード] {reason} のため中止しました：{name}',
       logDownloadAbortError: '[ダウンロード] リクエスト中止時に例外が発生しました：{reason}',
+      logTaskCancelQueued: '[ダウンロード] 待機中のタスクをキャンセルしました：{name}',
+      logTaskCancelled: '[ダウンロード] タスクをキャンセルしました：{name}',
+      errorTaskCancelled: 'タスクがキャンセルされました',
       logDownloadStart: '[ダウンロード] オリジナル画像のリクエストを開始：{name}；現在の並列数 {active}/{max}。',
       logDownloadResponse: '[ダウンロード] オリジナル画像の応答：HTTP {status}。',
       errorImageServerHttp: '画像サーバー HTTP {status}{statusText}',
@@ -5818,6 +5925,8 @@ code,
       clearSelection: 'Clear selection',
       batchDelete: 'Delete selected',
       batchDeleteAria: 'Delete {n} selected records in the current filter',
+      retryFailed: 'Retry failed ({n})',
+      retryFailedAria: 'Retry all {n} failed item(s)',
       sort: 'Sort',
       sortAddedDesc: 'Added (newest first)',
       sortAddedAsc: 'Added (oldest first)',
@@ -5902,6 +6011,10 @@ code,
       removeTitle: 'Remove only this manager record; files on disk are not deleted',
       removeLockedTitle: 'Fetching the original; this record cannot be removed yet',
       removeAria: 'Remove record: {title}',
+      cancelTaskTitle: 'Cancel this task',
+      cancelTaskAria: 'Cancel task: {title}',
+      retryOneTitle: 'Save this image again',
+      retryOneAria: 'Retry save: {title}',
       previewAria: 'Preview {title}, page {page} of {total}',
       bookmarkFailed: 'Bookmark failed',
       previewModeCached: 'Cached original · local preview',
@@ -6007,6 +6120,9 @@ code,
       errorDownloadHardTimeout: 'Original image request exceeded 5 minutes in total',
       logDownloadAborted: '[Download] {reason}; aborting: {name}',
       logDownloadAbortError: '[Download] Error while aborting request: {reason}',
+      logTaskCancelQueued: '[Download] Cancelled queued task: {name}',
+      logTaskCancelled: '[Download] Cancelled task: {name}',
+      errorTaskCancelled: 'Task cancelled',
       logDownloadStart: '[Download] Requesting original image: {name}; concurrency {active}/{max}.',
       logDownloadResponse: '[Download] Original image response: HTTP {status}.',
       errorImageServerHttp: 'Image server HTTP {status}{statusText}',
@@ -6827,6 +6943,7 @@ code,
       ui.taskZone.innerHTML = `
         <div class="task-head">
           <div class="task-title"><span class="section-label">${uiEsc(u('taskQueue'))}</span><span class="state-pill"></span></div>
+          <button class="btn btn--secondary btn--sm retry-failed-button" type="button" data-action="retry-failed" aria-label="" title="" hidden>${uiIcon('rotateCcw')}<span data-retry-failed-label></span></button>
           <button class="btn btn--ghost btn--sm pause-button" type="button" data-action="toggle-pause" aria-label="${uiEsc(pauseAria)}">${uiIcon(state.paused ? 'play' : 'pause')}<span data-pause-label>${uiEsc(pauseLabel)}</span></button>
         </div>
         <div class="progress-head"><span>${uiEsc(u('taskProgress'))}</span><strong data-task-pct>0%</strong></div>
@@ -6855,6 +6972,8 @@ code,
         phase: q('.state-pill'),
         pauseButton: q('[data-action="toggle-pause"]'),
         pauseLabel: q('[data-pause-label]'),
+        retryFailed: q('[data-action="retry-failed"]'),
+        retryFailedLabel: q('[data-retry-failed-label]'),
         pct: q('[data-task-pct]'),
         track: q('.progress-track'),
         fill: q('.progress-fill'),
@@ -6893,6 +7012,15 @@ code,
     uiSetText(refs.failed, String(failed));
     uiSetText(refs.skipped, String(state.skipped));
     refs.failedMetric.classList.toggle('metric--danger', Boolean(failed));
+    const failedCount = state.reviewItems.filter(isFailedItem).length;
+    if (refs.retryFailed) {
+      const showRetry = failedCount > 0;
+      if (refs.retryFailed.hidden !== !showRetry) refs.retryFailed.hidden = !showRetry;
+      uiSetText(refs.retryFailedLabel, u('retryFailed', { n: failedCount }));
+      const retryAria = u('retryFailedAria', { n: failedCount });
+      uiSetAttr(refs.retryFailed, 'aria-label', retryAria);
+      uiSetAttr(refs.retryFailed, 'title', retryAria);
+    }
   }
 
   function uiRailStateClass(item) {
@@ -7099,6 +7227,7 @@ code,
       : '';
     const selectTitle = locked ? u('keepLocked') : u('keepTitle');
     const removeTitle = locked ? u('removeLockedTitle') : u('removeTitle');
+    const failed = isFailedItem(item);
     const filename = item.filename || item.id;
 
     return `
@@ -7123,7 +7252,9 @@ code,
           ${bookmarkWarning}
           <div class="card-file-row">
             <span class="card-filename" title="${uiEsc(filename)}">${uiEsc(filename)}</span>
-            <button class="icon-button icon-button--card" type="button" data-action="delete-one" data-id="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('removeAria', { title: item.title }))}" title="${uiEsc(removeTitle)}"${locked ? ' disabled' : ''}>${uiIcon('trash')}</button>
+            <button class="icon-button icon-button--card card-retry" type="button" data-action="retry-one" data-id="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('retryOneAria', { title: item.title }))}" title="${uiEsc(u('retryOneTitle'))}"${failed && !locked ? '' : ' hidden'}>${uiIcon('rotateCcw')}</button>
+            <button class="icon-button icon-button--card card-cancel" type="button" data-action="cancel-one" data-id="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('cancelTaskAria', { title: item.title }))}" title="${uiEsc(u('cancelTaskTitle'))}"${locked ? '' : ' hidden'}>${uiIcon('x')}</button>
+            <button class="icon-button icon-button--card" type="button" data-action="delete-one" data-id="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('removeAria', { title: item.title }))}" title="${uiEsc(removeTitle)}"${locked ? ' disabled hidden' : ''}>${uiIcon('trash')}</button>
           </div>
         </div>
       </article>
@@ -7175,6 +7306,8 @@ code,
       facts: q('.card-facts'),
       bookmark: q('.bookmark-warning'),
       filename: q('.card-filename'),
+      retryBtn: q('[data-action="retry-one"]'),
+      cancelBtn: q('[data-action="cancel-one"]'),
       deleteBtn: q('[data-action="delete-one"]'),
     };
     if (refs.status) {
@@ -7301,8 +7434,20 @@ code,
 
     uiSetText(refs.filename, filename);
     uiSetAttr(refs.filename, 'title', filename);
+    const failed = isFailedItem(item);
+    if (refs.retryBtn) {
+      if (refs.retryBtn.hidden !== !failed) refs.retryBtn.hidden = !failed;
+      uiSetAttr(refs.retryBtn, 'title', u('retryOneTitle'));
+      uiSetAttr(refs.retryBtn, 'aria-label', u('retryOneAria', { title }));
+    }
+    if (refs.cancelBtn) {
+      if (refs.cancelBtn.hidden !== !locked) refs.cancelBtn.hidden = !locked;
+      uiSetAttr(refs.cancelBtn, 'title', u('cancelTaskTitle'));
+      uiSetAttr(refs.cancelBtn, 'aria-label', u('cancelTaskAria', { title }));
+    }
     if (refs.deleteBtn) {
       uiSetDisabled(refs.deleteBtn, locked);
+      if (refs.deleteBtn.hidden !== locked) refs.deleteBtn.hidden = locked;
       uiSetAttr(refs.deleteBtn, 'title', locked ? u('removeLockedTitle') : u('removeTitle'));
       uiSetAttr(refs.deleteBtn, 'aria-label', u('removeAria', { title }));
     }
@@ -8062,6 +8207,25 @@ code,
           uiFocus(ui.managerDialog);
           uiAnnounce(u('recordRemoved'));
           uiRefreshFromState();
+        }
+        break;
+      }
+      case 'cancel-one': {
+        const item = uiItemByKey(node.dataset.id);
+        if (item) cancelTask(item);
+        break;
+      }
+      case 'retry-one': {
+        const item = uiItemByKey(node.dataset.id);
+        if (item && retryFailedItems([item])) uiFocusManagerCard(uiItemKey(item));
+        break;
+      }
+      case 'retry-failed': {
+        const failedItems = state.reviewItems.filter(isFailedItem);
+        if (failedItems.length) {
+          retryFailedItems(failedItems);
+          const target = ui.managerOverlay && !ui.managerOverlay.hidden ? ui.managerDialog : (ui.taskRefs && ui.taskRefs.pauseButton);
+          uiFocus(target);
         }
         break;
       }
