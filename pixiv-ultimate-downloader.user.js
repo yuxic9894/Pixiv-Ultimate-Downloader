@@ -1843,13 +1843,42 @@
     return anchor.querySelector('img') || anchor.querySelector('picture, canvas');
   }
 
+  const PICKER_DEFAULT_RADIUS = '8px';
+  const PICKER_RADIUS_CORNERS = ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius'];
+
+  function pickerRadiusValue(value) {
+    const text = String(value || '').trim();
+    if (!text) return '';
+    const numeric = parseFloat(text);
+    if (!Number.isFinite(numeric) || numeric <= 0) return '';
+    return text;
+  }
+
   function pickerMarkRadius(anchor, target) {
-    let radius = '';
-    try { radius = window.getComputedStyle(anchor).borderRadius; } catch { radius = ''; }
-    if (!radius || radius === '0px') {
-      try { radius = window.getComputedStyle(target).borderRadius; } catch { radius = ''; }
+    const corners = PICKER_RADIUS_CORNERS.map(() => '');
+    const chain = [];
+    let node = target || null;
+    let depth = 0;
+    while (node && depth < 8) {
+      chain.push(node);
+      if (node === anchor) break;
+      node = node.parentElement;
+      depth += 1;
     }
-    return radius || '0px';
+    if (anchor && !chain.includes(anchor)) chain.push(anchor);
+    for (const element of chain) {
+      let style;
+      try { style = window.getComputedStyle(element); } catch { style = null; }
+      if (!style) continue;
+      for (let index = 0; index < corners.length; index += 1) {
+        if (corners[index]) continue;
+        const value = pickerRadiusValue(style[PICKER_RADIUS_CORNERS[index]]);
+        if (value) corners[index] = value;
+      }
+      if (corners.every(Boolean)) break;
+    }
+    if (corners.every((value) => value === corners[0])) return corners[0] || PICKER_DEFAULT_RADIUS;
+    return corners.map((value) => value || PICKER_DEFAULT_RADIUS).join(' ');
   }
 
   function ensurePickerOverlay() {
@@ -4402,6 +4431,24 @@ code,
   object-fit: contain;
   border-radius: 4px;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.2);
+  transform-origin: 0 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+.preview-canvas.is-zoomed {
+  cursor: grab;
+  touch-action: none;
+}
+
+.preview-canvas.is-zoomed img {
+  cursor: grab;
+}
+
+.preview-canvas.is-dragging,
+.preview-canvas.is-dragging img {
+  cursor: grabbing;
 }
 
 .preview-nav {
@@ -6191,10 +6238,16 @@ code,
     previewReturnFocus: null,
     confirmReturnFocus: null,
     previewItemId: null,
+    previewPopulatedKey: null,
+    previewDisplayedSource: '',
+    previewDisplayedMode: '',
+    previewPreload: null,
+    previewPreloadTarget: '',
+    previewZoom: { scale: 1, x: 0, y: 0 },
+    previewZoomDrag: null,
     previewObjectUrl: null,
     previewBlobRef: null,
     previewLoadToken: 0,
-    previewErrorHandler: null,
     previewFilmstripSignature: '',
     previewFilmstripActive: null,
     previewResizeBound: false,
@@ -6518,9 +6571,9 @@ code,
             <span class="preview-counter" id="ui-preview-counter" aria-live="polite"></span>
             <button class="icon-button" type="button" data-action="close-preview" aria-label="${uiEsc(u('closePreview'))}" title="${uiEsc(u('closePreview'))}">${uiIcon('x')}</button>
           </header>
-          <div class="preview-canvas">
+          <div class="preview-canvas" id="ui-preview-canvas">
             <button class="preview-nav preview-nav--prev" id="ui-preview-prev" type="button" data-action="preview-prev" aria-label="${uiEsc(u('previewPrev'))}" title="${uiEsc(u('previewPrev'))}">${uiIcon('chevronLeft')}</button>
-            <img id="ui-preview-image" alt="">
+            <img id="ui-preview-image" alt="" draggable="false">
             <button class="preview-nav preview-nav--next" id="ui-preview-next" type="button" data-action="preview-next" aria-label="${uiEsc(u('previewNext'))}" title="${uiEsc(u('previewNext'))}">${uiIcon('chevronRight')}</button>
           </div>
           <div class="preview-filmstrip" id="ui-preview-filmstrip" role="group" aria-label="${uiEsc(u('previewFilmstripAria'))}">
@@ -6612,6 +6665,7 @@ code,
       saveManagerBtn: get('ui-save-manager-btn'),
       previewOverlay: get('ui-preview-overlay'),
       previewDialog: get('ui-preview-dialog'),
+      previewCanvas: get('ui-preview-canvas'),
       previewMode: get('ui-preview-mode'),
       previewTitle: get('ui-preview-title'),
       previewImage: get('ui-preview-image'),
@@ -6771,6 +6825,9 @@ code,
     for (const timer of Object.values(ui.inputTimers)) clearTimeout(timer);
     ui.inputTimers = {};
     ui.previewItemId = null;
+    ui.previewPopulatedKey = null;
+    ui.previewDisplayedSource = '';
+    ui.previewDisplayedMode = '';
     ui.previewBlobRef = null;
     ui.previewFilmstripSignature = '';
     ui.previewFilmstripActive = null;
@@ -6781,7 +6838,8 @@ code,
     ui.confirmItems = [];
     ui.confirmKind = null;
     ui.confirmReturnFocus = null;
-    uiClearPreviewErrorHandler();
+    uiClearPreviewPreload();
+    uiResetPreviewZoom();
     ui.previewLoadToken += 1;
     ui.panel = null;
     const host = document.createElement('div');
@@ -6799,10 +6857,20 @@ code,
     shadow.addEventListener('change', uiHandleChange);
     shadow.addEventListener('input', uiHandleInput);
     shadow.addEventListener('keydown', uiHandleKeydown);
+    if (ui.previewCanvas) {
+      ui.previewCanvas.addEventListener('wheel', uiHandlePreviewWheel, { passive: false });
+      ui.previewCanvas.addEventListener('pointerdown', uiHandlePreviewPointerDown);
+      ui.previewCanvas.addEventListener('pointermove', uiHandlePreviewPointerMove);
+      ui.previewCanvas.addEventListener('pointerup', uiEndPreviewDrag);
+      ui.previewCanvas.addEventListener('pointercancel', uiEndPreviewDrag);
+      ui.previewCanvas.addEventListener('lostpointercapture', uiEndPreviewDrag);
+    }
+    if (ui.previewImage) ui.previewImage.addEventListener('dragstart', (event) => event.preventDefault());
     if (!ui.previewResizeBound) {
       ui.previewResizeBound = true;
       window.addEventListener('resize', () => {
         if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewFilmstripTrack) return;
+        uiResetPreviewZoom();
         const active = ui.previewFilmstripTrack.querySelector('[aria-current="true"]');
         if (active) uiScrollPreviewThumb(active);
       });
@@ -7791,8 +7859,18 @@ code,
     setTimeout(() => URL.revokeObjectURL(oldUrl), 30000);
   }
 
+  function uiClearPreviewPreload() {
+    const preload = ui.previewPreload;
+    ui.previewPreload = null;
+    ui.previewPreloadTarget = '';
+    if (!preload) return;
+    preload.onload = null;
+    preload.onerror = null;
+  }
+
   function uiApplyPreviewMode(mode, item) {
     const title = item ? item.title : '';
+    ui.previewDisplayedMode = mode;
     if (mode === 'cached') {
       ui.previewMode.innerHTML = `${uiIcon('image')}${uiEsc(u('previewModeCached'))}`;
       ui.previewImage.alt = u('previewAltOriginal', { title });
@@ -7805,20 +7883,189 @@ code,
     }
   }
 
-  function uiClearPreviewErrorHandler() {
-    if (!ui.previewErrorHandler || !ui.previewImage) return;
-    ui.previewImage.removeEventListener('error', ui.previewErrorHandler);
-    ui.previewErrorHandler = null;
+  function uiApplyPreviewZoom() {
+    const img = ui.previewImage;
+    const canvas = ui.previewCanvas;
+    const zoom = ui.previewZoom;
+    if (!img) return;
+    if (!zoom || zoom.scale <= 1) {
+      if (zoom) { zoom.scale = 1; zoom.x = 0; zoom.y = 0; }
+      img.style.removeProperty('transform');
+      if (canvas) canvas.classList.remove('is-zoomed', 'is-dragging');
+      return;
+    }
+    img.style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`;
+    if (canvas) {
+      canvas.classList.add('is-zoomed');
+      if (!ui.previewZoomDrag) canvas.classList.remove('is-dragging');
+    }
+  }
+
+  function uiResetPreviewZoom() {
+    const zoom = ui.previewZoom;
+    if (zoom) { zoom.scale = 1; zoom.x = 0; zoom.y = 0; }
+    const drag = ui.previewZoomDrag;
+    ui.previewZoomDrag = null;
+    if (drag && ui.previewCanvas) {
+      try { if (ui.previewCanvas.hasPointerCapture(drag.pointerId)) ui.previewCanvas.releasePointerCapture(drag.pointerId); } catch { /* ignore */ }
+    }
+    if (ui.previewImage) ui.previewImage.style.removeProperty('transform');
+    if (ui.previewCanvas) ui.previewCanvas.classList.remove('is-zoomed', 'is-dragging');
+  }
+
+  function uiPreviewZoomGeometry() {
+    const img = ui.previewImage;
+    const zoom = ui.previewZoom;
+    const scale = zoom.scale > 0 ? zoom.scale : 1;
+    const rect = img.getBoundingClientRect();
+    return {
+      baseWidth: rect.width / scale,
+      baseHeight: rect.height / scale,
+      baseLeft: rect.left - zoom.x,
+      baseTop: rect.top - zoom.y,
+    };
+  }
+
+  function uiPreviewMaxScale() {
+    const img = ui.previewImage;
+    if (!img || !img.naturalWidth) return 1;
+    const zoom = ui.previewZoom;
+    const scale = zoom.scale > 0 ? zoom.scale : 1;
+    const rect = img.getBoundingClientRect();
+    const baseWidth = rect.width / scale;
+    if (!(baseWidth > 0)) return 1;
+    return Math.max(1, img.naturalWidth / baseWidth);
+  }
+
+  function uiClampPreviewPan(geometry) {
+    const canvas = ui.previewCanvas;
+    const zoom = ui.previewZoom;
+    if (!canvas || !geometry) return;
+    const canvasRect = canvas.getBoundingClientRect();
+    const width = geometry.baseWidth * zoom.scale;
+    const height = geometry.baseHeight * zoom.scale;
+    let left = geometry.baseLeft + zoom.x;
+    let top = geometry.baseTop + zoom.y;
+    if (width <= canvasRect.width) {
+      left = Math.min(canvasRect.right - width, Math.max(canvasRect.left, left));
+    } else {
+      left = Math.min(canvasRect.left, Math.max(canvasRect.right - width, left));
+    }
+    if (height <= canvasRect.height) {
+      top = Math.min(canvasRect.bottom - height, Math.max(canvasRect.top, top));
+    } else {
+      top = Math.min(canvasRect.top, Math.max(canvasRect.bottom - height, top));
+    }
+    zoom.x = left - geometry.baseLeft;
+    zoom.y = top - geometry.baseTop;
+  }
+
+  function uiPreviewZoomRevalidate() {
+    const zoom = ui.previewZoom;
+    if (!zoom || zoom.scale <= 1) {
+      if (zoom) uiResetPreviewZoom();
+      return;
+    }
+    const maxScale = uiPreviewMaxScale();
+    if (maxScale <= 1) {
+      uiResetPreviewZoom();
+      return;
+    }
+    const geometry = uiPreviewZoomGeometry();
+    if (zoom.scale > maxScale) zoom.scale = maxScale;
+    uiClampPreviewPan(geometry);
+    uiApplyPreviewZoom();
+  }
+
+  function uiHandlePreviewWheel(event) {
+    if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewItemId) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest('.preview-nav')) return;
+    if (!event.deltaY) return;
+    event.preventDefault();
+    const img = ui.previewImage;
+    if (!img) return;
+    const maxScale = uiPreviewMaxScale();
+    const zoom = ui.previewZoom;
+    if (maxScale <= 1) {
+      if (zoom.scale > 1) uiResetPreviewZoom();
+      return;
+    }
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? Math.max(1, (ui.previewCanvas && ui.previewCanvas.clientHeight) || 600) : 1;
+    const factor = Math.exp(-event.deltaY * unit * 0.0015);
+    const nextScale = Math.min(maxScale, Math.max(1, zoom.scale * factor));
+    if (nextScale <= 1.0001) {
+      if (zoom.scale > 1) uiResetPreviewZoom();
+      return;
+    }
+    if (Math.abs(nextScale - zoom.scale) < 1e-4) return;
+    const geometry = uiPreviewZoomGeometry();
+    const pointerX = event.clientX;
+    const pointerY = event.clientY;
+    const imageX = (pointerX - geometry.baseLeft - zoom.x) / zoom.scale;
+    const imageY = (pointerY - geometry.baseTop - zoom.y) / zoom.scale;
+    zoom.scale = nextScale;
+    zoom.x = pointerX - geometry.baseLeft - imageX * nextScale;
+    zoom.y = pointerY - geometry.baseTop - imageY * nextScale;
+    uiClampPreviewPan(geometry);
+    uiApplyPreviewZoom();
+  }
+
+  function uiHandlePreviewPointerDown(event) {
+    if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewItemId) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest('.preview-nav')) return;
+    const zoom = ui.previewZoom;
+    if (zoom.scale <= 1 || ui.previewZoomDrag) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    ui.previewZoomDrag = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: zoom.x,
+      originY: zoom.y,
+      geometry: uiPreviewZoomGeometry(),
+    };
+    if (ui.previewCanvas) {
+      ui.previewCanvas.classList.add('is-dragging');
+      try { ui.previewCanvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+    }
+  }
+
+  function uiHandlePreviewPointerMove(event) {
+    const drag = ui.previewZoomDrag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const zoom = ui.previewZoom;
+    if (zoom.scale <= 1) {
+      uiEndPreviewDrag(event);
+      return;
+    }
+    event.preventDefault();
+    zoom.x = drag.originX + (event.clientX - drag.startX);
+    zoom.y = drag.originY + (event.clientY - drag.startY);
+    uiClampPreviewPan(drag.geometry);
+    uiApplyPreviewZoom();
+  }
+
+  function uiEndPreviewDrag(event) {
+    const drag = ui.previewZoomDrag;
+    if (!drag) return;
+    if (event && event.pointerId !== undefined && event.pointerId !== drag.pointerId) return;
+    ui.previewZoomDrag = null;
+    if (ui.previewCanvas) {
+      ui.previewCanvas.classList.remove('is-dragging');
+      try { if (ui.previewCanvas.hasPointerCapture(drag.pointerId)) ui.previewCanvas.releasePointerCapture(drag.pointerId); } catch { /* ignore */ }
+    }
   }
 
   function uiPopulatePreview(item) {
     if (!item) return;
-    ui.previewLoadToken += 1;
-    const token = ui.previewLoadToken;
-    uiClearPreviewErrorHandler();
+    const itemKey = uiItemKey(item);
     const originalUrl = item.url || '';
     const thumbUrl = item.previewUrl || '';
-    let source;
+    const sameItem = ui.previewPopulatedKey === itemKey;
+    let source = '';
     if (item.blob) {
       blobCacheTouch(item);
       if (ui.previewBlobRef !== item.blob || !ui.previewObjectUrl) {
@@ -7827,26 +8074,87 @@ code,
         ui.previewBlobRef = item.blob;
       }
       source = ui.previewObjectUrl;
+      const sameSource = sameItem && ui.previewDisplayedMode === 'cached' && ui.previewDisplayedSource === source;
+      if (!sameSource) {
+        ui.previewLoadToken += 1;
+        uiClearPreviewPreload();
+        if (!sameItem || ui.previewDisplayedSource !== source) uiResetPreviewZoom();
+      }
+      ui.previewPopulatedKey = itemKey;
+      ui.previewDisplayedSource = source;
       uiApplyPreviewMode('cached', item);
     } else {
       if (ui.previewObjectUrl) uiReleasePreviewBlob();
-      if (originalUrl) {
-        source = originalUrl;
-        uiApplyPreviewMode('original', item);
-        if (thumbUrl && thumbUrl !== originalUrl) {
-          const handleError = () => {
-            if (ui.previewLoadToken !== token) return;
-            if (ui.previewImage.getAttribute('src') !== originalUrl) return;
-            ui.previewErrorHandler = null;
-            uiApplyPreviewMode('thumb', item);
-            if (ui.previewImage.getAttribute('src') !== thumbUrl) ui.previewImage.src = thumbUrl;
+      if (originalUrl && thumbUrl && thumbUrl !== originalUrl) {
+        const showingOriginal = sameItem && ui.previewDisplayedMode === 'original' && ui.previewDisplayedSource === originalUrl;
+        const loadingOriginal = sameItem && ui.previewPreload && ui.previewPreloadTarget === originalUrl && ui.previewDisplayedSource === thumbUrl && ui.previewDisplayedMode === 'thumb';
+        if (showingOriginal) {
+          source = originalUrl;
+          ui.previewPopulatedKey = itemKey;
+          uiApplyPreviewMode('original', item);
+        } else if (loadingOriginal) {
+          source = thumbUrl;
+          ui.previewPopulatedKey = itemKey;
+          uiApplyPreviewMode('thumb', item);
+        } else {
+          ui.previewLoadToken += 1;
+          const token = ui.previewLoadToken;
+          uiClearPreviewPreload();
+          if (!sameItem || ui.previewDisplayedSource !== thumbUrl) uiResetPreviewZoom();
+          source = thumbUrl;
+          ui.previewPopulatedKey = itemKey;
+          ui.previewDisplayedSource = thumbUrl;
+          uiApplyPreviewMode('thumb', item);
+          const preload = new Image();
+          ui.previewPreload = preload;
+          ui.previewPreloadTarget = originalUrl;
+          preload.onload = () => {
+            if (ui.previewLoadToken !== token || ui.previewPreload !== preload) return;
+            ui.previewPreload = null;
+            ui.previewPreloadTarget = '';
+            preload.onload = null;
+            preload.onerror = null;
+            ui.previewDisplayedSource = originalUrl;
+            ui.previewDisplayedMode = 'original';
+            if (ui.previewImage.getAttribute('src') !== originalUrl) ui.previewImage.src = originalUrl;
+            uiApplyPreviewMode('original', item);
+            uiPreviewZoomRevalidate();
           };
-          ui.previewErrorHandler = handleError;
-          ui.previewImage.addEventListener('error', handleError, { once: true });
+          preload.onerror = () => {
+            if (ui.previewLoadToken !== token || ui.previewPreload !== preload) return;
+            ui.previewPreload = null;
+            ui.previewPreloadTarget = '';
+            preload.onload = null;
+            preload.onerror = null;
+            ui.previewDisplayedSource = thumbUrl;
+            ui.previewDisplayedMode = 'thumb';
+            if (ui.previewImage.getAttribute('src') !== thumbUrl) ui.previewImage.src = thumbUrl;
+            uiApplyPreviewMode('thumb', item);
+          };
+          preload.src = originalUrl;
         }
+      } else if (originalUrl) {
+        source = originalUrl;
+        const sameSource = sameItem && ui.previewDisplayedMode === 'original' && ui.previewDisplayedSource === originalUrl;
+        if (!sameSource) {
+          ui.previewLoadToken += 1;
+          uiClearPreviewPreload();
+          if (!sameItem || ui.previewDisplayedSource !== originalUrl) uiResetPreviewZoom();
+          ui.previewDisplayedSource = originalUrl;
+          uiApplyPreviewMode('original', item);
+        }
+        ui.previewPopulatedKey = itemKey;
       } else {
         source = thumbUrl;
-        uiApplyPreviewMode('thumb', item);
+        const sameSource = sameItem && ui.previewDisplayedMode === 'thumb' && ui.previewDisplayedSource === thumbUrl;
+        if (!sameSource) {
+          ui.previewLoadToken += 1;
+          uiClearPreviewPreload();
+          if (!sameItem || ui.previewDisplayedSource !== thumbUrl) uiResetPreviewZoom();
+          ui.previewDisplayedSource = thumbUrl;
+          uiApplyPreviewMode('thumb', item);
+        }
+        ui.previewPopulatedKey = itemKey;
       }
     }
     if (ui.previewImage.getAttribute('src') !== source) ui.previewImage.src = source;
@@ -7962,6 +8270,7 @@ code,
     const previousActive = ui.shadow.activeElement;
     const focusWasThumb = Boolean(previousActive && previousActive.classList && previousActive.classList.contains('preview-thumb'));
     ui.previewItemId = uiItemKey(item);
+    uiResetPreviewZoom();
     uiPopulatePreview(item);
     uiUpdatePreviewNav();
     if (options.focusThumb || focusWasThumb) {
@@ -7987,6 +8296,7 @@ code,
     if (!item) return;
     ui.previewItemId = item.uiKey;
     ui.previewReturnFocus = opener || ui.shadow.activeElement;
+    uiResetPreviewZoom();
     uiPopulatePreview(item);
     ui.previewOverlay.hidden = false;
     ui.managerOverlay.inert = true;
@@ -8017,7 +8327,11 @@ code,
     if (ui.previewFilmstripTrack) ui.previewFilmstripTrack.replaceChildren();
     ui.managerOverlay.inert = false;
     if (ui.previewObjectUrl) uiReleasePreviewBlob();
-    uiClearPreviewErrorHandler();
+    uiClearPreviewPreload();
+    uiResetPreviewZoom();
+    ui.previewPopulatedKey = null;
+    ui.previewDisplayedSource = '';
+    ui.previewDisplayedMode = '';
     ui.previewLoadToken += 1;
     const target = ui.previewReturnFocus;
     ui.previewReturnFocus = null;
