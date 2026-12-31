@@ -67,8 +67,13 @@
   const REVIEW_RATING_VALUES = [0, 1, 2];
   const REVIEW_ORIENTATION_VALUES = ['landscape', 'portrait', 'square'];
   const REVIEW_AI_FILTER_VALUES = ['all', 'non-ai', 'ai'];
+  const THEME_VALUES = ['system', 'light', 'dark'];
+  const DEFAULT_THEME = 'system';
+  const LANGUAGE_VALUES = ['auto', 'zh-CN', 'zh-TW', 'ja', 'en'];
+  const DEFAULT_LANGUAGE = 'auto';
+  const THEME_MEDIA_QUERY = '(prefers-color-scheme: dark)';
   function detectLanguage(){const prefs=Array.isArray(navigator.languages)&&navigator.languages.length?navigator.languages:[navigator.language||'en'];for(const raw of prefs){const tag=String(raw||'').replace(/_/g,'-').toLowerCase();if(tag==='ja'||tag.startsWith('ja-'))return 'ja';if(tag==='zh'||tag.startsWith('zh-')){const p=tag.split('-'),script=p.find(x=>x==='hans'||x==='hant'),region=p.find(x=>['cn','sg','tw','hk','mo'].includes(x));if(script==='hant'||['tw','hk','mo'].includes(region))return 'zh-TW';return 'zh-CN';}if(/^[a-z]{2,3}($|-)/.test(tag))return 'en';}return 'en';}
-  const LANGUAGE=detectLanguage();
+  let LANGUAGE=detectLanguage();
 
   const state = {
     queue: [], active: 0, activeTasks: new Map(), done: 0, failed: 0, skipped: 0, paused: false,
@@ -78,7 +83,7 @@
     templateSubfolders: false,
     ugoiraMode: DEFAULT_UGOIRA_MODE, ugoiraGifMaxSize: DEFAULT_UGOIRA_GIF_MAX_SIZE,
     downloadHistory: new Map(), sessionSavedIds: new Set(),
-    log: null, language: LANGUAGE, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
+    log: null, language: LANGUAGE, languageSetting: DEFAULT_LANGUAGE, theme: DEFAULT_THEME, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
     reviewFilter: 'all', reviewSort: 'added-desc', reviewView: 'flat',
     pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null,
     pickerTypeCache: new Map(), pickerTypePending: new Set(),
@@ -124,6 +129,11 @@
   if (REVIEW_SORT_VALUES.includes(savedSettings.reviewSort)) state.reviewSort = savedSettings.reviewSort;
   if (REVIEW_VIEW_VALUES.includes(savedSettings.reviewView)) state.reviewView = savedSettings.reviewView;
   if (savedSettings.reviewAdvancedFilters !== undefined) state.reviewAdvancedFilters = normalizeReviewAdvancedFilters(savedSettings.reviewAdvancedFilters);
+  const savedThemeInvalid = savedSettings.theme !== undefined && !THEME_VALUES.includes(savedSettings.theme);
+  const savedLanguageInvalid = savedSettings.language !== undefined && !LANGUAGE_VALUES.includes(savedSettings.language);
+  state.theme = THEME_VALUES.includes(savedSettings.theme) ? savedSettings.theme : DEFAULT_THEME;
+  state.languageSetting = LANGUAGE_VALUES.includes(savedSettings.language) ? savedSettings.language : DEFAULT_LANGUAGE;
+  if (state.languageSetting !== 'auto') LANGUAGE = state.languageSetting;
   function persistSettings() {
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({
@@ -141,10 +151,51 @@
         reviewSort: state.reviewSort,
         reviewView: state.reviewView,
         reviewAdvancedFilters: state.reviewAdvancedFilters,
+        theme: state.theme,
+        language: state.languageSetting,
       }));
     } catch { /* storage may be unavailable */ }
   }
-  if (savedSettingsVersion < SETTINGS_VERSION && Object.keys(savedSettings).length > 0) persistSettings();
+  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
+
+  let themeMediaBound = false;
+  function systemPrefersDark() {
+    try {
+      return typeof window.matchMedia === 'function' && window.matchMedia(THEME_MEDIA_QUERY).matches;
+    } catch {
+      return false;
+    }
+  }
+  function effectiveTheme() {
+    if (state.theme === 'light') return 'light';
+    if (state.theme === 'dark') return 'dark';
+    return systemPrefersDark() ? 'dark' : 'light';
+  }
+  function applyPickerThemeAttr(node) {
+    if (!node || typeof node.setAttribute !== 'function') return;
+    const theme = effectiveTheme();
+    if (node.getAttribute('data-pud-picker-theme') !== theme) node.setAttribute('data-pud-picker-theme', theme);
+  }
+  function applyTheme() {
+    const theme = THEME_VALUES.includes(state.theme) ? state.theme : DEFAULT_THEME;
+    if (state.theme !== theme) state.theme = theme;
+    if (ui.host) {
+      if (theme === 'system') ui.host.removeAttribute('data-pud-theme');
+      else if (ui.host.getAttribute('data-pud-theme') !== theme) ui.host.setAttribute('data-pud-theme', theme);
+    }
+    applyPickerThemeAttr(state.pickerBadge && state.pickerBadge.root);
+    applyPickerThemeAttr(state.pickerHint);
+    applyPickerThemeAttr(state.pickerOverlay);
+    for (const mark of state.pickerMarks.values()) applyPickerThemeAttr(mark && mark.root);
+  }
+  function bindThemeMedia() {
+    if (themeMediaBound || typeof window.matchMedia !== 'function') return;
+    themeMediaBound = true;
+    const query = window.matchMedia(THEME_MEDIA_QUERY);
+    const onChange = () => applyTheme();
+    if (typeof query.addEventListener === 'function') query.addEventListener('change', onChange);
+    else if (typeof query.addListener === 'function') query.addListener(onChange);
+  }
 
   function normalizeReviewAdvancedFilters(raw) {
     const defaults = uiDefaultAdvancedFilters();
@@ -2755,6 +2806,25 @@
   text-overflow: ellipsis !important;
 }
 .pud-picker-badge-status[hidden] { display: none !important; }
+.pud-picker-badge[data-pud-picker-theme="light"] {
+  border-color: rgba(0, 0, 0, 0.1) !important;
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: #1d1d1f !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16) !important;
+}
+.pud-picker-badge[data-pud-picker-theme="light"] .pud-picker-badge-type {
+  background: rgba(10, 102, 216, 0.1) !important;
+  color: #0a5ac0 !important;
+}
+.pud-picker-badge[data-pud-picker-theme="light"].is-loading .pud-picker-badge-type {
+  color: #6e6e73 !important;
+}
+.pud-picker-badge[data-pud-picker-theme="light"].is-in-list .pud-picker-badge-status {
+  color: #176b36 !important;
+}
+.pud-picker-badge[data-pud-picker-theme="light"].is-history .pud-picker-badge-status {
+  color: #8a5a00 !important;
+}
 .pud-picker-hint {
   position: fixed !important;
   left: 0 !important;
@@ -2777,6 +2847,12 @@
   transform: none !important;
 }
 .pud-picker-hint[hidden] { display: none !important; }
+.pud-picker-hint[data-pud-picker-theme="light"] {
+  border-color: rgba(180, 35, 24, 0.32) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: #b42318 !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14) !important;
+}
 `;
 
   function ensurePickerStyle() {
@@ -2818,6 +2894,7 @@
     root.className = 'pud-picker-badge';
     root.setAttribute('data-pud-picker-badge', '');
     root.setAttribute('aria-hidden', 'true');
+    applyPickerThemeAttr(root);
     root.hidden = true;
     const typeEl = document.createElement('span');
     typeEl.className = 'pud-picker-badge-type';
@@ -2942,6 +3019,7 @@
       (document.body || document.documentElement).appendChild(hint);
       state.pickerHint = hint;
     }
+    applyPickerThemeAttr(hint);
     hint.textContent = text;
     hint.hidden = false;
     const rect = anchor.getBoundingClientRect();
@@ -3010,6 +3088,7 @@
     root.className = 'pud-picker-overlay';
     root.setAttribute('data-pud-picker-overlay', '');
     root.setAttribute('aria-hidden', 'true');
+    applyPickerThemeAttr(root);
     (document.body || document.documentElement).appendChild(root);
     state.pickerOverlay = root;
     return root;
@@ -3023,6 +3102,7 @@
     root.className = 'pud-picker-mark';
     root.setAttribute('data-pud-picker-mark', '');
     root.setAttribute('aria-hidden', 'true');
+    applyPickerThemeAttr(root);
     const badge = document.createElement('span');
     badge.className = 'pud-picker-marker';
     badge.setAttribute('data-pud-picker-marker', '');
@@ -3354,6 +3434,7 @@
   }
 
   function boot() {
+    bindThemeMedia();
     if (!ui.pickerInstalled) {
       installArtworkPicker();
       ui.pickerInstalled = true;
@@ -3425,7 +3506,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :host {
+  :host(:not([data-pud-theme="light"])) {
     color-scheme: dark;
     --bg-window: #1c1c1e;
     --bg-subtle: #242426;
@@ -3461,6 +3542,43 @@
     --shadow-dialog: 0 28px 72px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.32);
     --scroll-thumb: #505057;
   }
+}
+
+:host([data-pud-theme="dark"]) {
+  color-scheme: dark;
+  --bg-window: #1c1c1e;
+  --bg-subtle: #242426;
+  --bg-inset: #151517;
+  --bg-hover: #2c2c2f;
+  --bg-active: #343438;
+  --border: #3a3a3d;
+  --border-subtle: #2b2b2e;
+  --border-strong: #5c5c61;
+  --text: #f5f5f7;
+  --text-2: #c7c7cc;
+  --text-3: #98989f;
+  --accent: #6baeff;
+  --accent-hover: #89c0ff;
+  --accent-fill: #1769d2;
+  --accent-fill-hover: #2a78df;
+  --on-accent: #ffffff;
+  --accent-soft: #142b46;
+  --accent-soft-border: #27527e;
+  --success: #6fd894;
+  --success-bg: #153321;
+  --warning: #f0c36b;
+  --warning-bg: #3b2b12;
+  --danger: #ff8f86;
+  --danger-bg: #3a1b1a;
+  --danger-fill: #b84038;
+  --danger-fill-hover: #ca4a42;
+  --thumb-bg: #151517;
+  --seg-active: #353538;
+  --overlay: rgba(0, 0, 0, 0.64);
+  --focus: #6baeff;
+  --shadow-window: 0 18px 46px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+  --shadow-dialog: 0 28px 72px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.32);
+  --scroll-thumb: #505057;
 }
 
 
@@ -4699,6 +4817,14 @@ code,
 
 .settings-panel #ui-setting-ugoira-gif-max-size {
   width: 112px;
+}
+
+.settings-panel #ui-setting-theme {
+  width: 148px;
+}
+
+.settings-panel #ui-setting-language {
+  width: 156px;
 }
 
 .settings-panel .settings-group .template-preview {
@@ -6984,6 +7110,15 @@ code,
       settingsGroupLike: '点赞',
       settingsGroupDownload: '下载',
       settingsGroupNaming: '文件命名',
+      settingsGroupInterface: '界面',
+      theme: '主题',
+      themeFollowSystem: '跟随系统',
+      themeLight: '浅色',
+      themeDark: '深色',
+      themeHelp: '跟随系统会随设备外观自动切换，也可固定为浅色或深色。',
+      language: '语言',
+      languageFollowBrowser: '跟随浏览器',
+      languageHelp: '切换后界面立即更新，审核清单、任务与设置保持不变。',
       autoBookmark: '保存成功后自动收藏作品',
       privateBookmark: '使用私密收藏（推荐）',
       bookmarkHelp: '私密设置仅在自动收藏开启时生效；自动收藏偏好为本次页面会话状态。',
@@ -7418,6 +7553,15 @@ code,
       settingsGroupLike: '按讚',
       settingsGroupDownload: '下載',
       settingsGroupNaming: '檔案命名',
+      settingsGroupInterface: '介面',
+      theme: '主題',
+      themeFollowSystem: '跟隨系統',
+      themeLight: '淺色',
+      themeDark: '深色',
+      themeHelp: '跟隨系統會依裝置外觀自動切換，也可固定為淺色或深色。',
+      language: '語言',
+      languageFollowBrowser: '跟隨瀏覽器',
+      languageHelp: '切換後介面立即更新，審核清單、任務與設定保持不變。',
       autoBookmark: '儲存成功後自動收藏作品',
       privateBookmark: '使用私密收藏（推薦）',
       bookmarkHelp: '私密設定僅在自動收藏開啟時生效；自動收藏偏好為本次頁面工作階段狀態。',
@@ -7852,6 +7996,15 @@ code,
       settingsGroupLike: 'いいね',
       settingsGroupDownload: 'ダウンロード',
       settingsGroupNaming: 'ファイル名',
+      settingsGroupInterface: '外観',
+      theme: 'テーマ',
+      themeFollowSystem: 'システムに従う',
+      themeLight: 'ライト',
+      themeDark: 'ダーク',
+      themeHelp: '「システムに従う」は端末の外観に合わせて自動で切り替わります。ライト／ダークを固定することもできます。',
+      language: '言語',
+      languageFollowBrowser: 'ブラウザに従う',
+      languageHelp: '切り替えると画面がすぐに更新されます。確認リスト、タスク、設定は保持されます。',
       autoBookmark: '保存成功後に作品を自動ブックマーク',
       privateBookmark: '非公開でブックマーク（推奨）',
       bookmarkHelp: '非公開設定は自動ブックマークが有効な場合のみ適用されます。自動ブックマークの設定はこのページを開いている間だけ保持されます。',
@@ -8286,6 +8439,15 @@ code,
       settingsGroupLike: 'Likes',
       settingsGroupDownload: 'Downloads',
       settingsGroupNaming: 'Filenames',
+      settingsGroupInterface: 'Interface',
+      theme: 'Theme',
+      themeFollowSystem: 'Follow system',
+      themeLight: 'Light',
+      themeDark: 'Dark',
+      themeHelp: 'Follow system switches with your device appearance; you can also pin Light or Dark.',
+      language: 'Language',
+      languageFollowBrowser: 'Follow browser',
+      languageHelp: 'The interface updates immediately; your review list, tasks, and settings stay intact.',
       autoBookmark: 'Automatically bookmark after a successful save',
       privateBookmark: 'Use private bookmarks (recommended)',
       bookmarkHelp: 'The private option applies only when auto-bookmark is on. Auto-bookmark and privacy preferences last for this page session.',
@@ -8818,6 +8980,212 @@ code,
     }
   }
 
+  function uiResolveFocusDescriptor(selector) {
+    if (!selector || !ui.shadow) return null;
+    let element = null;
+    try { element = ui.shadow.querySelector(selector); } catch { return null; }
+    if (!element || !element.isConnected) return null;
+    if (element.closest('[hidden]') || element.closest('[inert]')) return null;
+    if (element.disabled) return null;
+    return element;
+  }
+
+  function uiCaptureLayerState() {
+    const shadow = ui.shadow;
+    const active = shadow ? shadow.activeElement : null;
+    const settingsOpen = Boolean(ui.settingsOverlay && !ui.settingsOverlay.hidden);
+    const idOpen = Boolean(ui.idOverlay && !ui.idOverlay.hidden);
+    const managerOpen = Boolean(ui.managerOverlay && !ui.managerOverlay.hidden);
+    const previewOpen = Boolean(ui.previewOverlay && !ui.previewOverlay.hidden);
+    const confirmOpen = Boolean(ui.confirmOverlay && !ui.confirmOverlay.hidden);
+    return {
+      focusSelector: active ? uiFocusDescriptor(active) : null,
+      settings: settingsOpen ? {
+        tab: ui.settingsTab,
+        scrollTop: ui.settingsContent ? ui.settingsContent.scrollTop : 0,
+        returnSelector: uiFocusDescriptor(ui.settingsReturnFocus),
+      } : null,
+      id: idOpen ? {
+        value: ui.idTextarea ? ui.idTextarea.value : '',
+        error: Boolean(ui.idError && !ui.idError.hidden),
+        returnSelector: uiFocusDescriptor(ui.idReturnFocus),
+      } : null,
+      manager: managerOpen ? {
+        scrollTop: ui.gridViewport ? ui.gridViewport.scrollTop : 0,
+        scrollLeft: ui.gridViewport ? ui.gridViewport.scrollLeft : 0,
+        returnSelector: uiFocusDescriptor(ui.managerReturnFocus),
+      } : null,
+      preview: previewOpen && ui.previewItemId ? {
+        itemKey: ui.previewItemId,
+        zoom: { scale: ui.previewZoom.scale, x: ui.previewZoom.x, y: ui.previewZoom.y },
+        returnSelector: uiFocusDescriptor(ui.previewReturnFocus),
+      } : null,
+      confirm: confirmOpen ? {
+        kind: ui.confirmKind,
+        items: (ui.confirmItems || []).slice(),
+        returnSelector: uiFocusDescriptor(ui.confirmReturnFocus),
+      } : null,
+    };
+  }
+
+  function uiApplyConfirmCopy() {
+    if (!ui.confirmTitle || !ui.confirmDescription || !ui.confirmDelete || !ui.confirmAssurance) return;
+    if (ui.confirmKind === 'history') {
+      ui.confirmTitle.textContent = u('confirmHistoryTitle');
+      ui.confirmDescription.textContent = u('confirmHistoryDesc', { n: state.downloadHistory.size });
+      ui.confirmAssurance.textContent = u('confirmHistoryAssurance');
+      ui.confirmDelete.textContent = u('clearHistory');
+      return;
+    }
+    if (ui.confirmKind === 'batch') {
+      ui.confirmTitle.textContent = u('confirmBatchTitle', { n: ui.confirmItems.length });
+      ui.confirmDescription.textContent = u('confirmBatchDesc');
+      ui.confirmDelete.textContent = u('removeRecords', { n: ui.confirmItems.length });
+    } else if (ui.confirmItems.length) {
+      const item = ui.confirmItems[0];
+      ui.confirmTitle.textContent = u('confirmSingleTitle');
+      ui.confirmDescription.textContent = u('confirmSingleDesc', { title: item.title });
+      ui.confirmDelete.textContent = u('removeRecord');
+    }
+    ui.confirmAssurance.textContent = u('confirmAssurance');
+  }
+
+  function uiBindPreviewCanvas() {
+    if (!ui.previewCanvas) return;
+    ui.previewCanvas.addEventListener('wheel', uiHandlePreviewWheel, { passive: false });
+    ui.previewCanvas.addEventListener('pointerdown', uiHandlePreviewPointerDown);
+    ui.previewCanvas.addEventListener('pointermove', uiHandlePreviewPointerMove);
+    ui.previewCanvas.addEventListener('pointerup', uiEndPreviewDrag);
+    ui.previewCanvas.addEventListener('pointercancel', uiEndPreviewDrag);
+    ui.previewCanvas.addEventListener('lostpointercapture', uiEndPreviewDrag);
+    if (ui.previewImage) ui.previewImage.addEventListener('dragstart', (event) => event.preventDefault());
+  }
+
+  function uiRebuildForLanguage() {
+    if (!ui.shadow || !ui.panel) return;
+    const saved = uiCaptureLayerState();
+    uiClearPreviewPreload();
+    uiClearPreviewImageLoad();
+    uiSetPreviewLoading(false);
+    ui.previewPopulatedKey = null;
+    ui.previewDisplayedSource = '';
+    ui.previewDisplayedMode = '';
+    ui.previewFilmstripSignature = '';
+    ui.previewFilmstripActive = null;
+    ui.previewFilmstripTabStop = null;
+    ui.previewThumbMap = new Map();
+    ui.previewZoomDrag = null;
+    ui.previewItemId = null;
+    ui.shadow.innerHTML = uiBuildMarkup();
+    uiApplyStyles(ui.shadow);
+    uiBindRefs();
+    uiBindPreviewCanvas();
+    ui.settingsTab = saved.settings ? saved.settings.tab : 'settings';
+    ui.settingsOpen = false;
+    ui.panel.hidden = ui.panelHidden;
+    ui.launcher.hidden = !ui.panelHidden;
+    for (const overlay of [ui.settingsOverlay, ui.idOverlay, ui.managerOverlay, ui.previewOverlay, ui.confirmOverlay]) {
+      if (!overlay) continue;
+      overlay.hidden = true;
+      overlay.inert = true;
+    }
+    if (saved.settings) {
+      ui.settingsOpen = true;
+      ui.settingsOverlay.hidden = false;
+      ui.settingsOverlay.inert = false;
+      ui.settingsReturnFocus = uiResolveFocusDescriptor(saved.settings.returnSelector);
+    } else {
+      ui.settingsReturnFocus = null;
+    }
+    if (saved.id) {
+      ui.idOverlay.hidden = false;
+      ui.idOverlay.inert = false;
+      ui.idReturnFocus = uiResolveFocusDescriptor(saved.id.returnSelector);
+      if (ui.idTextarea) ui.idTextarea.value = saved.id.value;
+      if (saved.id.error && ui.idError) {
+        ui.idError.textContent = u('idDialogNoValid');
+        ui.idError.hidden = false;
+      }
+    } else {
+      ui.idReturnFocus = null;
+    }
+    if (saved.manager) {
+      ui.managerOverlay.hidden = false;
+      ui.managerOverlay.inert = false;
+      ui.managerReturnFocus = uiResolveFocusDescriptor(saved.manager.returnSelector);
+    } else {
+      ui.managerReturnFocus = null;
+    }
+    if (saved.preview) {
+      ui.previewOverlay.hidden = false;
+      ui.previewOverlay.inert = false;
+      ui.previewItemId = saved.preview.itemKey;
+      ui.previewReturnFocus = uiResolveFocusDescriptor(saved.preview.returnSelector);
+      if (ui.managerOverlay && !ui.managerOverlay.hidden) ui.managerOverlay.inert = true;
+    } else {
+      ui.previewReturnFocus = null;
+    }
+    if (saved.confirm) {
+      ui.confirmKind = saved.confirm.kind;
+      ui.confirmItems = saved.confirm.items;
+      ui.confirmOverlay.hidden = false;
+      ui.confirmOverlay.inert = false;
+      ui.confirmReturnFocus = uiResolveFocusDescriptor(saved.confirm.returnSelector);
+      uiApplyConfirmCopy();
+      if (ui.settingsOverlay && !ui.settingsOverlay.hidden) ui.settingsOverlay.inert = true;
+      else if (ui.managerOverlay && !ui.managerOverlay.hidden) ui.managerOverlay.inert = true;
+    } else {
+      ui.confirmKind = null;
+      ui.confirmItems = [];
+      ui.confirmReturnFocus = null;
+    }
+    uiSetBackgroundInert(Boolean(saved.settings || saved.id || saved.manager || saved.preview || saved.confirm));
+    uiSyncControls();
+    uiSyncSettingsTab();
+    uiRenderLogHistory();
+    uiRefreshFromState();
+    if (saved.preview) {
+      const item = uiItemByKey(saved.preview.itemKey);
+      if (item && saved.preview.zoom && saved.preview.zoom.scale > 1) {
+        ui.previewZoom.scale = saved.preview.zoom.scale;
+        ui.previewZoom.x = saved.preview.zoom.x;
+        ui.previewZoom.y = saved.preview.zoom.y;
+        uiApplyPreviewZoom();
+      }
+    }
+    if (saved.settings && ui.settingsContent) ui.settingsContent.scrollTop = saved.settings.scrollTop;
+    if (saved.manager && ui.gridViewport) {
+      ui.gridViewport.scrollTop = saved.manager.scrollTop;
+      ui.gridViewport.scrollLeft = saved.manager.scrollLeft;
+    }
+    const focusTarget = uiResolveFocusDescriptor(saved.focusSelector);
+    if (focusTarget) uiFocus(focusTarget);
+    else if (saved.confirm) uiFocus(ui.confirmCancel);
+    else if (saved.preview) uiFocus(ui.previewDialog);
+    else if (saved.id) uiFocus(ui.idTextarea);
+    else if (saved.settings) uiFocus(ui.settingsDialog);
+    else if (saved.manager) uiFocus(ui.managerDialog);
+    applyTheme();
+  }
+
+  function uiRefreshPickerLocale() {
+    if (!state.pickerActive) return;
+    removePickerHint();
+    if (state.pickerHoverAnchor) refreshPickerBadge();
+    refreshPickerMarkers();
+  }
+
+  function uiApplyLanguagePreference() {
+    const next = state.languageSetting === 'auto' ? LANGUAGE : state.languageSetting;
+    if (next === state.language) {
+      uiSyncControls();
+      return;
+    }
+    state.language = next;
+    uiRebuildForLanguage();
+    uiRefreshPickerLocale();
+  }
+
   function uiCreateElement(html) {
     const template = document.createElement('template');
     template.innerHTML = String(html).trim();
@@ -8931,6 +9299,33 @@ code,
           </header>
           <div class="settings-content">
             <div class="settings-panel" id="ui-settings-panel-settings" role="tabpanel" aria-labelledby="ui-settings-tab-settings">
+              <section class="settings-group">
+                <h3 class="settings-group-title">${uiEsc(u('settingsGroupInterface'))}</h3>
+                <div class="setting-field">
+                  <div class="setting-field-top">
+                    <label for="ui-setting-theme">${uiEsc(u('theme'))}</label>
+                    <select class="select-control" id="ui-setting-theme" data-setting="theme" aria-describedby="ui-theme-help">
+                      <option value="system">${uiEsc(u('themeFollowSystem'))}</option>
+                      <option value="light">${uiEsc(u('themeLight'))}</option>
+                      <option value="dark">${uiEsc(u('themeDark'))}</option>
+                    </select>
+                  </div>
+                  <p class="helper" id="ui-theme-help">${uiEsc(u('themeHelp'))}</p>
+                </div>
+                <div class="setting-field">
+                  <div class="setting-field-top">
+                    <label for="ui-setting-language">${uiEsc(u('language'))}</label>
+                    <select class="select-control" id="ui-setting-language" data-setting="language" aria-describedby="ui-language-help">
+                      <option value="auto">${uiEsc(u('languageFollowBrowser'))}</option>
+                      <option value="zh-CN">简体中文</option>
+                      <option value="zh-TW">繁體中文</option>
+                      <option value="ja">日本語</option>
+                      <option value="en">English</option>
+                    </select>
+                  </div>
+                  <p class="helper" id="ui-language-help">${uiEsc(u('languageHelp'))}</p>
+                </div>
+              </section>
               <section class="settings-group">
                 <h3 class="settings-group-title">${uiEsc(u('settingsGroupBookmark'))}</h3>
                 <div class="setting-checks">
@@ -9278,6 +9673,8 @@ code,
       settingsPanelLog: get('ui-settings-panel-log'),
       settingsContent: s.querySelector('.settings-content'),
       settingsTabButtons: uiAll('[data-action="set-settings-tab"]'),
+      themeSelect: get('ui-setting-theme'),
+      languageSelect: get('ui-setting-language'),
       logTabCount: get('ui-settings-log-count'),
       autoBookmarkCheck: get('ui-setting-auto'),
       privateBookmarkCheck: get('ui-setting-private'),
@@ -9542,6 +9939,8 @@ code,
 
   function uiSyncControls() {
     if (!ui.panel) return;
+    if (ui.themeSelect) ui.themeSelect.value = THEME_VALUES.includes(state.theme) ? state.theme : DEFAULT_THEME;
+    if (ui.languageSelect) ui.languageSelect.value = LANGUAGE_VALUES.includes(state.languageSetting) ? state.languageSetting : DEFAULT_LANGUAGE;
     ui.autoBookmarkCheck.checked = state.autoBookmark;
     ui.privateBookmarkCheck.checked = state.bookmarkPrivate;
     ui.autoDownloadOnLikeCheck.checked = state.autoDownloadOnLike;
@@ -9615,6 +10014,7 @@ code,
     const host = document.createElement('div');
     host.id = 'pud-root';
     host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;display:block;';
+    if (state.theme === 'light' || state.theme === 'dark') host.setAttribute('data-pud-theme', state.theme);
     document.body.append(host);
     const shadow = host.attachShadow({ mode: 'open' });
     shadow.innerHTML = uiBuildMarkup();
@@ -9627,15 +10027,7 @@ code,
     shadow.addEventListener('change', uiHandleChange);
     shadow.addEventListener('input', uiHandleInput);
     shadow.addEventListener('keydown', uiHandleKeydown);
-    if (ui.previewCanvas) {
-      ui.previewCanvas.addEventListener('wheel', uiHandlePreviewWheel, { passive: false });
-      ui.previewCanvas.addEventListener('pointerdown', uiHandlePreviewPointerDown);
-      ui.previewCanvas.addEventListener('pointermove', uiHandlePreviewPointerMove);
-      ui.previewCanvas.addEventListener('pointerup', uiEndPreviewDrag);
-      ui.previewCanvas.addEventListener('pointercancel', uiEndPreviewDrag);
-      ui.previewCanvas.addEventListener('lostpointercapture', uiEndPreviewDrag);
-    }
-    if (ui.previewImage) ui.previewImage.addEventListener('dragstart', (event) => event.preventDefault());
+    uiBindPreviewCanvas();
     if (!ui.previewResizeBound) {
       ui.previewResizeBound = true;
       window.addEventListener('resize', () => {
@@ -9662,6 +10054,7 @@ code,
     uiSyncSettingsTab();
     uiRenderLogHistory();
     uiRefreshFromState();
+    applyTheme();
 
     if (!ui.bootLogged) {
       ui.bootLogged = true;
@@ -11674,17 +12067,7 @@ code,
     ui.confirmItems = removable;
     ui.confirmKind = kind;
     ui.confirmReturnFocus = opener || ui.shadow.activeElement;
-    if (kind === 'batch') {
-      ui.confirmTitle.textContent = u('confirmBatchTitle', { n: removable.length });
-      ui.confirmDescription.textContent = u('confirmBatchDesc');
-      ui.confirmDelete.textContent = u('removeRecords', { n: removable.length });
-    } else {
-      const item = removable[0];
-      ui.confirmTitle.textContent = u('confirmSingleTitle');
-      ui.confirmDescription.textContent = u('confirmSingleDesc', { title: item.title });
-      ui.confirmDelete.textContent = u('removeRecord');
-    }
-    ui.confirmAssurance.textContent = u('confirmAssurance');
+    uiApplyConfirmCopy();
     ui.confirmOverlay.hidden = false;
     ui.managerOverlay.inert = true;
     uiFocus(ui.confirmCancel);
@@ -11696,10 +12079,7 @@ code,
     ui.confirmItems = [];
     ui.confirmKind = 'history';
     ui.confirmReturnFocus = opener || ui.shadow.activeElement;
-    ui.confirmTitle.textContent = u('confirmHistoryTitle');
-    ui.confirmDescription.textContent = u('confirmHistoryDesc', { n: state.downloadHistory.size });
-    ui.confirmAssurance.textContent = u('confirmHistoryAssurance');
-    ui.confirmDelete.textContent = u('clearHistory');
+    uiApplyConfirmCopy();
     ui.confirmOverlay.hidden = false;
     if (ui.settingsOverlay && !ui.settingsOverlay.hidden) ui.settingsOverlay.inert = true;
     else ui.managerOverlay.inert = true;
@@ -12258,6 +12638,18 @@ code,
       state.reviewSort = target.value;
       persistSettings();
       uiRenderManager();
+    } else if (setting === 'theme') {
+      const next = THEME_VALUES.includes(target.value) ? target.value : DEFAULT_THEME;
+      state.theme = next;
+      if (ui.themeSelect) ui.themeSelect.value = next;
+      persistSettings();
+      applyTheme();
+    } else if (setting === 'language') {
+      const next = LANGUAGE_VALUES.includes(target.value) ? target.value : DEFAULT_LANGUAGE;
+      state.languageSetting = next;
+      if (ui.languageSelect) ui.languageSelect.value = next;
+      persistSettings();
+      uiApplyLanguagePreference();
     }
   }
 
