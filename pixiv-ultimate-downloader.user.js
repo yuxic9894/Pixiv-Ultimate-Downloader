@@ -8323,6 +8323,104 @@ code,
     return null;
   }
 
+  function uiIsEditableTarget(element) {
+    if (!element || element === ui.shadow || element === ui.host) return false;
+    if (element.isContentEditable) return true;
+    if (typeof element.closest !== 'function') return false;
+    return Boolean(element.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'));
+  }
+
+  function uiFocusedManagerCard() {
+    const active = ui.shadow && ui.shadow.activeElement;
+    if (!active || typeof active.closest !== 'function') return null;
+    const card = active.closest('.art-card[data-card-id]');
+    if (!card || !ui.grid || !ui.grid.contains(card)) return null;
+    return card;
+  }
+
+  function uiRemoveFocusedCard(item) {
+    const visible = getFilteredReviewItems();
+    const key = uiItemKey(item);
+    const index = visible.findIndex((entry) => uiItemKey(entry) === key);
+    removeReviewItem(item, { deferRender: true });
+    uiAnnounce(u('recordRemoved'));
+    uiRefreshFromState();
+    const remaining = getFilteredReviewItems();
+    if (remaining.length) {
+      const next = remaining[Math.min(index < 0 ? 0 : index, remaining.length - 1)];
+      if (uiFocusManagerCard(uiItemKey(next), true)) return;
+    }
+    uiFocus(ui.gridViewport || ui.managerDialog);
+  }
+
+  function uiHandleManagerKeydown(event) {
+    if (event.isComposing) return false;
+    const active = ui.shadow.activeElement;
+    if (uiIsEditableTarget(active)) return false;
+    const key = event.key;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && String(key).toLowerCase() === 'a') {
+      event.preventDefault();
+      changeVisibleSelection('all');
+      return true;
+    }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && key === '/') {
+      event.preventDefault();
+      if (!ui.advancedOpen) {
+        ui.advancedOpen = true;
+        uiUpdateFilterMeta();
+      }
+      if (ui.filterKeyword) {
+        uiFocus(ui.filterKeyword);
+        try { ui.filterKeyword.select(); } catch { /* ignore */ }
+      }
+      return true;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+    const card = uiFocusedManagerCard();
+    const cardItem = card ? uiItemByKey(card.dataset.cardId) : null;
+    const nativeControl = Boolean(active && active !== card && typeof active.matches === 'function' && active.matches('button, a[href]') && !active.classList.contains('media-button'));
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const visible = getFilteredReviewItems();
+      if (!visible.length) return false;
+      event.preventDefault();
+      let index = -1;
+      if (card) {
+        const cardId = card.dataset.cardId;
+        index = visible.findIndex((item) => uiItemKey(item) === cardId);
+      }
+      let next;
+      if (index < 0) next = 0;
+      else if (key === 'ArrowRight') next = (index + 1) % visible.length;
+      else next = (index - 1 + visible.length) % visible.length;
+      uiFocusManagerCard(uiItemKey(visible[next]), true);
+      return true;
+    }
+    if (key === 'Enter') {
+      if (!card || !cardItem || nativeControl) return false;
+      event.preventDefault();
+      uiOpenPreview(cardItem.uiKey, card.querySelector('.media-button') || active || null);
+      return true;
+    }
+    if (key === ' ' || key === 'Spacebar' || event.code === 'Space') {
+      if (!card || !cardItem || nativeControl) return false;
+      event.preventDefault();
+      if (isLocked(cardItem)) return true;
+      cardItem.selected = !cardItem.selected;
+      scheduleReviewPersist();
+      uiRefreshFromState();
+      uiAnnounce(cardItem.selected ? u('recordKept', { title: cardItem.title }) : u('recordUnkept', { title: cardItem.title }));
+      return true;
+    }
+    if (key === 'Delete' || key === 'Backspace') {
+      if (!card || !cardItem) return false;
+      event.preventDefault();
+      if (isLocked(cardItem)) return true;
+      uiRemoveFocusedCard(cardItem);
+      return true;
+    }
+    return false;
+  }
+
   function uiHandleKeydown(event) {
     const top = uiTopOpenLayer();
     if (!top) return;
@@ -8356,6 +8454,7 @@ code,
         }
       }
     }
+    if (top === ui.managerOverlay && uiHandleManagerKeydown(event)) return;
     if (event.key !== 'Tab') return;
     const focusable = uiFocusable(top);
     if (!focusable.length) {
