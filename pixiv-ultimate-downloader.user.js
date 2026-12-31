@@ -66,6 +66,7 @@
   const REVIEW_TYPE_VALUES = ['illustration', 'manga', 'ugoira'];
   const REVIEW_RATING_VALUES = [0, 1, 2];
   const REVIEW_ORIENTATION_VALUES = ['landscape', 'portrait', 'square'];
+  const REVIEW_AI_FILTER_VALUES = ['all', 'non-ai', 'ai'];
   function detectLanguage(){const prefs=Array.isArray(navigator.languages)&&navigator.languages.length?navigator.languages:[navigator.language||'en'];for(const raw of prefs){const tag=String(raw||'').replace(/_/g,'-').toLowerCase();if(tag==='ja'||tag.startsWith('ja-'))return 'ja';if(tag==='zh'||tag.startsWith('zh-')){const p=tag.split('-'),script=p.find(x=>x==='hans'||x==='hant'),region=p.find(x=>['cn','sg','tw','hk','mo'].includes(x));if(script==='hant'||['tw','hk','mo'].includes(region))return 'zh-TW';return 'zh-CN';}if(/^[a-z]{2,3}($|-)/.test(tag))return 'en';}return 'en';}
   const LANGUAGE=detectLanguage();
 
@@ -74,6 +75,7 @@
     seen: new Set(), reading: new Set(), reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
     autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false, skipDownloaded: false,
     autoCollectLimit: DEFAULT_AUTO_COLLECT_LIMIT,
+    templateSubfolders: false,
     ugoiraMode: DEFAULT_UGOIRA_MODE, ugoiraGifMaxSize: DEFAULT_UGOIRA_GIF_MAX_SIZE,
     downloadHistory: new Map(), sessionSavedIds: new Set(),
     log: null, language: LANGUAGE, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
@@ -112,6 +114,7 @@
   const legacyTemplateIsDefault = !legacyTemplate || legacyTemplate === DEFAULT_TEMPLATE_MULTI;
   state.filenameTemplateSingle = savedSingleTemplate || (legacyTemplateIsDefault ? DEFAULT_TEMPLATE_SINGLE : legacyTemplate);
   state.filenameTemplateMulti = savedMultiTemplate || (legacyTemplateIsDefault ? DEFAULT_TEMPLATE_MULTI : legacyTemplate);
+  if (typeof savedSettings.templateSubfolders === 'boolean') state.templateSubfolders = savedSettings.templateSubfolders;
   if (typeof savedSettings.autoDownloadOnLike === 'boolean') state.autoDownloadOnLike = savedSettings.autoDownloadOnLike;
   if (typeof savedSettings.skipDownloaded === 'boolean') state.skipDownloaded = savedSettings.skipDownloaded;
   if (typeof savedSettings.autoCollectLimit === 'number' && AUTO_COLLECT_LIMITS.includes(savedSettings.autoCollectLimit)) state.autoCollectLimit = savedSettings.autoCollectLimit;
@@ -128,6 +131,7 @@
         maxConcurrent: state.maxConcurrent,
         filenameTemplateSingle: state.filenameTemplateSingle,
         filenameTemplateMulti: state.filenameTemplateMulti,
+        templateSubfolders: state.templateSubfolders,
         autoDownloadOnLike: state.autoDownloadOnLike,
         skipDownloaded: state.skipDownloaded,
         autoCollectLimit: state.autoCollectLimit,
@@ -171,10 +175,15 @@
     if (ratings) result.contentRatings = ratings;
     const orientations = pickList(raw.orientations, REVIEW_ORIENTATION_VALUES, false);
     if (orientations) result.orientations = orientations;
-    for (const key of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight']) {
+    for (const key of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'minBookmarks', 'maxBookmarks']) {
       const value = raw[key];
       if (typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value.trim())) result[key] = value.trim();
       else if (typeof value === 'number' && Number.isFinite(value) && value >= 0) result[key] = String(Math.floor(value));
+    }
+    if (REVIEW_AI_FILTER_VALUES.includes(raw.aiFilter)) result.aiFilter = raw.aiFilter;
+    for (const key of ['startDate', 'endDate']) {
+      const value = typeof raw[key] === 'string' ? raw[key].trim() : '';
+      if (isValidDateString(value)) result[key] = value;
     }
     return result;
   }
@@ -304,6 +313,10 @@
       pageCount: Number(item.pageCount) || 0,
       type: typeof item.type === 'string' ? item.type : 'unknown',
       tags: Array.isArray(item.tags) ? item.tags.map((tag) => String(tag)) : [],
+      artistId: typeof item.artistId === 'string' ? item.artistId : '',
+      createDate: typeof item.createDate === 'string' ? item.createDate : '',
+      bookmarkCount: normalizeBookmarkCount(item.bookmarkCount),
+      aiType: normalizeAiType(item.aiType),
       contentRating: REVIEW_RATING_VALUES.includes(item.contentRating) ? item.contentRating : null,
       width: Number(item.width) || 0,
       height: Number(item.height) || 0,
@@ -365,13 +378,20 @@
     const pageCount = Math.max(page, Math.floor(Number(record.pageCount)) || page);
     const thumbnailUrl = typeof record.thumbnailUrl === 'string' ? record.thumbnailUrl : '';
     const previewUrl = typeof record.previewUrl === 'string' && record.previewUrl ? record.previewUrl : (thumbnailUrl || url);
-    const filename = typeof record.filename === 'string' && record.filename && !ugoiraPending
+    const tags = Array.isArray(record.tags) ? record.tags.filter((tag) => typeof tag === 'string') : [];
+    const artistId = typeof record.artistId === 'string'
+      ? record.artistId.trim()
+      : (typeof record.artistId === 'number' && Number.isFinite(record.artistId) ? String(record.artistId) : '');
+    const createDate = typeof record.createDate === 'string' ? record.createDate.trim() : '';
+    const bookmarkCount = normalizeBookmarkCount(record.bookmarkCount);
+    const aiType = normalizeAiType(record.aiType);
+    const pendingReformat = status === 'pending';
+    const filename = typeof record.filename === 'string' && record.filename && !pendingReformat
       ? record.filename
-      : formatFilename({ id, artist, title, page, pageCount, extension }, extension);
+      : formatFilename({ id, artist, title, page, pageCount, extension, tags, artistId, createDate, bookmarkCount, aiType }, extension);
     return {
       id, url, thumbnailUrl, previewUrl, filename, extension, title, artist, page, pageCount,
-      type,
-      tags: Array.isArray(record.tags) ? record.tags.filter((tag) => typeof tag === 'string') : [],
+      type, tags, artistId, createDate, bookmarkCount, aiType,
       contentRating: REVIEW_RATING_VALUES.includes(record.contentRating) ? record.contentRating : null,
       width: Number(record.width) > 0 ? Number(record.width) : 0,
       height: Number(record.height) > 0 ? Number(record.height) : 0,
@@ -543,7 +563,35 @@
     return truncateUtf8(cleaned, FILENAME_SEGMENT_MAX_BYTES).trim() || fallback;
   }
 
+  function normalizeBookmarkCount(value) {
+    if (value === null || value === undefined || value === '') return null;
+    const count = Number(value);
+    return Number.isFinite(count) ? count : null;
+  }
+
+  function normalizeAiType(value) {
+    if (value === null || value === undefined || value === '') return null;
+    const aiType = Number(value);
+    return Number.isInteger(aiType) ? aiType : null;
+  }
+
+  function isValidDateString(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const [year, month, day] = value.split('-').map(Number);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  }
+
+  function formatCreateDate(value) {
+    if (typeof value !== 'string') return '';
+    const match = value.trim().match(/^(\d{4}-\d{2}-\d{2})/);
+    if (!match || !isValidDateString(match[1])) return '';
+    return match[1];
+  }
+
   function formatFilenameWithTemplate(template, task, ext) {
+    const bookmarkCount = normalizeBookmarkCount(task.bookmarkCount);
     const values = {
       artist: safeFilenameSegment(task.artist, 'Unknown'),
       title: safeFilenameSegment(task.title, 'Pixiv'),
@@ -551,14 +599,42 @@
       page: String(task.page ?? ''),
       pageCount: String(task.pageCount ?? ''),
       pageSuffix: task.pageCount > 1 ? '_p' + String(task.page).padStart(2, '0') : '',
+      tags: safeFilenameSegment(Array.isArray(task.tags) ? task.tags.join(' ') : '', ''),
+      date: formatCreateDate(task.createDate),
+      bookmarkCount: bookmarkCount == null ? '0' : String(bookmarkCount),
+      artistId: safeFilenameSegment(task.artistId, ''),
     };
     const fallback = Number(task.pageCount) === 1 ? DEFAULT_TEMPLATE_SINGLE : DEFAULT_TEMPLATE_MULTI;
     let base = String(template || '').trim() || fallback;
-    base = base.replace(/\{(artist|title|id|page|pageCount|pageSuffix)\}/g, (_, key) => values[key] ?? '');
+    base = base.replace(/\{(artist|title|id|page|pageCount|pageSuffix|tags|date|bookmarkCount|artistId)\}/g, (_, key) => values[key] ?? '');
     base = base.replace(/\{[^}]+\}/g, '').replace(/\s+/g, ' ').trim();
     const extension = truncateUtf8(safeName(ext || task.extension || 'jpg'), 16).replace(/^\.+/, '') || 'jpg';
+    if (state.templateSubfolders) return formatSubfolderFilename(base, task, extension);
     const baseBudget = Math.max(1, FILENAME_MAX_BYTES - utf8ByteLength(extension) - 1);
     return safeName(base || task.id, baseBudget) + '.' + extension;
+  }
+
+  function formatSubfolderFilename(base, task, extension) {
+    const fallbackSegment = safeFilenameSegment(task.id, 'pixiv') || 'pixiv';
+    const cleanSegment = (value) => {
+      const segment = safeFilenameSegment(value, '');
+      return !segment || segment === '.' || segment === '..' ? '' : segment;
+    };
+    const segments = String(base || '').split('/').map(cleanSegment).filter(Boolean);
+    if (!segments.length) segments.push(fallbackSegment);
+    const pathBudget = Math.max(1, FILENAME_MAX_BYTES - utf8ByteLength(extension) - 1);
+    let path = segments.join('/');
+    if (utf8ByteLength(path) > pathBudget) {
+      path = truncateUtf8(path, pathBudget).replace(/\/+$/, '').trim();
+      const trimmed = path.split('/').map(cleanSegment).filter(Boolean);
+      if (!trimmed.length) trimmed.push(fallbackSegment);
+      path = trimmed.join('/');
+      while (utf8ByteLength(path) > pathBudget && path.includes('/')) {
+        path = path.slice(0, path.lastIndexOf('/'));
+      }
+      if (!path) path = fallbackSegment;
+    }
+    return path + '.' + extension;
   }
 
   function formatFilename(task, ext) {
@@ -566,13 +642,18 @@
     return formatFilenameWithTemplate(template, task, ext);
   }
 
+  function templatePreviewTask(kind) {
+    return {
+      artist: 'Artist', title: 'Title', id: '12345678', artistId: '12345',
+      createDate: '2024-01-02T03:04:05+09:00', bookmarkCount: 1234, aiType: 0,
+      tags: ['tag1', 'tag2'], page: 1, pageCount: kind === 'single' ? 1 : 3, extension: 'jpg',
+    };
+  }
+
   function templatePreviewName(kind) {
     const single = kind === 'single';
-    const task = single
-      ? { artist: 'Artist', title: 'Title', id: '12345678', page: 1, pageCount: 1, extension: 'jpg' }
-      : { artist: 'Artist', title: 'Title', id: '12345678', page: 1, pageCount: 3, extension: 'jpg' };
     const template = single ? state.filenameTemplateSingle : state.filenameTemplateMulti;
-    return formatFilenameWithTemplate(template, task, 'jpg');
+    return formatFilenameWithTemplate(template, templatePreviewTask(kind), 'jpg');
   }
 
   function ugoiraExtension() {
@@ -586,7 +667,7 @@
 
   function ugoiraPreviewName() {
     const ext = ugoiraExtension();
-    const task = { artist: 'Artist', title: 'Title', id: '12345678', page: 1, pageCount: 1, extension: ext };
+    const task = { ...templatePreviewTask('single'), extension: ext };
     return formatFilenameWithTemplate(state.filenameTemplateSingle, task, ext);
   }
 
@@ -701,6 +782,10 @@
     if (!Array.isArray(pages) || !pages.length) throw new Error(t('noPages', { id }));
     const title = String(detail?.title || 'Pixiv');
     const artist = String(detail?.userName || '');
+    const artistId = detail?.userId != null && detail.userId !== '' ? String(detail.userId) : '';
+    const createDate = detail?.createDate != null ? String(detail.createDate) : '';
+    const bookmarkCount = normalizeBookmarkCount(detail?.bookmarkCount);
+    const aiType = normalizeAiType(detail?.aiType);
     const artworkWidth = Number(detail?.width) || 0;
     const artworkHeight = Number(detail?.height) || 0;
     const artworkType = Number(detail?.illustType);
@@ -738,6 +823,7 @@
         thumbnailUrl: thumbnail,
         filename: '', extension: taskExtension,
         title, artist, page: index + 1, pageCount: pages.length, type, tags,
+        artistId, createDate, bookmarkCount, aiType,
         contentRating: Number.isInteger(Number(detail?.xRestrict)) ? Number(detail.xRestrict) : null,
         width: Number(page?.width) || artworkWidth,
         height: Number(page?.height) || artworkHeight,
@@ -827,6 +913,24 @@
       const orientation = width > height ? 'landscape' : height > width ? 'portrait' : 'square';
       if (!filters.orientations.includes(orientation)) return false;
     }
+    for (const [filterKey, minimum] of [['minBookmarks', true], ['maxBookmarks', false]]) {
+      const raw = filters[filterKey];
+      if (raw === '' || raw == null) continue;
+      const limit = Number(raw);
+      if (!Number.isFinite(limit)) continue;
+      const count = normalizeBookmarkCount(item.bookmarkCount) ?? 0;
+      if (minimum ? count < limit : count > limit) return false;
+    }
+    if (filters.aiFilter === 'ai' && item.aiType !== 2) return false;
+    if (filters.aiFilter === 'non-ai' && item.aiType === 2) return false;
+    const startDate = isValidDateString(filters.startDate) ? filters.startDate : '';
+    const endDate = isValidDateString(filters.endDate) ? filters.endDate : '';
+    if (startDate || endDate) {
+      const itemDate = formatCreateDate(item.createDate);
+      if (!itemDate) return false;
+      if (startDate && itemDate < startDate) return false;
+      if (endDate && itemDate > endDate) return false;
+    }
     return true;
   }
 
@@ -838,6 +942,7 @@
       state.reviewFilter, state.reviewSort, filters.keywordMode, filters.keywords,
       filters.scopes.join(','), filters.types.join(','), filters.contentRatings.join(','),
       filters.minWidth, filters.maxWidth, filters.minHeight, filters.maxHeight, filters.orientations.join(','),
+      filters.minBookmarks, filters.maxBookmarks, filters.aiFilter, filters.startDate, filters.endDate,
     ].join('\u0001');
     for (const item of state.reviewItems) {
       signature += '\u0002' + [
@@ -845,6 +950,7 @@
         item.filename || '', item.type || '', item.contentRating ?? '', item.width || 0,
         item.height || 0, item.page || 0, item.pageCount || 0, item.addedAt || 0,
         Array.isArray(item.tags) ? item.tags.join(' ') : '',
+        item.createDate || '', item.bookmarkCount ?? '', item.aiType ?? '',
       ].join('\u0001');
     }
     return signature;
@@ -3332,7 +3438,8 @@ button {
 
 .text-input,
 .select-control,
-.number-input {
+.number-input,
+.date-input {
   height: 32px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -3345,20 +3452,23 @@ button {
 
 .text-input:hover,
 .select-control:hover,
-.number-input:hover {
+.number-input:hover,
+.date-input:hover {
   border-color: var(--border-strong);
 }
 
 .text-input:focus-visible,
 .select-control:focus-visible,
 .number-input:focus-visible,
+.date-input:focus-visible,
 .input-check:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 .text-input,
-.number-input {
+.number-input,
+.date-input {
   width: 100%;
   padding: 0 9px;
 }
@@ -4051,6 +4161,77 @@ code,
 
 .check-row--nested {
   margin-left: 22px;
+}
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  width: 38px;
+  height: 22px;
+  cursor: pointer;
+}
+
+.switch-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.switch-track {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-inset);
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--bg-window);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.switch-input:checked + .switch-track {
+  border-color: transparent;
+  background: var(--accent-fill);
+}
+
+.switch-input:checked + .switch-track .switch-thumb {
+  transform: translateX(16px);
+}
+
+.switch-input:focus-visible + .switch-track {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.switch:active .switch-input:not(:checked) + .switch-track .switch-thumb {
+  transform: scale(0.9);
+}
+
+.switch:active .switch-input:checked + .switch-track .switch-thumb {
+  transform: translateX(16px) scale(0.9);
+}
+
+@media (prefers-contrast: more) {
+  .switch-track {
+    border-color: var(--border-strong);
+  }
 }
 
 .setting-helper {
@@ -5554,7 +5735,8 @@ code,
 }
 
 .filter-section .select-control,
-.filter-section .text-input {
+.filter-section .text-input,
+.filter-section .date-input {
   width: 100%;
   height: 30px;
   font-size: 11.5px;
@@ -5626,10 +5808,15 @@ code,
   line-height: 15px;
 }
 
-.dimension-field .number-input {
+.dimension-field .number-input,
+.dimension-field .date-input {
   height: 30px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+.dimension-field .date-input {
+  padding: 0 7px;
 }
 
 .dimension-warning {
@@ -6535,6 +6722,12 @@ code,
       varPage: '页码',
       varPageCount: '总页数',
       varPageSuffix: '多页后缀',
+      varTags: '标签',
+      varDate: '发布日期（YYYY-MM-DD）',
+      varBookmarkCount: '收藏数（未知按 0）',
+      varArtistId: '作者 ID',
+      templateSubfolders: '在文件名模板中用 / 创建子文件夹',
+      templateSubfoldersHelp: '开启后，模板中的 / 会拆分为子文件夹，例如 {artist}/{artist}_{id}。能否真正创建子目录取决于浏览器与 Tampermonkey 的下载支持。',
       templateHint: '模板在触发保存时计算；待保存项的预览名称随输入即时更新。',
       sizeHeading: '图片尺寸（px）',
       runtimeLog: '运行日志',
@@ -6627,6 +6820,16 @@ code,
       dimensionHelper: '无法取得宽高的作品在尺寸或方向受限时不会命中。',
       dimensionWarningWidth: '最小宽度大于最大宽度，当前不会匹配任何图片。',
       dimensionWarningHeight: '最小高度大于最大高度，当前不会匹配任何图片。',
+      filterGroupBookmarks: '收藏数',
+      minBookmarks: '最少收藏数',
+      maxBookmarks: '最多收藏数',
+      filterGroupAi: 'AI 作品',
+      aiFilterAll: '全部',
+      aiFilterNonAi: '仅非 AI',
+      aiFilterAi: '仅 AI',
+      filterGroupDate: '发布日期',
+      startDate: '起始日期',
+      endDate: '结束日期',
       filterInvite: '筛选只作用于已加入审核清单的图片，不会访问 Pixiv 新搜索，也不会提前获取原图。',
       conditionsLive: '条件即时生效',
       resetFilters: '重置筛选',
@@ -6931,6 +7134,12 @@ code,
       varPage: '頁碼',
       varPageCount: '總頁數',
       varPageSuffix: '多頁後綴',
+      varTags: '標籤',
+      varDate: '發布日期（YYYY-MM-DD）',
+      varBookmarkCount: '收藏數（未知按 0）',
+      varArtistId: '作者 ID',
+      templateSubfolders: '在檔案名稱範本中用 / 建立子資料夾',
+      templateSubfoldersHelp: '開啟後，範本中的 / 會拆分為子資料夾，例如 {artist}/{artist}_{id}。能否真正建立子目錄取決於瀏覽器與 Tampermonkey 的下載支援。',
       templateHint: '範本在觸發儲存時計算；待儲存項目的預覽名稱會隨輸入即時更新。',
       sizeHeading: '圖片尺寸（px）',
       runtimeLog: '執行日誌',
@@ -7023,6 +7232,16 @@ code,
       dimensionHelper: '無法取得寬高的作品在尺寸或方向受限時不會命中。',
       dimensionWarningWidth: '最小寬度大於最大寬度，目前不會比對任何圖片。',
       dimensionWarningHeight: '最小高度大於最大高度，目前不會比對任何圖片。',
+      filterGroupBookmarks: '收藏數',
+      minBookmarks: '最少收藏數',
+      maxBookmarks: '最多收藏數',
+      filterGroupAi: 'AI 作品',
+      aiFilterAll: '全部',
+      aiFilterNonAi: '僅非 AI',
+      aiFilterAi: '僅 AI',
+      filterGroupDate: '發布日期',
+      startDate: '起始日期',
+      endDate: '結束日期',
       filterInvite: '篩選只作用於已加入審核清單的圖片，不會存取 Pixiv 新搜尋，也不會提前取得原圖。',
       conditionsLive: '條件即時生效',
       resetFilters: '重設篩選',
@@ -7327,6 +7546,12 @@ code,
       varPage: 'ページ',
       varPageCount: '総ページ数',
       varPageSuffix: '複数ページの接尾辞',
+      varTags: 'タグ',
+      varDate: '投稿日（YYYY-MM-DD）',
+      varBookmarkCount: 'ブックマーク数（不明時は 0）',
+      varArtistId: '作者 ID',
+      templateSubfolders: 'ファイル名テンプレートで / をサブフォルダーとして使う',
+      templateSubfoldersHelp: '有効にすると、テンプレート内の / がサブフォルダーとして分割されます（例：{artist}/{artist}_{id}）。実際にサブフォルダーを作成できるかはブラウザーと Tampermonkey のダウンロード対応によります。',
       templateHint: 'テンプレートは保存時に計算されます。未保存項目のプレビュー名は入力に合わせて更新されます。',
       sizeHeading: '画像サイズ（px）',
       runtimeLog: '実行ログ',
@@ -7419,6 +7644,16 @@ code,
       dimensionHelper: '幅・高さが不明な作品は、サイズまたは向きを制限すると一致しません。',
       dimensionWarningWidth: '最小幅が最大幅を超えているため、現在どの画像にも一致しません。',
       dimensionWarningHeight: '最小高さが最大高さを超えているため、現在どの画像にも一致しません。',
+      filterGroupBookmarks: 'ブックマーク数',
+      minBookmarks: '最小ブックマーク数',
+      maxBookmarks: '最大ブックマーク数',
+      filterGroupAi: 'AI 作品',
+      aiFilterAll: 'すべて',
+      aiFilterNonAi: 'AI 以外のみ',
+      aiFilterAi: 'AI のみ',
+      filterGroupDate: '投稿日',
+      startDate: '開始日',
+      endDate: '終了日',
       filterInvite: 'フィルターは確認リストに追加済みの画像だけに適用されます。Pixiv で新たに検索せず、元画像も先に取得しません。',
       conditionsLive: '条件は即時反映',
       resetFilters: 'フィルターをリセット',
@@ -7723,6 +7958,12 @@ code,
       varPage: 'page',
       varPageCount: 'page count',
       varPageSuffix: 'multi-page suffix',
+      varTags: 'tags',
+      varDate: 'publish date (YYYY-MM-DD)',
+      varBookmarkCount: 'bookmarks (0 if unknown)',
+      varArtistId: 'artist ID',
+      templateSubfolders: 'Use / in filename templates to create subfolders',
+      templateSubfoldersHelp: 'When enabled, / in the template creates subfolders, e.g. {artist}/{artist}_{id}. Whether folders are actually created depends on browser and Tampermonkey download support.',
       templateHint: 'The template is evaluated when saving is triggered; pending filename previews update as you type.',
       sizeHeading: 'Image dimensions (px)',
       runtimeLog: 'Runtime log',
@@ -7815,6 +8056,16 @@ code,
       dimensionHelper: 'Works with unknown dimensions never match when size or orientation is restricted.',
       dimensionWarningWidth: 'Minimum width is greater than maximum width; nothing will match.',
       dimensionWarningHeight: 'Minimum height is greater than maximum height; nothing will match.',
+      filterGroupBookmarks: 'Bookmarks',
+      minBookmarks: 'Minimum bookmarks',
+      maxBookmarks: 'Maximum bookmarks',
+      filterGroupAi: 'AI artwork',
+      aiFilterAll: 'All',
+      aiFilterNonAi: 'Non-AI only',
+      aiFilterAi: 'AI only',
+      filterGroupDate: 'Publish date',
+      startDate: 'Start date',
+      endDate: 'End date',
       filterInvite: 'Filters apply only to images already in the review list. They do not search Pixiv or fetch originals.',
       conditionsLive: 'Changes apply instantly',
       resetFilters: 'Reset filters',
@@ -8389,6 +8640,16 @@ code,
                   <p class="helper template-preview"><span>${uiEsc(u('templateExample'))}</span><code id="ui-template-preview-multi"></code></p>
                   <p class="helper">${uiEsc(u('templateMultiHelp'))}</p>
                 </div>
+                <div class="setting-field">
+                  <div class="setting-field-top">
+                    <label for="ui-setting-template-subfolders">${uiEsc(u('templateSubfolders'))}</label>
+                    <label class="switch">
+                      <input class="switch-input" type="checkbox" role="switch" id="ui-setting-template-subfolders" data-setting="templateSubfolders" aria-describedby="ui-template-subfolders-help">
+                      <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                    </label>
+                  </div>
+                  <p class="helper" id="ui-template-subfolders-help">${uiEsc(u('templateSubfoldersHelp'))}</p>
+                </div>
                 <div class="token-list" aria-label="${uiEsc(u('settingsGroupNaming'))}">
                   <span><code class="token">{artist}</code> ${uiEsc(u('varArtist'))}</span>
                   <span><code class="token">{title}</code> ${uiEsc(u('varTitle'))}</span>
@@ -8396,6 +8657,10 @@ code,
                   <span><code class="token">{page}</code> ${uiEsc(u('varPage'))}</span>
                   <span><code class="token">{pageCount}</code> ${uiEsc(u('varPageCount'))}</span>
                   <span><code class="token">{pageSuffix}</code> ${uiEsc(u('varPageSuffix'))}</span>
+                  <span><code class="token">{tags}</code> ${uiEsc(u('varTags'))}</span>
+                  <span><code class="token">{date}</code> ${uiEsc(u('varDate'))}</span>
+                  <span><code class="token">{bookmarkCount}</code> ${uiEsc(u('varBookmarkCount'))}</span>
+                  <span><code class="token">{artistId}</code> ${uiEsc(u('varArtistId'))}</span>
                 </div>
                 <p class="helper">${uiEsc(u('templateHint'))}</p>
               </section>
@@ -8506,6 +8771,28 @@ code,
                 <section class="filter-section">
                   <h4>${uiEsc(u('filterGroupOrientation'))}</h4>
                   <div class="check-grid">${orientations}</div>
+                </section>
+                <section class="filter-section">
+                  <h4>${uiEsc(u('filterGroupBookmarks'))}</h4>
+                  <div class="dimension-grid">
+                    <label class="dimension-field">${uiEsc(u('minBookmarks'))}<input class="number-input" type="number" min="0" step="1" inputmode="numeric" placeholder="${uiEsc(u('sizeUnlimited'))}" data-filter="minBookmarks"></label>
+                    <label class="dimension-field">${uiEsc(u('maxBookmarks'))}<input class="number-input" type="number" min="0" step="1" inputmode="numeric" placeholder="${uiEsc(u('sizeUnlimited'))}" data-filter="maxBookmarks"></label>
+                  </div>
+                </section>
+                <section class="filter-section">
+                  <h4>${uiEsc(u('filterGroupAi'))}</h4>
+                  <select class="select-control" data-filter="aiFilter" aria-label="${uiEsc(u('filterGroupAi'))}">
+                    <option value="all">${uiEsc(u('aiFilterAll'))}</option>
+                    <option value="non-ai">${uiEsc(u('aiFilterNonAi'))}</option>
+                    <option value="ai">${uiEsc(u('aiFilterAi'))}</option>
+                  </select>
+                </section>
+                <section class="filter-section">
+                  <h4>${uiEsc(u('filterGroupDate'))}</h4>
+                  <div class="dimension-grid">
+                    <label class="dimension-field">${uiEsc(u('startDate'))}<input class="date-input" type="date" data-filter="startDate"></label>
+                    <label class="dimension-field">${uiEsc(u('endDate'))}<input class="date-input" type="date" data-filter="endDate"></label>
+                  </div>
                 </section>
                 <section class="filter-section">
                   <h4>${uiEsc(u('sizeHeading'))}</h4>
@@ -8632,6 +8919,7 @@ code,
       clearHistoryBtn: get('ui-clear-history-btn'),
       templateSingleInput: get('ui-setting-template-single'),
       templateMultiInput: get('ui-setting-template-multi'),
+      templateSubfoldersToggle: get('ui-setting-template-subfolders'),
       templatePreviewSingle: get('ui-template-preview-single'),
       templatePreviewMulti: get('ui-template-preview-multi'),
       logEntries: get('ui-log-entries'),
@@ -8863,10 +9151,12 @@ code,
       const value = group === 'contentRatings' ? Number(input.dataset.value) : input.dataset.value;
       input.checked = filters[group].includes(value);
     }
-    for (const key of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight']) {
+    for (const key of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'minBookmarks', 'maxBookmarks', 'startDate', 'endDate']) {
       const input = ui.shadow.querySelector(`[data-filter="${key}"]`);
       if (input) input.value = filters[key] ?? '';
     }
+    const aiSelect = ui.shadow.querySelector('[data-filter="aiFilter"]');
+    if (aiSelect) aiSelect.value = REVIEW_AI_FILTER_VALUES.includes(filters.aiFilter) ? filters.aiFilter : 'all';
     uiUpdateDimensionWarning();
   }
 
@@ -8890,6 +9180,7 @@ code,
     uiSyncHistoryInfo();
     ui.templateSingleInput.value = state.filenameTemplateSingle;
     ui.templateMultiInput.value = state.filenameTemplateMulti;
+    if (ui.templateSubfoldersToggle) ui.templateSubfoldersToggle.checked = state.templateSubfolders;
     uiUpdateTemplatePreviews();
     ui.sortSelect.value = state.reviewSort;
     for (const button of ui.tabButtons) uiSetAttr(button, 'aria-selected', String(button.dataset.value === state.reviewFilter));
@@ -9364,6 +9655,9 @@ code,
     if (!sameList(filters.contentRatings, [0, 1, 2])) names.push(u('filterGroupRating'));
     if (!sameList(filters.orientations, ['landscape', 'portrait', 'square'])) names.push(u('filterGroupOrientation'));
     if (['minWidth', 'maxWidth', 'minHeight', 'maxHeight'].some((key) => filters[key] !== '' && filters[key] != null)) names.push(u('filterGroupSize'));
+    if (['minBookmarks', 'maxBookmarks'].some((key) => filters[key] !== '' && filters[key] != null)) names.push(u('filterGroupBookmarks'));
+    if (filters.aiFilter && filters.aiFilter !== 'all') names.push(u('filterGroupAi'));
+    if (['startDate', 'endDate'].some((key) => filters[key] !== '' && filters[key] != null)) names.push(u('filterGroupDate'));
     return { count: names.length, names };
   }
 
@@ -10283,6 +10577,7 @@ code,
       types: ['illustration', 'manga', 'ugoira'], contentRatings: [0, 1, 2],
       minWidth: '', maxWidth: '', minHeight: '', maxHeight: '',
       orientations: ['landscape', 'portrait', 'square'],
+      minBookmarks: '', maxBookmarks: '', aiFilter: 'all', startDate: '', endDate: '',
     };
   }
 
@@ -11451,6 +11746,23 @@ code,
       uiRenderManager();
       return;
     }
+    if (target.matches('[data-filter="aiFilter"]')) {
+      const next = REVIEW_AI_FILTER_VALUES.includes(target.value) ? target.value : 'all';
+      state.reviewAdvancedFilters.aiFilter = next;
+      target.value = next;
+      persistSettings();
+      uiRenderManager();
+      return;
+    }
+    if (target.matches('[data-filter]') && target.tagName !== 'SELECT') {
+      const key = target.dataset.filter;
+      if (['minBookmarks', 'maxBookmarks', 'startDate', 'endDate'].includes(key)) {
+        state.reviewAdvancedFilters[key] = target.value;
+        persistSettings();
+        uiRenderManager();
+        return;
+      }
+    }
     const setting = target.dataset.setting;
     if (setting === 'autoBookmark') {
       state.autoBookmark = target.checked;
@@ -11466,6 +11778,13 @@ code,
       state.skipDownloaded = target.checked;
       persistSettings();
       log(state.skipDownloaded ? u('logSkipDownloadedOn') : u('logSkipDownloadedOff'), 'info');
+    } else if (setting === 'templateSubfolders') {
+      state.templateSubfolders = target.checked === true;
+      if (ui.templateSubfoldersToggle) ui.templateSubfoldersToggle.checked = state.templateSubfolders;
+      persistSettings();
+      refreshQueuedFilenames();
+      uiUpdateTemplatePreviews();
+      uiRefreshFromState();
     } else if (setting === 'autoCollectLimit') {
       const next = Number(target.value);
       state.autoCollectLimit = AUTO_COLLECT_LIMITS.includes(next) ? next : DEFAULT_AUTO_COLLECT_LIMIT;
@@ -11526,7 +11845,7 @@ code,
     const key = target.dataset.filter;
     if (key === 'keywords') {
       state.reviewAdvancedFilters.keywords = target.value;
-    } else if (['minWidth', 'maxWidth', 'minHeight', 'maxHeight'].includes(key)) {
+    } else if (['minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'minBookmarks', 'maxBookmarks', 'startDate', 'endDate'].includes(key)) {
       state.reviewAdvancedFilters[key] = target.value;
     } else {
       return;
