@@ -54,6 +54,11 @@
   const AUTO_COLLECT_STALE_ROUNDS = 2;
   const AUTO_COLLECT_READ_GAP_MS = 180;
   const AUTO_COLLECT_LOAD_MORE_TEXTS = ['もっと見る', '加载更多', '載入更多', 'load more'];
+  const UGOIRA_MODES = ['zip', 'gif'];
+  const DEFAULT_UGOIRA_MODE = 'zip';
+  const UGOIRA_GIF_MAX_SIZES = [0, 1080, 720, 480];
+  const DEFAULT_UGOIRA_GIF_MAX_SIZE = 0;
+  const UGOIRA_GIF_MAX_COLORS = 256;
   const REVIEW_SORT_VALUES = ['added-desc', 'added-asc', 'artist', 'id', 'page', 'filename'];
   const REVIEW_FILTER_VALUES = ['all', 'pending', 'saved'];
   const REVIEW_VIEW_VALUES = ['flat', 'grouped'];
@@ -69,6 +74,7 @@
     seen: new Set(), reading: new Set(), reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
     autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false, skipDownloaded: false,
     autoCollectLimit: DEFAULT_AUTO_COLLECT_LIMIT,
+    ugoiraMode: DEFAULT_UGOIRA_MODE, ugoiraGifMaxSize: DEFAULT_UGOIRA_GIF_MAX_SIZE,
     downloadHistory: new Map(), sessionSavedIds: new Set(),
     log: null, language: LANGUAGE, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
     reviewFilter: 'all', reviewSort: 'added-desc', reviewView: 'flat',
@@ -109,6 +115,8 @@
   if (typeof savedSettings.autoDownloadOnLike === 'boolean') state.autoDownloadOnLike = savedSettings.autoDownloadOnLike;
   if (typeof savedSettings.skipDownloaded === 'boolean') state.skipDownloaded = savedSettings.skipDownloaded;
   if (typeof savedSettings.autoCollectLimit === 'number' && AUTO_COLLECT_LIMITS.includes(savedSettings.autoCollectLimit)) state.autoCollectLimit = savedSettings.autoCollectLimit;
+  if (UGOIRA_MODES.includes(savedSettings.ugoiraMode)) state.ugoiraMode = savedSettings.ugoiraMode;
+  if (typeof savedSettings.ugoiraGifMaxSize === 'number' && UGOIRA_GIF_MAX_SIZES.includes(savedSettings.ugoiraGifMaxSize)) state.ugoiraGifMaxSize = savedSettings.ugoiraGifMaxSize;
   if (REVIEW_FILTER_VALUES.includes(savedSettings.reviewFilter)) state.reviewFilter = savedSettings.reviewFilter;
   if (REVIEW_SORT_VALUES.includes(savedSettings.reviewSort)) state.reviewSort = savedSettings.reviewSort;
   if (REVIEW_VIEW_VALUES.includes(savedSettings.reviewView)) state.reviewView = savedSettings.reviewView;
@@ -123,6 +131,8 @@
         autoDownloadOnLike: state.autoDownloadOnLike,
         skipDownloaded: state.skipDownloaded,
         autoCollectLimit: state.autoCollectLimit,
+        ugoiraMode: state.ugoiraMode,
+        ugoiraGifMaxSize: state.ugoiraGifMaxSize,
         reviewFilter: state.reviewFilter,
         reviewSort: state.reviewSort,
         reviewView: state.reviewView,
@@ -298,6 +308,8 @@
       width: Number(item.width) || 0,
       height: Number(item.height) || 0,
       originalSize: Number(item.originalSize) || 0,
+      frameCount: Number(item.frameCount) > 0 ? Math.floor(Number(item.frameCount)) : 0,
+      totalMs: Number(item.totalMs) > 0 ? Number(item.totalMs) : 0,
       addedAt: Number(item.addedAt) || 0,
       selected: Boolean(item.selected),
       status: typeof item.status === 'string' ? item.status : 'pending',
@@ -340,27 +352,32 @@
     if (rawStatus === 'removed') return null;
     const interrupted = rawStatus === 'queued' || rawStatus === 'downloading';
     const status = rawStatus === 'saved' ? 'saved' : 'pending';
+    const type = typeof record.type === 'string' && record.type ? record.type : 'unknown';
     let extension = typeof record.extension === 'string' ? record.extension.replace(/^\.+/, '') : '';
     if (!extension) {
       try { extension = new URL(url).pathname.match(/\.([a-zA-Z0-9]+)$/)?.[1] || 'jpg'; } catch { extension = 'jpg'; }
     }
+    const ugoiraPending = type === 'ugoira' && status === 'pending';
+    if (ugoiraPending) extension = ugoiraExtension();
     const title = typeof record.title === 'string' && record.title ? record.title : 'Pixiv';
     const artist = typeof record.artist === 'string' ? record.artist : '';
     const page = Math.max(1, Math.floor(Number(record.page)) || 1);
     const pageCount = Math.max(page, Math.floor(Number(record.pageCount)) || page);
     const thumbnailUrl = typeof record.thumbnailUrl === 'string' ? record.thumbnailUrl : '';
     const previewUrl = typeof record.previewUrl === 'string' && record.previewUrl ? record.previewUrl : (thumbnailUrl || url);
-    const filename = typeof record.filename === 'string' && record.filename
+    const filename = typeof record.filename === 'string' && record.filename && !ugoiraPending
       ? record.filename
       : formatFilename({ id, artist, title, page, pageCount, extension }, extension);
     return {
       id, url, thumbnailUrl, previewUrl, filename, extension, title, artist, page, pageCount,
-      type: typeof record.type === 'string' && record.type ? record.type : 'unknown',
+      type,
       tags: Array.isArray(record.tags) ? record.tags.filter((tag) => typeof tag === 'string') : [],
       contentRating: REVIEW_RATING_VALUES.includes(record.contentRating) ? record.contentRating : null,
       width: Number(record.width) > 0 ? Number(record.width) : 0,
       height: Number(record.height) > 0 ? Number(record.height) : 0,
       originalSize: Number(record.originalSize) > 0 ? Number(record.originalSize) : 0,
+      frameCount: Number(record.frameCount) > 0 ? Math.floor(Number(record.frameCount)) : 0,
+      totalMs: Number(record.totalMs) > 0 ? Number(record.totalMs) : 0,
       addedAt: Number.isFinite(Number(record.addedAt)) && Number(record.addedAt) > 0 ? Number(record.addedAt) : Date.now(),
       selected: interrupted ? true : record.selected === true,
       status,
@@ -558,12 +575,29 @@
     return formatFilenameWithTemplate(template, task, 'jpg');
   }
 
+  function ugoiraExtension() {
+    return state.ugoiraMode === 'gif' ? 'gif' : 'zip';
+  }
+
+  function effectiveItemExtension(item) {
+    if (!item) return 'jpg';
+    return item.type === 'ugoira' ? ugoiraExtension() : (item.extension || 'jpg');
+  }
+
+  function ugoiraPreviewName() {
+    const ext = ugoiraExtension();
+    const task = { artist: 'Artist', title: 'Title', id: '12345678', page: 1, pageCount: 1, extension: ext };
+    return formatFilenameWithTemplate(state.filenameTemplateSingle, task, ext);
+  }
+
   function refreshQueuedFilenames() {
     // The template is evaluated at the moment the user triggers a save.
     // Keep pending review names as a live preview, but never rewrite a filename
     // that has already been triggered unless the user saves that item again.
     for (const item of state.reviewItems) {
-      if (item.status === 'pending') item.filename = formatFilename(item, item.extension);
+      if (item.status !== 'pending') continue;
+      if (item.type === 'ugoira') item.extension = ugoiraExtension();
+      item.filename = formatFilename(item, item.extension);
     }
     scheduleReviewPersist();
     uiUpdatePendingFilenames();
@@ -648,6 +682,17 @@
     }
     throw lastError || new Error(t('errorReadFailed'));
   }
+  function normalizeUgoiraFrames(rawFrames) {
+    if (!Array.isArray(rawFrames)) return [];
+    const frames = [];
+    for (const frame of rawFrames) {
+      const file = String(frame?.file || '');
+      if (!file) continue;
+      frames.push({ file, delay: Math.max(0, Number(frame?.delay) || 0) });
+    }
+    return frames;
+  }
+
   async function getArtworkTasks(id) {
     const [detail, pages] = await Promise.all([
       pixivJson('/ajax/illust/' + encodeURIComponent(id), t('artworkDetails')),
@@ -661,6 +706,19 @@
     const artworkType = Number(detail?.illustType);
     const type = artworkType === 1 ? 'manga' : artworkType === 2 ? 'ugoira' : artworkType === 0 ? 'illustration' : 'unknown';
     cacheArtworkType(id, type);
+    let ugoiraZipUrl = '';
+    let ugoiraFrameCount = 0;
+    let ugoiraTotalMs = 0;
+    if (type === 'ugoira') {
+      try {
+        const meta = await pixivJson('/ajax/illust/' + encodeURIComponent(id) + '/ugoira_meta', t('artworkUgoiraMeta'), { silent: true, attempts: 1 });
+        const metaUrl = String(meta?.originalSrc || meta?.src || '');
+        if (metaUrl) ugoiraZipUrl = metaUrl;
+        const metaFrames = normalizeUgoiraFrames(meta?.frames);
+        ugoiraFrameCount = metaFrames.length;
+        ugoiraTotalMs = metaFrames.reduce((sum, frame) => sum + frame.delay, 0);
+      } catch { /* fall back to the /pages original */ }
+    }
     const tags = Array.isArray(detail?.tags?.tags) ? detail.tags.tags.map(tag => String(tag?.tag || tag?.romaji || '')).filter(Boolean) : [];
     return pages.map((page, index) => {
       const urls = page?.urls || {};
@@ -672,19 +730,23 @@
         const pathname = new URL(original).pathname;
         ext = pathname.match(/\.([a-zA-Z0-9]+)$/)?.[1] || ext;
       } catch { /* retain jpg fallback */ }
+      const isUgoira = type === 'ugoira';
+      const taskExtension = isUgoira ? ugoiraExtension() : ext;
       const task = {
         id,
-        url: original,
+        url: isUgoira && ugoiraZipUrl ? ugoiraZipUrl : original,
         thumbnailUrl: thumbnail,
-        filename: '', extension: ext,
+        filename: '', extension: taskExtension,
         title, artist, page: index + 1, pageCount: pages.length, type, tags,
         contentRating: Number.isInteger(Number(detail?.xRestrict)) ? Number(detail.xRestrict) : null,
         width: Number(page?.width) || artworkWidth,
         height: Number(page?.height) || artworkHeight,
         originalSize: 0,
+        frameCount: isUgoira ? ugoiraFrameCount : 0,
+        totalMs: isUgoira ? ugoiraTotalMs : 0,
         alreadyBookmarked: Boolean(detail?.bookmarkData),
       };
-      task.filename = formatFilename(task, ext);
+      task.filename = formatFilename(task, taskExtension);
       return task;
     });
   }
@@ -1229,15 +1291,19 @@
     let started = 0;
     const cached = [];
     for (const item of selected) {
-      item.filename = formatFilename(item, item.extension);
+      const extension = effectiveItemExtension(item);
+      if (item.type === 'ugoira') item.extension = extension;
+      item.filename = formatFilename(item, extension);
       item.lastError = null;
-      if (item.blob) {
+      const ugoiraGif = item.type === 'ugoira' && state.ugoiraMode === 'gif';
+      const cacheMatchesMode = item.blob && (item.type !== 'ugoira' || (ugoiraGif ? item.blob.type === 'image/gif' : item.blob.type !== 'image/gif'));
+      if (cacheMatchesMode) {
         item.bookmarkError = null;
         if (triggerNativeSave(item, { deferRender: true })) cached.push(item);
         continue;
       }
       item.status = 'queued';
-      item.progressLoaded = 0; item.progressTotal = 0;
+      item.progressLoaded = 0; item.progressTotal = 0; item.progressLabel = null;
       item.selected = false;
       state.queue.push({ ...item, reviewItem: item });
       started += 1;
@@ -1313,7 +1379,7 @@
     });
   }
 
-  function download(task) {
+  function fetchTaskBlob(task, url) {
     return new Promise((resolve, reject) => {
       const gmXhr = typeof GM_xmlhttpRequest === 'function'
         ? GM_xmlhttpRequest
@@ -1359,7 +1425,7 @@
       try {
         requestHandle = gmXhr({
           method: 'GET',
-          url: task.url,
+          url,
           responseType: 'blob',
           headers: { Referer: 'https://www.pixiv.net/artworks/' + encodeURIComponent(task.id) },
           fetch: false,
@@ -1428,10 +1494,7 @@
             }
             if (settled) return;
             log(t('logDownloadBlob', { kb: (blob.size / 1024).toFixed(1) }), 'info');
-            try {
-              const saved = await saveBlob(blob, task.filename, task);
-              finish(resolve, saved !== false);
-            } catch (error) { finish(reject, error); }
+            finish(resolve, blob);
           },
           onerror: (response) => {
             log(t('logDownloadOnerror', { status: response?.status || t('unknownValue') }), 'error');
@@ -1448,11 +1511,478 @@
     });
   }
 
+  async function downloadOriginal(task) {
+    const blob = await fetchTaskBlob(task, task.url);
+    const saved = await saveBlob(blob, task.filename, task);
+    return saved !== false;
+  }
+
+  function download(task) {
+    if (task.type === 'ugoira' && state.ugoiraMode === 'gif') return downloadUgoiraGif(task);
+    return downloadOriginal(task);
+  }
+
+  function gifColorTableSize(colorCount) {
+    let size = 2;
+    while (size < colorCount && size < 256) size <<= 1;
+    return size;
+  }
+
+  function buildGifHeader(width, height) {
+    const header = new Uint8Array(13);
+    header.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61], 0);
+    header[6] = width & 0xff;
+    header[7] = (width >> 8) & 0xff;
+    header[8] = height & 0xff;
+    header[9] = (height >> 8) & 0xff;
+    header[10] = 0x00;
+    header[11] = 0x00;
+    header[12] = 0x00;
+    return header;
+  }
+
+  function buildGifNetscapeLoop() {
+    return new Uint8Array([
+      0x21, 0xFF, 0x0B,
+      0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2E, 0x30,
+      0x03, 0x01, 0x00, 0x00, 0x00,
+    ]);
+  }
+
+  function buildGifPalette(rgba, maxColors) {
+    const limit = Math.max(1, Math.min(256, Number(maxColors) || 256));
+    const counts = new Uint32Array(32768);
+    const sumR = new Float64Array(32768);
+    const sumG = new Float64Array(32768);
+    const sumB = new Float64Array(32768);
+    const used = [];
+    for (let i = 0; i < rgba.length; i += 4) {
+      const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+      if (counts[key] === 0) used.push(key);
+      counts[key] += 1;
+      sumR[key] += r; sumG[key] += g; sumB[key] += b;
+    }
+    if (!used.length) return [{ r: 0, g: 0, b: 0 }];
+    const colors = used.map((key) => {
+      const n = counts[key];
+      return { r: sumR[key] / n, g: sumG[key] / n, b: sumB[key] / n, n };
+    });
+    if (colors.length <= limit) {
+      return colors.map((color) => ({ r: Math.round(color.r), g: Math.round(color.g), b: Math.round(color.b) }));
+    }
+    let boxes = [colors];
+    while (boxes.length < limit) {
+      let bestIndex = -1;
+      let bestScore = 0;
+      let bestChannel = 'r';
+      for (let i = 0; i < boxes.length; i += 1) {
+        const box = boxes[i];
+        if (box.length < 2) continue;
+        let rMin = 255, rMax = 0, gMin = 255, gMax = 0, bMin = 255, bMax = 0;
+        for (const color of box) {
+          if (color.r < rMin) rMin = color.r;
+          if (color.r > rMax) rMax = color.r;
+          if (color.g < gMin) gMin = color.g;
+          if (color.g > gMax) gMax = color.g;
+          if (color.b < bMin) bMin = color.b;
+          if (color.b > bMax) bMax = color.b;
+        }
+        const rRange = rMax - rMin, gRange = gMax - gMin, bRange = bMax - bMin;
+        const score = Math.max(rRange, gRange, bRange);
+        if (score > bestScore) {
+          bestScore = score;
+          bestIndex = i;
+          bestChannel = rRange >= gRange && rRange >= bRange ? 'r' : (gRange >= bRange ? 'g' : 'b');
+        }
+      }
+      if (bestIndex < 0 || bestScore <= 0) break;
+      const box = boxes[bestIndex];
+      box.sort((a, b) => a[bestChannel] - b[bestChannel]);
+      let total = 0;
+      for (const color of box) total += color.n;
+      let accumulated = 0;
+      let split = 1;
+      for (let i = 0; i < box.length - 1; i += 1) {
+        accumulated += box[i].n;
+        split = i + 1;
+        if (accumulated >= total / 2) break;
+      }
+      boxes.splice(bestIndex, 1, box.slice(0, split), box.slice(split));
+    }
+    return boxes.map((box) => {
+      let r = 0, g = 0, b = 0, n = 0;
+      for (const color of box) { r += color.r * color.n; g += color.g * color.n; b += color.b * color.n; n += color.n; }
+      return { r: Math.round(r / n), g: Math.round(g / n), b: Math.round(b / n) };
+    });
+  }
+
+  function mapFrameToPalette(rgba, palette) {
+    const cache = new Int16Array(32768);
+    cache.fill(-1);
+    const pixels = new Uint8Array(rgba.length / 4);
+    const paletteLength = palette.length;
+    for (let i = 0, p = 0; i < rgba.length; i += 4, p += 1) {
+      const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+      let index = cache[key];
+      if (index < 0) {
+        let bestDistance = Infinity;
+        index = 0;
+        for (let j = 0; j < paletteLength; j += 1) {
+          const color = palette[j];
+          const dr = r - color.r, dg = g - color.g, db = b - color.b;
+          const distance = dr * dr + dg * dg + db * db;
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            index = j;
+            if (distance === 0) break;
+          }
+        }
+        cache[key] = index;
+      }
+      pixels[p] = index;
+    }
+    return pixels;
+  }
+
+  function lzwEncodeIndices(pixels, minCodeSize) {
+    const clearCode = 1 << minCodeSize;
+    const eoiCode = clearCode + 1;
+    let codeSize = minCodeSize + 1;
+    let nextCode = eoiCode + 1;
+    let dictionary = new Map();
+    const bytes = [];
+    let bitBuffer = 0;
+    let bitCount = 0;
+    const writeCode = (code) => {
+      bitBuffer |= code << bitCount;
+      bitCount += codeSize;
+      while (bitCount >= 8) {
+        bytes.push(bitBuffer & 0xff);
+        bitBuffer >>= 8;
+        bitCount -= 8;
+      }
+    };
+    writeCode(clearCode);
+    if (pixels.length) {
+      let current = pixels[0];
+      for (let i = 1; i < pixels.length; i += 1) {
+        const pixel = pixels[i];
+        const key = (current << 8) | pixel;
+        const existing = dictionary.get(key);
+        if (existing !== undefined) {
+          current = existing;
+          continue;
+        }
+        writeCode(current);
+        if (nextCode === 4096) {
+          writeCode(clearCode);
+          dictionary = new Map();
+          nextCode = eoiCode + 1;
+          codeSize = minCodeSize + 1;
+        } else {
+          if (nextCode >= (1 << codeSize)) codeSize += 1;
+          dictionary.set(key, nextCode);
+          nextCode += 1;
+        }
+        current = pixel;
+      }
+      writeCode(current);
+    }
+    writeCode(eoiCode);
+    if (bitCount > 0) bytes.push(bitBuffer & 0xff);
+    return Uint8Array.from(bytes);
+  }
+
+  function writeGifFrameChunks(chunks, frame) {
+    const tableSize = gifColorTableSize(frame.palette.length);
+    const bits = Math.round(Math.log2(tableSize));
+    const minCodeSize = Math.max(2, bits);
+    const delayCs = Math.max(0, Math.min(65535, Math.round((Number(frame.delay) || 0) / 10)));
+    chunks.push(new Uint8Array([
+      0x21, 0xF9, 0x04, 0x04,
+      delayCs & 0xff, (delayCs >> 8) & 0xff,
+      0x00, 0x00,
+    ]));
+    const descriptor = new Uint8Array(10);
+    descriptor[0] = 0x2C;
+    descriptor[5] = frame.width & 0xff;
+    descriptor[6] = (frame.width >> 8) & 0xff;
+    descriptor[7] = frame.height & 0xff;
+    descriptor[8] = (frame.height >> 8) & 0xff;
+    descriptor[9] = 0x80 | (bits - 1);
+    chunks.push(descriptor);
+    const table = new Uint8Array(tableSize * 3);
+    for (let i = 0; i < tableSize; i += 1) {
+      const color = frame.palette[i] || frame.palette[0] || { r: 0, g: 0, b: 0 };
+      table[i * 3] = color.r;
+      table[i * 3 + 1] = color.g;
+      table[i * 3 + 2] = color.b;
+    }
+    chunks.push(table);
+    chunks.push(new Uint8Array([minCodeSize]));
+    const encoded = lzwEncodeIndices(frame.indices, minCodeSize);
+    for (let offset = 0; offset < encoded.length; offset += 255) {
+      const size = Math.min(255, encoded.length - offset);
+      const block = new Uint8Array(size + 1);
+      block[0] = size;
+      block.set(encoded.subarray(offset, offset + size), 1);
+      chunks.push(block);
+    }
+    chunks.push(new Uint8Array([0x00]));
+  }
+
+  function readZipDirectory(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const view = new DataView(buffer);
+    if (bytes.length < 22) throw new Error(t('errorUgoiraBadZip', { detail: 'too small' }));
+    const minPos = Math.max(0, bytes.length - 22 - 65535);
+    let eocd = -1;
+    for (let i = bytes.length - 22; i >= minPos; i -= 1) {
+      if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error(t('errorUgoiraBadZip', { detail: 'EOCD' }));
+    const totalEntries = view.getUint16(eocd + 10, true);
+    const cdSize = view.getUint32(eocd + 12, true);
+    const cdOffset = view.getUint32(eocd + 16, true);
+    if (cdOffset + cdSize > bytes.length) throw new Error(t('errorUgoiraBadZip', { detail: 'central directory' }));
+    const decoder = new TextDecoder('utf-8');
+    const entries = new Map();
+    let pos = cdOffset;
+    for (let i = 0; i < totalEntries; i += 1) {
+      if (pos + 46 > bytes.length || view.getUint32(pos, true) !== 0x02014b50) {
+        throw new Error(t('errorUgoiraBadZip', { detail: 'entry ' + (i + 1) }));
+      }
+      const method = view.getUint16(pos + 10, true);
+      const compressedSize = view.getUint32(pos + 20, true);
+      const uncompressedSize = view.getUint32(pos + 24, true);
+      const nameLength = view.getUint16(pos + 28, true);
+      const extraLength = view.getUint16(pos + 30, true);
+      const commentLength = view.getUint16(pos + 32, true);
+      const localOffset = view.getUint32(pos + 42, true);
+      if (pos + 46 + nameLength > bytes.length) throw new Error(t('errorUgoiraBadZip', { detail: 'name' }));
+      const name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLength));
+      entries.set(name, { name, method, compressedSize, uncompressedSize, localOffset });
+      pos += 46 + nameLength + extraLength + commentLength;
+    }
+    return entries;
+  }
+
+  function resolveUgoiraZipEntry(entries, file) {
+    const name = String(file || '');
+    if (!name) return null;
+    if (entries.has(name)) return entries.get(name);
+    const base = name.split('/').pop();
+    for (const entry of entries.values()) {
+      if (entry.name.split('/').pop() === base) return entry;
+    }
+    return null;
+  }
+
+  async function extractZipEntryData(buffer, entry) {
+    const bytes = new Uint8Array(buffer);
+    const view = new DataView(buffer);
+    const offset = entry.localOffset;
+    if (offset + 30 > bytes.length || view.getUint32(offset, true) !== 0x04034b50) {
+      throw new Error(t('errorUgoiraBadZip', { detail: entry.name }));
+    }
+    const nameLength = view.getUint16(offset + 26, true);
+    const extraLength = view.getUint16(offset + 28, true);
+    const start = offset + 30 + nameLength + extraLength;
+    const end = start + entry.compressedSize;
+    if (end > bytes.length) throw new Error(t('errorUgoiraBadZip', { detail: entry.name }));
+    const raw = bytes.subarray(start, end);
+    if (entry.method === 0) return raw;
+    if (entry.method === 8) {
+      if (typeof DecompressionStream !== 'function') throw new Error(t('errorUgoiraDeflateUnavailable'));
+      let stream;
+      try {
+        stream = new DecompressionStream('deflate-raw');
+      } catch (error) {
+        throw new Error(t('errorUgoiraDeflateUnavailable'));
+      }
+      try {
+        const decompressed = await new Response(new Blob([raw]).stream().pipeThrough(stream)).arrayBuffer();
+        return new Uint8Array(decompressed);
+      } catch (error) {
+        throw new Error(t('errorUgoiraBadZip', { detail: entry.name }));
+      }
+    }
+    throw new Error(t('errorUgoiraUnsupportedMethod', { method: entry.method }));
+  }
+
+  async function decodeUgoiraFrameToRgba(bytes, fileName, maxSize) {
+    if (typeof createImageBitmap !== 'function') throw new Error(t('errorUgoiraDecodeFailed', { detail: 'createImageBitmap unavailable' }));
+    const lower = String(fileName || '').toLowerCase();
+    const mime = lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : lower.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(new Blob([bytes], { type: mime }));
+    } catch (error) {
+      throw new Error(t('errorUgoiraDecodeFailed', { detail: error?.message || String(error) }));
+    }
+    try {
+      let width = bitmap.width;
+      let height = bitmap.height;
+      if (!(width > 0 && height > 0)) throw new Error('invalid dimensions');
+      const limit = Math.max(0, Number(maxSize) || 0);
+      if (limit > 0 && (width > limit || height > limit)) {
+        const scale = Math.min(limit / width, limit / height);
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
+      }
+      let canvas;
+      if (typeof OffscreenCanvas === 'function') {
+        canvas = new OffscreenCanvas(width, height);
+      } else {
+        canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+      }
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) throw new Error('canvas unavailable');
+      context.drawImage(bitmap, 0, 0, width, height);
+      const imageData = context.getImageData(0, 0, width, height);
+      return { rgba: imageData.data, width, height };
+    } catch (error) {
+      throw new Error(t('errorUgoiraDecodeFailed', { detail: error?.message || String(error) }));
+    } finally {
+      bitmap.close?.();
+    }
+  }
+
+  async function convertUgoiraZipToGif(zipBlob, frames, options = {}) {
+    const maxSize = Math.max(0, Number(options.maxSize) || 0);
+    const checkCancelled = typeof options.checkCancelled === 'function' ? options.checkCancelled : () => {};
+    const onFrame = typeof options.onFrame === 'function' ? options.onFrame : () => {};
+    let buffer;
+    try {
+      buffer = await zipBlob.arrayBuffer();
+    } catch (error) {
+      throw new Error(t('errorUgoiraBadZip', { detail: error?.message || String(error) }));
+    }
+    const entries = readZipDirectory(buffer);
+    const frameEntries = frames.map((frame) => {
+      const entry = resolveUgoiraZipEntry(entries, frame.file);
+      if (!entry) throw new Error(t('errorUgoiraBadZip', { detail: frame.file }));
+      return entry;
+    });
+    const chunks = [];
+    let screenWritten = false;
+    for (let index = 0; index < frameEntries.length; index += 1) {
+      checkCancelled();
+      const entry = frameEntries[index];
+      const raw = await extractZipEntryData(buffer, entry);
+      checkCancelled();
+      const decoded = await decodeUgoiraFrameToRgba(raw, entry.name, maxSize);
+      checkCancelled();
+      let palette;
+      let indices;
+      try {
+        palette = buildGifPalette(decoded.rgba, UGOIRA_GIF_MAX_COLORS);
+        indices = mapFrameToPalette(decoded.rgba, palette);
+      } catch (error) {
+        throw new Error(t('errorUgoiraEncodeFailed', { detail: error?.message || String(error) }));
+      }
+      if (!screenWritten) {
+        chunks.push(buildGifHeader(decoded.width, decoded.height), buildGifNetscapeLoop());
+        screenWritten = true;
+      }
+      try {
+        writeGifFrameChunks(chunks, { indices, palette, width: decoded.width, height: decoded.height, delay: frames[index].delay });
+      } catch (error) {
+        throw new Error(t('errorUgoiraEncodeFailed', { detail: error?.message || String(error) }));
+      }
+      onFrame(index + 1, frameEntries.length);
+      await sleep(0);
+    }
+    checkCancelled();
+    chunks.push(new Uint8Array([0x3B]));
+    return new Blob(chunks, { type: 'image/gif' });
+  }
+
+  async function downloadUgoiraGif(task) {
+    const item = task.reviewItem;
+    let meta;
+    try {
+      meta = await pixivJson('/ajax/illust/' + encodeURIComponent(task.id) + '/ugoira_meta', t('artworkUgoiraMeta'), { attempts: 2, silent: true });
+    } catch (error) {
+      throw new Error(t('errorUgoiraMetaFailed', { reason: error?.message || String(error) }));
+    }
+    const frames = normalizeUgoiraFrames(meta?.frames);
+    if (!frames.length) throw new Error(t('errorUgoiraMetaMissing'));
+    const zipUrl = String(meta?.originalSrc || meta?.src || '') || task.url;
+    const totalMs = frames.reduce((sum, frame) => sum + frame.delay, 0);
+    if (item) { item.frameCount = frames.length; item.totalMs = totalMs; }
+    log(t('logUgoiraGifStart', { id: task.id, frames: frames.length }), 'info');
+    const zipBlob = await fetchTaskBlob(task, zipUrl);
+    if (task.cancelled) throw new Error(t('errorTaskCancelled'));
+    let abortError = null;
+    const conversionAbort = () => {
+      if (task.cancelled) return false;
+      task.cancelled = true;
+      abortError = new Error(t('errorTaskCancelled'));
+      log(t('logTaskCancelled', { name: task.filename }), 'warning');
+      return true;
+    };
+    task.abort = conversionAbort;
+    const checkCancelled = () => {
+      if (!task.cancelled) return;
+      throw abortError || new Error(t('errorTaskCancelled'));
+    };
+    try {
+      const gifName = formatFilename(task, 'gif');
+      task.filename = gifName;
+      task.extension = 'gif';
+      if (item) {
+        item.filename = gifName;
+        item.extension = 'gif';
+        item.progressLabel = u('statusConvertingGif', { current: 0, total: frames.length });
+        item.progressLoaded = 0;
+        item.progressTotal = frames.length;
+        scheduleReviewPersist();
+        uiRenderReviewList();
+      }
+      const gifBlob = await convertUgoiraZipToGif(zipBlob, frames, {
+        maxSize: state.ugoiraGifMaxSize,
+        checkCancelled,
+        onFrame: (current, total) => {
+          if (!item) return;
+          const label = u('statusConvertingGif', { current, total });
+          item.progressLabel = label;
+          item.progressLoaded = current;
+          item.progressTotal = total;
+          const pct = total > 0 ? Math.round(current / total * 100) : 0;
+          if (item.progressFillElement) {
+            item.progressFillElement.style.width = pct + '%';
+            const bar = item.progressFillElement.parentElement;
+            if (bar) {
+              bar.setAttribute('aria-valuenow', String(pct));
+              bar.setAttribute('aria-valuetext', label);
+            }
+          }
+          if (item.progressStatusElement) {
+            item.progressStatusElement.setAttribute('aria-label', label);
+            item.progressStatusElement.title = label;
+          }
+        },
+      });
+      checkCancelled();
+      log(t('logUgoiraGifDone', { name: gifName, frames: frames.length, kb: (gifBlob.size / 1024).toFixed(1) }), 'info');
+      if (item) { item.progressLabel = null; item.originalSize = gifBlob.size; scheduleReviewPersist(); }
+      const saved = await saveBlob(gifBlob, gifName, task);
+      return saved !== false;
+    } finally {
+      if (task.abort === conversionAbort) task.abort = null;
+    }
+  }
+
   async function runTask(task) {
     try {
       if (task.reviewItem) {
         task.reviewItem.status = 'downloading';
-        task.reviewItem.progressLoaded = 0; task.reviewItem.progressTotal = 0; task.reviewItem.lastError = null;
+        task.reviewItem.progressLoaded = 0; task.reviewItem.progressTotal = 0; task.reviewItem.progressLabel = null; task.reviewItem.lastError = null;
         scheduleReviewPersist();
       }
       const saved = await download(task);
@@ -1462,6 +1992,7 @@
           task.reviewItem.status = 'saved';
           task.reviewItem.selected = false;
           task.reviewItem.lastError = null;
+          task.reviewItem.progressLabel = null;
           recordArtworkSaved(task.reviewItem);
           scheduleReviewPersist();
         }
@@ -1472,6 +2003,7 @@
         if (task.reviewItem) {
           task.reviewItem.status = 'pending';
           task.reviewItem.selected = true;
+          task.reviewItem.progressLabel = null;
           if (!task.reviewItem.lastError) task.reviewItem.lastError = t('errorBrowserSaveNotTriggered');
           scheduleReviewPersist();
         }
@@ -1483,6 +2015,7 @@
           task.reviewItem.status = 'pending';
           task.reviewItem.selected = true;
           task.reviewItem.progressLoaded = 0; task.reviewItem.progressTotal = 0;
+          task.reviewItem.progressLabel = null;
           task.reviewItem.lastError = null;
           scheduleReviewPersist();
         }
@@ -1492,6 +2025,7 @@
       if (task.reviewItem) {
         task.reviewItem.status = 'pending';
         task.reviewItem.selected = true;
+        task.reviewItem.progressLabel = null;
         task.reviewItem.lastError = error?.message || String(error);
         scheduleReviewPersist();
       }
@@ -3690,6 +4224,18 @@ code,
 
 .settings-panel #ui-setting-auto-collect-limit {
   width: 112px;
+}
+
+.settings-panel #ui-setting-ugoira-mode {
+  width: 172px;
+}
+
+.settings-panel #ui-setting-ugoira-gif-max-size {
+  width: 112px;
+}
+
+.settings-panel .settings-group .template-preview {
+  margin-top: 2px;
 }
 
 .settings-panel .setting-field .text-input {
@@ -6258,6 +6804,31 @@ code,
       autoCollectLimitAria: '自动滚动收集上限（作品数量）',
       autoCollectLimitOption: '{n} 个作品',
       autoCollectLimitHelp: '自动滚动收集最多加入的作品数量，达到上限后自动停止。',
+      settingsGroupUgoira: '动图（Ugoira）',
+      ugoiraMode: '动图处理方式',
+      ugoiraModeAria: '动图处理方式（下载原图 ZIP 或转换为 GIF）',
+      ugoiraModeZip: '下载原图 ZIP',
+      ugoiraModeGif: '转换为 GIF',
+      ugoiraModeHelp: '下载动图时保存原始 ZIP 压缩包，或转换为可播放的 GIF 动图。',
+      ugoiraGifMaxSize: 'GIF 最大边长',
+      ugoiraGifMaxSizeAria: 'GIF 最大边长（像素）',
+      ugoiraGifMaxSizeOriginal: '原尺寸',
+      ugoiraGifMaxSizeOption: '{n} px',
+      ugoiraGifMaxSizeHelp: '转换为 GIF 时，超过该边长的画面会等比缩小；选择「原尺寸」保持原分辨率。',
+      ugoiraFilenamePreview: '文件名预览',
+      statusConvertingGif: '转换 GIF {current}/{total}',
+      artworkUgoiraMeta: '动图信息',
+      logUgoiraModeSet: '[动图] 处理方式已设为：{mode}。',
+      logUgoiraGifMaxSizeSet: '[动图] GIF 最大边长已设为：{size}。',
+      logUgoiraGifStart: '[动图] 开始将作品 {id} 转换为 GIF（{frames} 帧）。',
+      logUgoiraGifDone: '[动图] GIF 转换完成：{name}（{frames} 帧，{kb} KB）。',
+      errorUgoiraMetaFailed: '获取动图信息失败：{reason}',
+      errorUgoiraMetaMissing: '动图信息缺少帧数据，无法转换为 GIF',
+      errorUgoiraBadZip: '动图 ZIP 数据损坏或缺少帧文件：{detail}',
+      errorUgoiraUnsupportedMethod: '不支持的 ZIP 压缩方式（方法 {method}）',
+      errorUgoiraDeflateUnavailable: '当前环境不支持 deflate-raw 解压，无法转换为 GIF',
+      errorUgoiraDecodeFailed: 'GIF 帧解码失败：{detail}',
+      errorUgoiraEncodeFailed: 'GIF 编码失败：{detail}',
       logAutoCollectStart: '[自动滚动收集] 开始收集当前页面作品（上限 {limit} 个）。',
       logAutoCollectRound: '[自动滚动收集] 第 {round} 轮：新增 {added} 个，共 {total} 个。',
       logAutoCollectStopLimit: '[自动滚动收集] 已达到上限 {limit} 个，停止收集。',
@@ -6629,6 +7200,31 @@ code,
       autoCollectLimitAria: '自動捲動收集上限（作品數量）',
       autoCollectLimitOption: '{n} 個作品',
       autoCollectLimitHelp: '自動捲動收集最多加入的作品數量，達到上限後自動停止。',
+      settingsGroupUgoira: '動圖（Ugoira）',
+      ugoiraMode: '動圖處理方式',
+      ugoiraModeAria: '動圖處理方式（下載原圖 ZIP 或轉換為 GIF）',
+      ugoiraModeZip: '下載原圖 ZIP',
+      ugoiraModeGif: '轉換為 GIF',
+      ugoiraModeHelp: '下載動圖時儲存原始 ZIP 壓縮檔，或轉換為可播放的 GIF 動圖。',
+      ugoiraGifMaxSize: 'GIF 最大邊長',
+      ugoiraGifMaxSizeAria: 'GIF 最大邊長（像素）',
+      ugoiraGifMaxSizeOriginal: '原尺寸',
+      ugoiraGifMaxSizeOption: '{n} px',
+      ugoiraGifMaxSizeHelp: '轉換為 GIF 時，超過該邊長的畫面會等比縮小；選擇「原尺寸」維持原解析度。',
+      ugoiraFilenamePreview: '檔名預覽',
+      statusConvertingGif: '轉換 GIF {current}/{total}',
+      artworkUgoiraMeta: '動圖資訊',
+      logUgoiraModeSet: '[動圖] 處理方式已設為：{mode}。',
+      logUgoiraGifMaxSizeSet: '[動圖] GIF 最大邊長已設為：{size}。',
+      logUgoiraGifStart: '[動圖] 開始將作品 {id} 轉換為 GIF（{frames} 幀）。',
+      logUgoiraGifDone: '[動圖] GIF 轉換完成：{name}（{frames} 幀，{kb} KB）。',
+      errorUgoiraMetaFailed: '取得動圖資訊失敗：{reason}',
+      errorUgoiraMetaMissing: '動圖資訊缺少影格資料，無法轉換為 GIF',
+      errorUgoiraBadZip: '動圖 ZIP 資料損毀或缺少影格檔案：{detail}',
+      errorUgoiraUnsupportedMethod: '不支援的 ZIP 壓縮方式（方法 {method}）',
+      errorUgoiraDeflateUnavailable: '目前環境不支援 deflate-raw 解壓縮，無法轉換為 GIF',
+      errorUgoiraDecodeFailed: 'GIF 影格解碼失敗：{detail}',
+      errorUgoiraEncodeFailed: 'GIF 編碼失敗：{detail}',
       logAutoCollectStart: '[自動捲動收集] 開始收集目前頁面作品（上限 {limit} 個）。',
       logAutoCollectRound: '[自動捲動收集] 第 {round} 輪：新增 {added} 個，共 {total} 個。',
       logAutoCollectStopLimit: '[自動捲動收集] 已達到上限 {limit} 個，停止收集。',
@@ -7000,6 +7596,31 @@ code,
       autoCollectLimitAria: '自動スクロール収集の上限（作品数）',
       autoCollectLimitOption: '{n} 件',
       autoCollectLimitHelp: '自動スクロール収集で追加する作品数の上限です。上限に達すると自動的に停止します。',
+      settingsGroupUgoira: '動画（Ugoira）',
+      ugoiraMode: '動画の処理方法',
+      ugoiraModeAria: '動画の処理方法（元の ZIP を保存、または GIF に変換）',
+      ugoiraModeZip: '元の ZIP を保存',
+      ugoiraModeGif: 'GIF に変換',
+      ugoiraModeHelp: '動画をダウンロードするとき、元の ZIP を保存するか、再生できる GIF に変換します。',
+      ugoiraGifMaxSize: 'GIF の最大辺',
+      ugoiraGifMaxSizeAria: 'GIF の最大辺（ピクセル）',
+      ugoiraGifMaxSizeOriginal: '元のサイズ',
+      ugoiraGifMaxSizeOption: '{n} px',
+      ugoiraGifMaxSizeHelp: 'GIF に変換するとき、最大辺を超える画像は縦横比を保って縮小されます。「元のサイズ」では解像度を維持します。',
+      ugoiraFilenamePreview: 'ファイル名のプレビュー',
+      statusConvertingGif: 'GIF に変換中 {current}/{total}',
+      artworkUgoiraMeta: '動画情報',
+      logUgoiraModeSet: '[動画] 処理方法を設定しました：{mode}。',
+      logUgoiraGifMaxSizeSet: '[動画] GIF の最大辺を設定しました：{size}。',
+      logUgoiraGifStart: '[動画] 作品 {id} の GIF 変換を開始します（{frames} フレーム）。',
+      logUgoiraGifDone: '[動画] GIF 変換が完了しました：{name}（{frames} フレーム、{kb} KB）。',
+      errorUgoiraMetaFailed: '動画情報の取得に失敗しました：{reason}',
+      errorUgoiraMetaMissing: '動画情報にフレームデータがないため、GIF に変換できません',
+      errorUgoiraBadZip: '動画 ZIP のデータが破損しているか、フレームファイルがありません：{detail}',
+      errorUgoiraUnsupportedMethod: '未対応の ZIP 圧縮方式です（方法 {method}）',
+      errorUgoiraDeflateUnavailable: 'この環境では deflate-raw 解凍が利用できないため、GIF に変換できません',
+      errorUgoiraDecodeFailed: 'GIF フレームのデコードに失敗しました：{detail}',
+      errorUgoiraEncodeFailed: 'GIF エンコードに失敗しました：{detail}',
       logAutoCollectStart: '[自動スクロール収集] 現在のページの作品収集を開始します（上限 {limit} 件）。',
       logAutoCollectRound: '[自動スクロール収集] {round} 回目：新規 {added} 件、合計 {total} 件。',
       logAutoCollectStopLimit: '[自動スクロール収集] 上限 {limit} 件に達したため停止しました。',
@@ -7371,6 +7992,31 @@ code,
       autoCollectLimitAria: 'Auto-scroll collect limit (number of works)',
       autoCollectLimitOption: '{n} works',
       autoCollectLimitHelp: 'Maximum number of works auto-scroll collect will add. Collecting stops automatically at the limit.',
+      settingsGroupUgoira: 'Ugoira',
+      ugoiraMode: 'Ugoira handling',
+      ugoiraModeAria: 'Ugoira handling (download original ZIP or convert to GIF)',
+      ugoiraModeZip: 'Download original ZIP',
+      ugoiraModeGif: 'Convert to GIF',
+      ugoiraModeHelp: 'Save the original ZIP archive when downloading Ugoira, or convert it to a playable GIF.',
+      ugoiraGifMaxSize: 'GIF max dimension',
+      ugoiraGifMaxSizeAria: 'GIF max dimension (pixels)',
+      ugoiraGifMaxSizeOriginal: 'Original size',
+      ugoiraGifMaxSizeOption: '{n} px',
+      ugoiraGifMaxSizeHelp: 'When converting to GIF, frames larger than this dimension are scaled down proportionally. Choose "Original size" to keep the original resolution.',
+      ugoiraFilenamePreview: 'Filename preview',
+      statusConvertingGif: 'Converting GIF {current}/{total}',
+      artworkUgoiraMeta: 'Ugoira metadata',
+      logUgoiraModeSet: '[Ugoira] Handling set to: {mode}.',
+      logUgoiraGifMaxSizeSet: '[Ugoira] GIF max dimension set to: {size}.',
+      logUgoiraGifStart: '[Ugoira] Converting artwork {id} to GIF ({frames} frames).',
+      logUgoiraGifDone: '[Ugoira] GIF conversion complete: {name} ({frames} frames, {kb} KB).',
+      errorUgoiraMetaFailed: 'Failed to fetch Ugoira metadata: {reason}',
+      errorUgoiraMetaMissing: 'Ugoira metadata has no frame data; cannot convert to GIF',
+      errorUgoiraBadZip: 'Ugoira ZIP data is corrupt or a frame file is missing: {detail}',
+      errorUgoiraUnsupportedMethod: 'Unsupported ZIP compression method ({method})',
+      errorUgoiraDeflateUnavailable: 'This environment does not support deflate-raw decompression, so GIF conversion is unavailable',
+      errorUgoiraDecodeFailed: 'Failed to decode GIF frame: {detail}',
+      errorUgoiraEncodeFailed: 'Failed to encode GIF: {detail}',
       logAutoCollectStart: '[Auto-scroll collect] Started collecting works on this page (limit {limit}).',
       logAutoCollectRound: '[Auto-scroll collect] Round {round}: {added} new, {total} total.',
       logAutoCollectStopLimit: '[Auto-scroll collect] Reached the limit of {limit} works; stopped collecting.',
@@ -7707,6 +8353,29 @@ code,
                 </div>
               </section>
               <section class="settings-group">
+                <h3 class="settings-group-title">${uiEsc(u('settingsGroupUgoira'))}</h3>
+                <div class="setting-field">
+                  <div class="setting-field-top">
+                    <label for="ui-setting-ugoira-mode">${uiEsc(u('ugoiraMode'))}</label>
+                    <select class="select-control" id="ui-setting-ugoira-mode" data-setting="ugoiraMode" aria-label="${uiEsc(u('ugoiraModeAria'))}" aria-describedby="ui-ugoira-mode-help">
+                      <option value="zip">${uiEsc(u('ugoiraModeZip'))}</option>
+                      <option value="gif">${uiEsc(u('ugoiraModeGif'))}</option>
+                    </select>
+                  </div>
+                  <p class="helper" id="ui-ugoira-mode-help">${uiEsc(u('ugoiraModeHelp'))}</p>
+                </div>
+                <div class="setting-field">
+                  <div class="setting-field-top">
+                    <label for="ui-setting-ugoira-gif-max-size">${uiEsc(u('ugoiraGifMaxSize'))}</label>
+                    <select class="select-control" id="ui-setting-ugoira-gif-max-size" data-setting="ugoiraGifMaxSize" aria-label="${uiEsc(u('ugoiraGifMaxSizeAria'))}" aria-describedby="ui-ugoira-gif-max-size-help">
+                      ${UGOIRA_GIF_MAX_SIZES.map((size) => `<option value="${size}">${uiEsc(size > 0 ? u('ugoiraGifMaxSizeOption', { n: size }) : u('ugoiraGifMaxSizeOriginal'))}</option>`).join('')}
+                    </select>
+                  </div>
+                  <p class="helper" id="ui-ugoira-gif-max-size-help">${uiEsc(u('ugoiraGifMaxSizeHelp'))}</p>
+                </div>
+                <p class="helper template-preview"><span>${uiEsc(u('ugoiraFilenamePreview'))}</span><code id="ui-ugoira-preview"></code></p>
+              </section>
+              <section class="settings-group">
                 <h3 class="settings-group-title">${uiEsc(u('settingsGroupNaming'))}</h3>
                 <div class="setting-field">
                   <label for="ui-setting-template-single">${uiEsc(u('filenameTemplateSingle'))}</label>
@@ -7956,6 +8625,9 @@ code,
       concurrencyHelp: get('ui-concurrency-help'),
       skipDownloadedCheck: get('ui-setting-skip-downloaded'),
       autoCollectLimitSelect: get('ui-setting-auto-collect-limit'),
+      ugoiraModeSelect: get('ui-setting-ugoira-mode'),
+      ugoiraGifMaxSizeSelect: get('ui-setting-ugoira-gif-max-size'),
+      ugoiraPreview: get('ui-ugoira-preview'),
       historyCount: get('ui-history-count'),
       clearHistoryBtn: get('ui-clear-history-btn'),
       templateSingleInput: get('ui-setting-template-single'),
@@ -8201,6 +8873,7 @@ code,
   function uiUpdateTemplatePreviews() {
     if (ui.templatePreviewSingle) ui.templatePreviewSingle.textContent = templatePreviewName('single');
     if (ui.templatePreviewMulti) ui.templatePreviewMulti.textContent = templatePreviewName('multi');
+    if (ui.ugoiraPreview) ui.ugoiraPreview.textContent = ugoiraPreviewName();
   }
 
   function uiSyncControls() {
@@ -8210,6 +8883,8 @@ code,
     ui.autoDownloadOnLikeCheck.checked = state.autoDownloadOnLike;
     if (ui.skipDownloadedCheck) ui.skipDownloadedCheck.checked = state.skipDownloaded;
     if (ui.autoCollectLimitSelect) ui.autoCollectLimitSelect.value = String(state.autoCollectLimit);
+    if (ui.ugoiraModeSelect) ui.ugoiraModeSelect.value = state.ugoiraMode;
+    if (ui.ugoiraGifMaxSizeSelect) ui.ugoiraGifMaxSizeSelect.value = String(state.ugoiraGifMaxSize);
     ui.concurrencySelect.value = String(state.maxConcurrent);
     if (ui.concurrencyHelp) ui.concurrencyHelp.textContent = uiConcurrencyHelpText();
     uiSyncHistoryInfo();
@@ -8447,6 +9122,9 @@ code,
       return { text: u('statusSaved'), cls: 'is-saved', icon: 'circleCheck' };
     }
     if (item.status === 'downloading') {
+      if (item.progressLabel) {
+        return { text: item.progressLabel, cls: 'is-active', icon: 'loader', spin: true };
+      }
       if (item.progressTotal > 0) {
         const p = Math.min(100, Math.round((item.progressLoaded || 0) / item.progressTotal * 100));
         return { text: u('statusDownloading', { p }), cls: 'is-active', icon: 'loader', spin: true };
@@ -8735,6 +9413,7 @@ code,
   function uiCardSignature(item) {
     return [
       item.selected ? 1 : 0, item.status || '', item.progressLoaded || 0, item.progressTotal || 0,
+      item.progressLabel || '',
       item.lastError || '', item.filename || '', item.width || 0, item.height || 0,
       item.originalSize || 0, item.bookmarkError || '', item.title || '', item.artist || '',
       item.id || '', item.page || 0, item.pageCount || 0, item.contentRating ?? '',
@@ -10793,6 +11472,21 @@ code,
       if (ui.autoCollectLimitSelect) ui.autoCollectLimitSelect.value = String(state.autoCollectLimit);
       persistSettings();
       log(t('logAutoCollectLimitSet', { n: state.autoCollectLimit }), 'info');
+    } else if (setting === 'ugoiraMode') {
+      const next = UGOIRA_MODES.includes(target.value) ? target.value : DEFAULT_UGOIRA_MODE;
+      state.ugoiraMode = next;
+      if (ui.ugoiraModeSelect) ui.ugoiraModeSelect.value = next;
+      persistSettings();
+      refreshQueuedFilenames();
+      uiUpdateTemplatePreviews();
+      log(t('logUgoiraModeSet', { mode: next === 'gif' ? u('ugoiraModeGif') : u('ugoiraModeZip') }), 'info');
+      uiRefreshFromState();
+    } else if (setting === 'ugoiraGifMaxSize') {
+      const next = Number(target.value);
+      state.ugoiraGifMaxSize = UGOIRA_GIF_MAX_SIZES.includes(next) ? next : DEFAULT_UGOIRA_GIF_MAX_SIZE;
+      if (ui.ugoiraGifMaxSizeSelect) ui.ugoiraGifMaxSizeSelect.value = String(state.ugoiraGifMaxSize);
+      persistSettings();
+      log(t('logUgoiraGifMaxSizeSet', { size: state.ugoiraGifMaxSize > 0 ? state.ugoiraGifMaxSize + ' px' : u('ugoiraGifMaxSizeOriginal') }), 'info');
     } else if (setting === 'maxConcurrent') {
       state.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT_LIMIT, Number(target.value) || DEFAULT_CONCURRENT));
       persistSettings();
