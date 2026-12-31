@@ -44,6 +44,7 @@
   const REVIEW_PERSIST_DEBOUNCE_MS = 400;
   const REVIEW_SORT_VALUES = ['added-desc', 'added-asc', 'artist', 'id', 'page', 'filename'];
   const REVIEW_FILTER_VALUES = ['all', 'pending', 'saved'];
+  const REVIEW_VIEW_VALUES = ['flat', 'grouped'];
   const REVIEW_SCOPE_VALUES = ['title', 'artist', 'id', 'tags', 'filename'];
   const REVIEW_TYPE_VALUES = ['illustration', 'manga', 'ugoira'];
   const REVIEW_RATING_VALUES = [0, 1, 2];
@@ -56,7 +57,7 @@
     seen: new Set(), reading: new Set(), reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
     autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false,
     log: null, language: LANGUAGE, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
-    reviewFilter: 'all', reviewSort: 'added-desc',
+    reviewFilter: 'all', reviewSort: 'added-desc', reviewView: 'flat',
     pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null,
     pickerTypeCache: new Map(), pickerTypePending: new Set(),
     pickerBadge: null, pickerHint: null, pickerHintTimer: null, pickerHoverTimer: null, pickerRefreshTimer: null,
@@ -85,6 +86,7 @@
   if (typeof savedSettings.autoDownloadOnLike === 'boolean') state.autoDownloadOnLike = savedSettings.autoDownloadOnLike;
   if (REVIEW_FILTER_VALUES.includes(savedSettings.reviewFilter)) state.reviewFilter = savedSettings.reviewFilter;
   if (REVIEW_SORT_VALUES.includes(savedSettings.reviewSort)) state.reviewSort = savedSettings.reviewSort;
+  if (REVIEW_VIEW_VALUES.includes(savedSettings.reviewView)) state.reviewView = savedSettings.reviewView;
   if (savedSettings.reviewAdvancedFilters !== undefined) state.reviewAdvancedFilters = normalizeReviewAdvancedFilters(savedSettings.reviewAdvancedFilters);
   function persistSettings() {
     try {
@@ -95,6 +97,7 @@
         autoDownloadOnLike: state.autoDownloadOnLike,
         reviewFilter: state.reviewFilter,
         reviewSort: state.reviewSort,
+        reviewView: state.reviewView,
         reviewAdvancedFilters: state.reviewAdvancedFilters,
       }));
     } catch { /* storage may be unavailable */ }
@@ -3640,6 +3643,65 @@ code,
   color: var(--on-accent);
 }
 
+.view-controls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-inset);
+}
+
+.view-toggle .segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.view-toggle .segment .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.view-toggle .segment:hover:not([aria-pressed="true"]) {
+  color: var(--text);
+}
+
+.view-toggle .segment[aria-pressed="true"] {
+  background: var(--bg-window);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.view-toggle .segment:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.expand-all-btn {
+  height: 28px;
+}
+
 .filter-summary {
   display: flex;
   align-items: center;
@@ -3739,6 +3801,193 @@ code,
   grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
   gap: 14px 12px;
   align-items: start;
+}
+
+.art-group {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-window);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.art-group:hover {
+  border-color: var(--border-strong);
+}
+
+.group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.group-toggle:hover {
+  background: var(--bg-hover);
+}
+
+.group-toggle:active {
+  background: var(--bg-active);
+}
+
+.group-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.group-cover {
+  display: block;
+  flex: none;
+  width: 54px;
+  height: 54px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--thumb-bg);
+}
+
+.group-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.group-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.group-title {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.group-author {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-pages-count {
+  flex: none;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.group-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  color: var(--text-2);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.group-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.group-chip .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.9;
+}
+
+.group-chip.is-saved {
+  color: var(--success);
+}
+
+.group-chip.is-active {
+  color: var(--accent);
+}
+
+.group-chip.is-error {
+  color: var(--danger);
+}
+
+.group-chip.is-warning {
+  color: var(--warning);
+}
+
+.group-selected {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.group-selected.is-active {
+  color: var(--accent);
+}
+
+.group-selected .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.9;
+}
+
+.group-chevron {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  transition: transform 140ms ease;
+}
+
+.group-chevron .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.art-group.is-expanded .group-chevron {
+  transform: rotate(90deg);
+}
+
+.group-pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  gap: 12px;
+  align-items: start;
+  padding: 10px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .art-card {
@@ -4770,6 +5019,10 @@ code,
   .thumb-grid {
     grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
   }
+
+  .group-pages {
+    grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+  }
 }
 
 @container pud-manager (max-width: 760px) {
@@ -4829,6 +5082,11 @@ code,
     gap: 12px 10px;
   }
 
+  .group-pages {
+    gap: 10px;
+    padding: 8px;
+  }
+
   .manager-footer {
     align-items: stretch;
     padding: 9px 11px 10px;
@@ -4863,6 +5121,16 @@ code,
   .thumb-grid {
     grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
     gap: 10px 8px;
+  }
+
+  .group-pages {
+    grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
+    gap: 10px 8px;
+  }
+
+  .group-cover {
+    width: 44px;
+    height: 44px;
   }
 
   .card-title {
@@ -5032,6 +5300,8 @@ code,
     minus: '<path d="M5 12h14"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     rotateCcw: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>',
+    layoutGrid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/>',
+    layers: '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>',
   };
 
   const I18N = {
@@ -5116,6 +5386,22 @@ code,
       legendDownloading: '获取中',
       legendSaved: '已保存',
       legendError: '失败',
+      viewModeAria: '视图模式',
+      viewFlat: '平铺',
+      viewGrouped: '按作品分组',
+      viewFlatAria: '平铺视图',
+      viewGroupedAria: '按作品分组视图',
+      expandAll: '全部展开',
+      collapseAll: '全部收起',
+      expandGroupAria: '展开作品：{title}',
+      collapseGroupAria: '收起作品：{title}',
+      groupPagesCount: '共 {total} 页',
+      groupPagesFiltered: '匹配 {visible} / 共 {total} 页',
+      groupSummarySaved: '已保存 {n}',
+      groupSummaryActive: '获取中 {n}',
+      groupSummaryFailed: '失败 {n}',
+      groupSummaryPending: '待保存 {n}',
+      groupSelected: '已选 {selected}/{total}',
       managerTitle: '图片管理器',
       itemsCount: '共 {n} 项',
       tabAll: '全部',
@@ -5426,6 +5712,22 @@ code,
       legendDownloading: '取得中',
       legendSaved: '已儲存',
       legendError: '失敗',
+      viewModeAria: '檢視模式',
+      viewFlat: '平鋪',
+      viewGrouped: '依作品分組',
+      viewFlatAria: '平鋪檢視',
+      viewGroupedAria: '依作品分組檢視',
+      expandAll: '全部展開',
+      collapseAll: '全部收合',
+      expandGroupAria: '展開作品：{title}',
+      collapseGroupAria: '收合作品：{title}',
+      groupPagesCount: '共 {total} 頁',
+      groupPagesFiltered: '符合 {visible} / 共 {total} 頁',
+      groupSummarySaved: '已儲存 {n}',
+      groupSummaryActive: '取得中 {n}',
+      groupSummaryFailed: '失敗 {n}',
+      groupSummaryPending: '待儲存 {n}',
+      groupSelected: '已選 {selected}/{total}',
       managerTitle: '圖片管理器',
       itemsCount: '共 {n} 項',
       tabAll: '全部',
@@ -5736,6 +6038,22 @@ code,
       legendDownloading: '取得中',
       legendSaved: '保存済み',
       legendError: '失敗',
+      viewModeAria: '表示モード',
+      viewFlat: 'フラット',
+      viewGrouped: '作品ごと',
+      viewFlatAria: 'フラット表示',
+      viewGroupedAria: '作品ごとのグループ表示',
+      expandAll: 'すべて展開',
+      collapseAll: 'すべて折りたたむ',
+      expandGroupAria: '作品を展開：{title}',
+      collapseGroupAria: '作品を折りたたむ：{title}',
+      groupPagesCount: '全 {total} ページ',
+      groupPagesFiltered: '一致 {visible} / 全 {total} ページ',
+      groupSummarySaved: '保存済み {n}',
+      groupSummaryActive: '取得中 {n}',
+      groupSummaryFailed: '失敗 {n}',
+      groupSummaryPending: '保存待ち {n}',
+      groupSelected: '選択済み {selected}/{total}',
       managerTitle: '画像マネージャー',
       itemsCount: '全 {n} 件',
       tabAll: 'すべて',
@@ -6046,6 +6364,22 @@ code,
       legendDownloading: 'Fetching',
       legendSaved: 'Saved',
       legendError: 'Failed',
+      viewModeAria: 'View mode',
+      viewFlat: 'Flat',
+      viewGrouped: 'By artwork',
+      viewFlatAria: 'Flat view',
+      viewGroupedAria: 'Group by artwork view',
+      expandAll: 'Expand all',
+      collapseAll: 'Collapse all',
+      expandGroupAria: 'Expand artwork: {title}',
+      collapseGroupAria: 'Collapse artwork: {title}',
+      groupPagesCount: '{total} pages',
+      groupPagesFiltered: '{visible} of {total} pages match',
+      groupSummarySaved: 'Saved {n}',
+      groupSummaryActive: 'Fetching {n}',
+      groupSummaryFailed: 'Failed {n}',
+      groupSummaryPending: 'To save {n}',
+      groupSelected: '{selected}/{total} selected',
       managerTitle: 'Image manager',
       itemsCount: '{n} items',
       tabAll: 'All',
@@ -6341,7 +6675,12 @@ code,
     confirmKind: null,
     gridKeys: [],
     gridCards: new Map(),
+    gridGroups: new Map(),
+    gridMode: 'flat',
+    groupExpanded: new Set(),
     gridEmptySig: '',
+    viewButtons: [],
+    expandAllLabel: null,
     taskRefs: null,
     railKeys: [],
     railItemMap: new Map(),
@@ -6379,6 +6718,7 @@ code,
     if (data.action) {
       if (data.id) return `[data-action="${uiCssEsc(data.action)}"][data-id="${uiCssEsc(data.id)}"]`;
       if (data.targetId) return `[data-action="${uiCssEsc(data.action)}"][data-target-id="${uiCssEsc(data.targetId)}"]`;
+      if (data.groupId) return `[data-action="${uiCssEsc(data.action)}"][data-group-id="${uiCssEsc(data.groupId)}"]`;
       if (data.value) return `[data-action="${uiCssEsc(data.action)}"][data-value="${uiCssEsc(data.value)}"]`;
       if (element.id) return `#${uiCssEsc(element.id)}`;
       return `[data-action="${uiCssEsc(data.action)}"]`;
@@ -6566,6 +6906,13 @@ code,
               <button class="btn btn--ghost btn--sm btn--danger-ghost" id="ui-batch-delete-btn" type="button" data-action="delete-selected">${uiIcon('trash')}${uiEsc(u('batchDelete'))}</button>
             </div>
             <div class="toolbar-right">
+              <div class="view-controls">
+                <div class="view-toggle" id="ui-view-toggle" role="group" aria-label="${uiEsc(u('viewModeAria'))}">
+                  <button class="segment" type="button" data-action="set-view-mode" data-value="flat" aria-pressed="true" aria-label="${uiEsc(u('viewFlatAria'))}" title="${uiEsc(u('viewFlatAria'))}">${uiIcon('layoutGrid')}<span>${uiEsc(u('viewFlat'))}</span></button>
+                  <button class="segment" type="button" data-action="set-view-mode" data-value="grouped" aria-pressed="false" aria-label="${uiEsc(u('viewGroupedAria'))}" title="${uiEsc(u('viewGroupedAria'))}">${uiIcon('layers')}<span>${uiEsc(u('viewGrouped'))}</span></button>
+                </div>
+                <button class="btn btn--ghost btn--sm expand-all-btn" id="ui-expand-all-btn" type="button" data-action="toggle-expand-all" aria-label="${uiEsc(u('expandAll'))}" title="${uiEsc(u('expandAll'))}" hidden><span>${uiEsc(u('expandAll'))}</span></button>
+              </div>
               <label class="sort-control" for="ui-sort-select"><span>${uiEsc(u('sort'))}</span><select class="select-control" id="ui-sort-select" data-setting="sort">${uiSortOptions()}</select></label>
               <button class="btn btn--secondary btn--sm filter-toggle" id="ui-filter-toggle" type="button" data-action="toggle-advanced" aria-expanded="false" aria-controls="ui-filter-inspector">
                 ${uiIcon('funnel')}<span data-filter-toggle-label>${uiEsc(u('advancedFilters'))}</span><span class="count-badge" id="ui-filter-count" hidden>0</span>
@@ -6736,6 +7083,8 @@ code,
       managerDialog: get('ui-manager-dialog'),
       managerTotal: get('ui-manager-total'),
       sortSelect: get('ui-sort-select'),
+      viewToggle: get('ui-view-toggle'),
+      expandAllButton: get('ui-expand-all-btn'),
       selectAllButton: get('ui-select-all-btn'),
       invertButton: get('ui-invert-btn'),
       clearSelectionButton: get('ui-clear-selection-btn'),
@@ -6784,6 +7133,7 @@ code,
       confirmDelete: get('ui-confirm-delete-btn'),
       announcer: get('ui-announcer'),
       tabButtons: uiAll('.status-tabs .tab'),
+      viewButtons: uiAll('[data-action="set-view-mode"]'),
       filterChecks: uiAll('[data-filter-group]'),
       tabCounts: {},
     });
@@ -6792,7 +7142,10 @@ code,
     }
     ui.gridKeys = [];
     ui.gridCards = new Map();
+    ui.gridGroups = new Map();
+    ui.gridMode = 'flat';
     ui.gridEmptySig = '';
+    ui.expandAllLabel = ui.expandAllButton ? ui.expandAllButton.querySelector('span') : null;
     ui.taskRefs = null;
     ui.railKeys = [];
     ui.railItemMap = new Map();
@@ -6890,6 +7243,7 @@ code,
     ui.templateInput.value = state.filenameTemplate;
     ui.sortSelect.value = state.reviewSort;
     for (const button of ui.tabButtons) uiSetAttr(button, 'aria-selected', String(button.dataset.value === state.reviewFilter));
+    uiSyncViewControls();
     uiSyncFilterControls();
     uiRenderSettingsSummary();
   }
@@ -7618,52 +7972,251 @@ code,
     }
   }
 
+  function uiGroupEntries(visible = getFilteredReviewItems()) {
+    const entries = [];
+    const byId = new Map();
+    for (const item of visible) {
+      const id = String(item.id ?? '');
+      let entry = byId.get(id);
+      if (!entry) {
+        entry = { id, items: [], totalPages: 1 };
+        byId.set(id, entry);
+        entries.push(entry);
+      }
+      entry.items.push(item);
+      const pageCount = Math.max(Number(item.pageCount) || 0, Number(item.page) || 0, 1);
+      if (pageCount > entry.totalPages) entry.totalPages = pageCount;
+    }
+    for (const entry of entries) {
+      entry.items.sort((a, b) => (Number(a.page) || 0) - (Number(b.page) || 0) || (Number(a.addedAt) || 0) - (Number(b.addedAt) || 0));
+      const first = entry.items[0];
+      entry.title = first.title || '';
+      entry.artist = first.artist || '';
+      entry.cover = first.previewUrl || first.url || '';
+      entry.isGroup = entry.totalPages > 1 || entry.items.length > 1;
+      entry.key = entry.isGroup ? `group:${entry.id}` : uiItemKey(first);
+    }
+    return entries;
+  }
+
+  function uiGroupSummary(entry) {
+    const summary = { saved: 0, active: 0, failed: 0, pending: 0, selected: 0, bookmarks: 0, visible: entry.items.length, total: entry.totalPages };
+    for (const item of entry.items) {
+      if (item.selected) summary.selected += 1;
+      if (item.bookmarkError) summary.bookmarks += 1;
+      if (item.status === 'saved') summary.saved += 1;
+      else if (isLocked(item)) summary.active += 1;
+      else if (isFailedItem(item)) summary.failed += 1;
+      else summary.pending += 1;
+    }
+    return summary;
+  }
+
+  function uiGroupSignature(entry) {
+    const summary = uiGroupSummary(entry);
+    return [
+      entry.id, entry.title, entry.artist, entry.cover, summary.total, summary.visible,
+      summary.saved, summary.active, summary.failed, summary.pending, summary.selected, summary.bookmarks,
+      state.language, entry.items.map((item) => uiItemKey(item)).join(','),
+    ].join('\u0001');
+  }
+
+  function uiGroupHtml(entry) {
+    const id = uiEsc(entry.id);
+    return `
+      <div class="art-group" data-group-id="${id}" role="group" aria-labelledby="pud-group-title-${id}">
+        <button class="group-toggle" type="button" data-action="toggle-group" data-group-id="${id}" aria-expanded="false" aria-controls="pud-group-pages-${id}">
+          <span class="group-cover"><img src="${uiEsc(entry.cover)}" alt="" loading="lazy" decoding="async"></span>
+          <span class="group-info">
+            <span class="group-title" id="pud-group-title-${id}"></span>
+            <span class="group-meta"><span class="group-author"></span><span class="group-pages-count"></span></span>
+            <span class="group-summary">
+              <span class="group-chip is-saved" data-group-summary="saved" hidden>${uiIcon('circleCheck')}<span data-group-summary-count>0</span></span>
+              <span class="group-chip is-active" data-group-summary="active" hidden>${uiIcon('loader', 'is-spinning')}<span data-group-summary-count>0</span></span>
+              <span class="group-chip is-error" data-group-summary="failed" hidden>${uiIcon('circleAlert')}<span data-group-summary-count>0</span></span>
+              <span class="group-chip" data-group-summary="pending" hidden>${uiIcon('circle')}<span data-group-summary-count>0</span></span>
+              <span class="group-chip is-warning" data-group-summary="bookmark" hidden>${uiIcon('bookmark')}<span data-group-summary-count>0</span></span>
+              <span class="group-selected" data-group-selected>${uiIcon('check')}<span data-group-selected-text></span></span>
+            </span>
+          </span>
+          <span class="group-chevron" aria-hidden="true">${uiIcon('chevronRight')}</span>
+        </button>
+        <div class="group-pages" id="pud-group-pages-${id}" hidden></div>
+      </div>
+    `;
+  }
+
+  function uiCreateGroupElement(entry) {
+    const groupEl = uiCreateElement(uiGroupHtml(entry));
+    groupEl.__pudGroupSig = '';
+    return groupEl;
+  }
+
+  function uiGroupRefs(groupEl) {
+    if (groupEl.__pudGroupRefs) return groupEl.__pudGroupRefs;
+    const q = (selector) => groupEl.querySelector(selector);
+    const refs = {
+      toggle: q('.group-toggle'),
+      cover: q('.group-cover img'),
+      title: q('.group-title'),
+      author: q('.group-author'),
+      pagesCount: q('.group-pages-count'),
+      selected: q('[data-group-selected]'),
+      selectedText: q('[data-group-selected-text]'),
+      pages: q('.group-pages'),
+      chips: {},
+    };
+    for (const chip of groupEl.querySelectorAll('[data-group-summary]')) {
+      refs.chips[chip.dataset.groupSummary] = { el: chip, count: chip.querySelector('[data-group-summary-count]') };
+    }
+    groupEl.__pudGroupRefs = refs;
+    return refs;
+  }
+
+  function uiUpdateGroupHeader(groupEl, entry) {
+    const sig = uiGroupSignature(entry);
+    if (groupEl.__pudGroupSig === sig) return;
+    groupEl.__pudGroupSig = sig;
+    const refs = uiGroupRefs(groupEl);
+    const summary = uiGroupSummary(entry);
+    const title = entry.title || '';
+    const artist = entry.artist || '';
+    const pageCountText = summary.visible === summary.total
+      ? u('groupPagesCount', { total: summary.total })
+      : u('groupPagesFiltered', { visible: summary.visible, total: summary.total });
+    if (refs.cover && refs.cover.getAttribute('src') !== entry.cover) refs.cover.setAttribute('src', entry.cover);
+    uiSetText(refs.title, title || `#${entry.id}`);
+    uiSetAttr(refs.title, 'title', title);
+    uiSetText(refs.author, artist || u('unknownArtist'));
+    uiSetAttr(refs.author, 'title', artist);
+    uiSetText(refs.pagesCount, pageCountText);
+    uiSetAttr(refs.pagesCount, 'title', pageCountText);
+    const chips = [
+      ['saved', summary.saved, u('groupSummarySaved', { n: summary.saved })],
+      ['active', summary.active, u('groupSummaryActive', { n: summary.active })],
+      ['failed', summary.failed, u('groupSummaryFailed', { n: summary.failed })],
+      ['pending', summary.pending, u('groupSummaryPending', { n: summary.pending })],
+      ['bookmark', summary.bookmarks, u('bookmarkFailed')],
+    ];
+    for (const [name, count, label] of chips) {
+      const chip = refs.chips[name];
+      if (!chip) continue;
+      if (chip.el.hidden !== (count === 0)) chip.el.hidden = count === 0;
+      uiSetText(chip.count, String(count));
+      uiSetAttr(chip.el, 'title', label);
+      uiSetAttr(chip.el, 'aria-label', label);
+    }
+    if (refs.selected) {
+      const selectedText = u('groupSelected', { selected: summary.selected, total: summary.visible });
+      uiSetText(refs.selectedText, selectedText);
+      uiSetAttr(refs.selected, 'title', selectedText);
+      uiSetAttr(refs.selected, 'aria-label', selectedText);
+      refs.selected.classList.toggle('is-active', summary.selected > 0);
+    }
+  }
+
+  function uiApplyGroupExpanded(groupEl, id) {
+    if (!groupEl) return;
+    const expanded = ui.groupExpanded.has(id);
+    const refs = uiGroupRefs(groupEl);
+    groupEl.classList.toggle('is-expanded', expanded);
+    if (refs.pages && refs.pages.hidden === expanded) refs.pages.hidden = !expanded;
+    if (refs.toggle) {
+      uiSetAttr(refs.toggle, 'aria-expanded', String(expanded));
+      const title = (refs.title && refs.title.textContent) || groupEl.dataset.groupId || '';
+      const label = u(expanded ? 'collapseGroupAria' : 'expandGroupAria', { title });
+      uiSetAttr(refs.toggle, 'aria-label', label);
+      uiSetAttr(refs.toggle, 'title', label);
+    }
+  }
+
+  function uiSyncViewControls(visible = getFilteredReviewItems()) {
+    if (!ui.viewToggle) return;
+    for (const button of ui.viewButtons) {
+      uiSetAttr(button, 'aria-pressed', String(button.dataset.value === state.reviewView));
+    }
+    if (!ui.expandAllButton) return;
+    const groups = state.reviewView === 'grouped' ? uiGroupEntries(visible).filter((entry) => entry.isGroup) : [];
+    const show = state.reviewView === 'grouped' && groups.length > 0;
+    if (ui.expandAllButton.hidden !== !show) ui.expandAllButton.hidden = !show;
+    const allExpanded = groups.length > 0 && groups.every((entry) => ui.groupExpanded.has(entry.id));
+    const label = allExpanded ? u('collapseAll') : u('expandAll');
+    const labelEl = ui.expandAllLabel || (ui.expandAllLabel = ui.expandAllButton.querySelector('span'));
+    if (labelEl) uiSetText(labelEl, label);
+    uiSetAttr(ui.expandAllButton, 'aria-label', label);
+    uiSetAttr(ui.expandAllButton, 'title', label);
+  }
+
+  function uiExpandCardGroup(card) {
+    if (!card || typeof card.closest !== 'function') return;
+    const pages = card.closest('.group-pages');
+    if (!pages || !pages.hidden) return;
+    const groupEl = pages.closest('.art-group');
+    if (!groupEl || !groupEl.dataset.groupId) return;
+    ui.groupExpanded.add(groupEl.dataset.groupId);
+    uiApplyGroupExpanded(groupEl, groupEl.dataset.groupId);
+  }
+
+  function uiRenderManagerEmptyState() {
+    if (!ui.grid || !ui.gridViewport) return;
+    const grid = ui.grid;
+    const viewport = ui.gridViewport;
+    const hasItems = state.reviewItems.length > 0;
+    const emptySig = [hasItems ? 1 : 0, state.reviewFilter, state.reviewItems.length, uiActiveFilterInfo().count, state.language].join('\u0001');
+    const hadCards = ui.gridCards.size > 0 || ui.gridKeys.length > 0 || ui.gridGroups.size > 0;
+    const needsEmpty = ui.gridEmptySig !== emptySig || !grid.firstElementChild || !grid.firstElementChild.classList.contains('empty-state');
+    const structureChanged = hadCards || needsEmpty;
+    let previousScrollTop = 0;
+    let previousScrollLeft = 0;
+    if (structureChanged) {
+      previousScrollTop = viewport.scrollTop;
+      previousScrollLeft = viewport.scrollLeft;
+    }
+    if (hadCards) {
+      for (const [key, card] of Array.from(ui.gridCards)) {
+        card.remove();
+        ui.gridCards.delete(key);
+        const item = card.__pudItem;
+        if (item) {
+          item.progressFillElement = null;
+          item.progressStatusElement = null;
+        }
+      }
+      for (const groupEl of Array.from(ui.gridGroups.values())) groupEl.remove();
+      ui.gridGroups.clear();
+    }
+    ui.gridKeys = [];
+    if (needsEmpty) {
+      ui.gridEmptySig = emptySig;
+      grid.innerHTML = `
+        <div class="empty-state">
+          <span class="empty-state-icon">${uiIcon(hasItems ? 'funnel' : 'images')}</span>
+          <h3>${uiEsc(hasItems ? u('emptyNoMatchTitle') : u('emptyNoItemsTitle'))}</h3>
+          <p>${uiEsc(hasItems ? u('emptyNoMatchDesc') : u('emptyNoItemsDesc'))}</p>
+          <div class="empty-actions">${uiEmptyActions()}</div>
+        </div>
+      `;
+    }
+    if (structureChanged) {
+      const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      viewport.scrollTop = Math.min(previousScrollTop, maxScrollTop);
+      viewport.scrollLeft = previousScrollLeft;
+    }
+  }
+
   function uiRenderManagerGrid(visible = getFilteredReviewItems()) {
     if (!ui.grid || !ui.gridViewport) return;
+    if (state.reviewView === 'grouped') {
+      uiRenderManagerGroupedGrid(visible);
+      return;
+    }
     uiPreserveFocus(() => {
       const grid = ui.grid;
       const viewport = ui.gridViewport;
       const keys = visible.map((item) => uiItemKey(item));
       if (!visible.length) {
-        const hasItems = state.reviewItems.length > 0;
-        const emptySig = [hasItems ? 1 : 0, state.reviewFilter, state.reviewItems.length, uiActiveFilterInfo().count, state.language].join('\u0001');
-        const hadCards = ui.gridCards.size > 0 || ui.gridKeys.length > 0;
-        const needsEmpty = ui.gridEmptySig !== emptySig || !grid.firstElementChild || !grid.firstElementChild.classList.contains('empty-state');
-        const structureChanged = hadCards || needsEmpty;
-        let previousScrollTop = 0;
-        let previousScrollLeft = 0;
-        if (structureChanged) {
-          previousScrollTop = viewport.scrollTop;
-          previousScrollLeft = viewport.scrollLeft;
-        }
-        if (hadCards) {
-          for (const [key, card] of Array.from(ui.gridCards)) {
-            card.remove();
-            ui.gridCards.delete(key);
-            const item = card.__pudItem;
-            if (item) {
-              item.progressFillElement = null;
-              item.progressStatusElement = null;
-            }
-          }
-        }
-        ui.gridKeys = [];
-        if (needsEmpty) {
-          ui.gridEmptySig = emptySig;
-          grid.innerHTML = `
-            <div class="empty-state">
-              <span class="empty-state-icon">${uiIcon(hasItems ? 'funnel' : 'images')}</span>
-              <h3>${uiEsc(hasItems ? u('emptyNoMatchTitle') : u('emptyNoItemsTitle'))}</h3>
-              <p>${uiEsc(hasItems ? u('emptyNoMatchDesc') : u('emptyNoItemsDesc'))}</p>
-              <div class="empty-actions">${uiEmptyActions()}</div>
-            </div>
-          `;
-        }
-        if (structureChanged) {
-          const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-          viewport.scrollTop = Math.min(previousScrollTop, maxScrollTop);
-          viewport.scrollLeft = previousScrollLeft;
-        }
+        uiRenderManagerEmptyState();
+        ui.gridMode = 'flat';
         return;
       }
       ui.gridEmptySig = '';
@@ -7678,7 +8231,8 @@ code,
         }
       }
       const first = grid.firstElementChild;
-      let structureChanged = !sameOrder || grid.children.length !== keys.length || Boolean(first && first.classList.contains('empty-state'));
+      const wasGrouped = ui.gridMode !== 'flat' || ui.gridGroups.size > 0;
+      let structureChanged = wasGrouped || !sameOrder || grid.children.length !== keys.length || Boolean(first && first.classList.contains('empty-state'));
       let previousScrollTop = 0;
       let previousScrollLeft = 0;
       if (structureChanged) {
@@ -7708,14 +8262,19 @@ code,
             created = true;
             if (cursor) grid.insertBefore(card, cursor); else grid.append(card);
           } else if (card !== cursor) {
-            grid.insertBefore(card, cursor);
+            grid.insertBefore(card, cursor || null);
           } else {
             cursor = cursor.nextElementSibling;
           }
           card.__pudItem = item;
           if (created) uiBindCardProgress(card, item);
         }
+        if (wasGrouped) {
+          for (const groupEl of Array.from(grid.querySelectorAll(':scope > .art-group'))) groupEl.remove();
+          ui.gridGroups.clear();
+        }
         ui.gridKeys = keys;
+        ui.gridMode = 'flat';
       }
       for (let index = 0; index < visible.length; index += 1) {
         const item = visible[index];
@@ -7724,6 +8283,137 @@ code,
         card.__pudItem = item;
         uiUpdateManagerCard(card, item);
       }
+      if (structureChanged) {
+        const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+        viewport.scrollTop = Math.min(previousScrollTop, maxScrollTop);
+        viewport.scrollLeft = previousScrollLeft;
+      }
+    });
+  }
+
+  function uiRenderManagerGroupedGrid(visible = getFilteredReviewItems()) {
+    if (!ui.grid || !ui.gridViewport) return;
+    uiPreserveFocus(() => {
+      const grid = ui.grid;
+      const viewport = ui.gridViewport;
+      if (!visible.length) {
+        uiRenderManagerEmptyState();
+        ui.gridMode = 'grouped';
+        return;
+      }
+      ui.gridEmptySig = '';
+      const entries = uiGroupEntries(visible);
+      const keys = entries.map((entry) => entry.key);
+      const previousKeys = ui.gridKeys;
+      let sameOrder = ui.gridMode === 'grouped' && previousKeys.length === keys.length;
+      if (sameOrder) {
+        for (let index = 0; index < keys.length; index += 1) {
+          if (previousKeys[index] !== keys[index]) {
+            sameOrder = false;
+            break;
+          }
+        }
+      }
+      const empty = grid.querySelector(':scope > .empty-state');
+      const structureChanged = ui.gridMode !== 'grouped' || !sameOrder || Boolean(empty);
+      let previousScrollTop = 0;
+      let previousScrollLeft = 0;
+      if (structureChanged) {
+        previousScrollTop = viewport.scrollTop;
+        previousScrollLeft = viewport.scrollLeft;
+        if (empty) empty.remove();
+      }
+      const visibleItemKeys = new Set(visible.map((item) => uiItemKey(item)));
+      for (const [key, card] of Array.from(ui.gridCards)) {
+        if (visibleItemKeys.has(key)) continue;
+        card.remove();
+        ui.gridCards.delete(key);
+        const item = card.__pudItem;
+        if (item) {
+          item.progressFillElement = null;
+          item.progressStatusElement = null;
+        }
+      }
+      const groupIds = new Set(entries.filter((entry) => entry.isGroup).map((entry) => entry.id));
+      for (const [id, groupEl] of Array.from(ui.gridGroups)) {
+        if (groupIds.has(id)) continue;
+        groupEl.remove();
+        ui.gridGroups.delete(id);
+      }
+      const topEls = [];
+      for (const entry of entries) {
+        if (!entry.isGroup) {
+          const key = entry.key;
+          const item = entry.items[0];
+          let card = ui.gridCards.get(key);
+          let created = false;
+          if (!card) {
+            card = uiCreateManagerCard(item);
+            ui.gridCards.set(key, card);
+            created = true;
+          }
+          card.__pudItem = item;
+          if (created) uiBindCardProgress(card, item);
+          topEls.push(card);
+          continue;
+        }
+        const id = entry.id;
+        let groupEl = ui.gridGroups.get(id);
+        if (!groupEl) {
+          groupEl = uiCreateGroupElement(entry);
+          ui.gridGroups.set(id, groupEl);
+        }
+        const refs = uiGroupRefs(groupEl);
+        const pages = refs.pages;
+        let pageCursor = pages.firstElementChild;
+        for (const item of entry.items) {
+          const itemKey = uiItemKey(item);
+          let card = ui.gridCards.get(itemKey);
+          let created = false;
+          if (!card) {
+            card = uiCreateManagerCard(item);
+            ui.gridCards.set(itemKey, card);
+            created = true;
+          }
+          card.__pudItem = item;
+          if (card !== pageCursor) pages.insertBefore(card, pageCursor || null);
+          else pageCursor = pageCursor.nextElementSibling;
+          if (created) uiBindCardProgress(card, item);
+        }
+        while (pageCursor) {
+          const next = pageCursor.nextElementSibling;
+          const staleKey = pageCursor.dataset ? pageCursor.dataset.cardId : '';
+          if (staleKey && ui.gridCards.get(staleKey) === pageCursor) ui.gridCards.delete(staleKey);
+          pageCursor.remove();
+          pageCursor = next;
+        }
+        uiUpdateGroupHeader(groupEl, entry);
+        uiApplyGroupExpanded(groupEl, id);
+        topEls.push(groupEl);
+      }
+      const topSet = new Set(topEls);
+      let child = grid.firstElementChild;
+      while (child) {
+        const next = child.nextElementSibling;
+        if (!topSet.has(child)) child.remove();
+        child = next;
+      }
+      let ref = grid.firstElementChild;
+      for (const el of topEls) {
+        if (el === ref) {
+          ref = ref.nextElementSibling;
+          continue;
+        }
+        grid.insertBefore(el, ref || null);
+      }
+      for (const item of visible) {
+        const card = ui.gridCards.get(uiItemKey(item));
+        if (!card) continue;
+        card.__pudItem = item;
+        uiUpdateManagerCard(card, item);
+      }
+      ui.gridKeys = keys;
+      ui.gridMode = 'grouped';
       if (structureChanged) {
         const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
         viewport.scrollTop = Math.min(previousScrollTop, maxScrollTop);
@@ -7772,6 +8462,7 @@ code,
     const saveManagerTip = totalSelected ? u('saveTipReady') : u('saveTipEmpty');
     if (ui.saveManagerBtn.title !== saveManagerTip) ui.saveManagerBtn.title = saveManagerTip;
 
+    uiSyncViewControls(visible);
     uiUpdateFilterMeta();
   }
 
@@ -7818,12 +8509,10 @@ code,
   function uiUpdatePendingFilenames() {
     const byKey = new Map();
     for (const item of state.reviewItems) byKey.set(uiItemKey(item), item);
-    if (ui.grid && ui.gridKeys.length) {
-      const cards = ui.grid.children;
-      for (let index = 0; index < ui.gridKeys.length; index += 1) {
-        const item = byKey.get(ui.gridKeys[index]);
+    if (ui.gridCards && ui.gridCards.size) {
+      for (const [key, card] of ui.gridCards) {
+        const item = byKey.get(key);
         if (!item || item.status !== 'pending') continue;
-        const card = cards[index];
         const label = card && card.querySelector('.card-filename');
         if (label) {
           label.textContent = item.filename;
@@ -7928,6 +8617,7 @@ code,
     let card = ui.gridCards && ui.gridCards.get(key);
     if (!card || !card.isConnected) card = ui.shadow.querySelector(`[data-card-id="${uiCssEsc(key)}"]`);
     if (!card) return false;
+    uiExpandCardGroup(card);
     if (scroll) card.scrollIntoView({ block: 'nearest' });
     const button = card.querySelector('.media-button');
     if (!button) return false;
@@ -8442,7 +9132,9 @@ code,
       if (target && target.isConnected) {
         uiFocus(target);
       } else {
-        const cardButton = itemId ? ui.shadow.querySelector(`[data-card-id="${itemId}"] .media-button`) : null;
+        const fallbackCard = itemId ? ui.shadow.querySelector(`[data-card-id="${itemId}"]`) : null;
+        if (fallbackCard) uiExpandCardGroup(fallbackCard);
+        const cardButton = fallbackCard ? fallbackCard.querySelector('.media-button') : null;
         uiFocus(cardButton || ui.managerDialog);
       }
     }
@@ -8595,6 +9287,39 @@ code,
         uiRenderManager();
         uiFocus(ui.tabButtons.find((button) => button.dataset.value === state.reviewFilter));
         break;
+      case 'set-view-mode': {
+        const mode = node.dataset.value;
+        if (!REVIEW_VIEW_VALUES.includes(mode) || mode === state.reviewView) break;
+        state.reviewView = mode;
+        persistSettings();
+        uiRenderManager();
+        break;
+      }
+      case 'toggle-group': {
+        const id = node.dataset.groupId;
+        if (!id) break;
+        if (ui.groupExpanded.has(id)) ui.groupExpanded.delete(id);
+        else ui.groupExpanded.add(id);
+        const groupEl = ui.gridGroups.get(id);
+        if (groupEl) uiApplyGroupExpanded(groupEl, id);
+        uiSyncViewControls();
+        uiFocus(node);
+        break;
+      }
+      case 'toggle-expand-all': {
+        const groups = state.reviewView === 'grouped'
+          ? uiGroupEntries(getFilteredReviewItems()).filter((entry) => entry.isGroup)
+          : [];
+        if (!groups.length) break;
+        const allExpanded = groups.every((entry) => ui.groupExpanded.has(entry.id));
+        for (const entry of groups) {
+          if (allExpanded) ui.groupExpanded.delete(entry.id);
+          else ui.groupExpanded.add(entry.id);
+        }
+        for (const [id, groupEl] of ui.gridGroups) uiApplyGroupExpanded(groupEl, id);
+        uiSyncViewControls();
+        break;
+      }
       case 'select-all': changeVisibleSelection('all'); break;
       case 'invert': changeVisibleSelection('invert'); break;
       case 'clear-selection': changeVisibleSelection('clear'); break;
@@ -8770,6 +9495,29 @@ code,
     uiFocus(ui.gridViewport || ui.managerDialog);
   }
 
+  function uiGroupedFocusTargets() {
+    const targets = [];
+    const entries = uiGroupEntries(getFilteredReviewItems());
+    for (const entry of entries) {
+      if (!entry.isGroup) {
+        const card = ui.gridCards.get(entry.key);
+        const el = card ? card.querySelector('.media-button') : null;
+        if (el) targets.push({ kind: 'card', key: entry.key, el });
+        continue;
+      }
+      const groupEl = ui.gridGroups.get(entry.id);
+      const toggle = groupEl ? groupEl.querySelector('.group-toggle') : null;
+      if (toggle) targets.push({ kind: 'group', id: entry.id, el: toggle });
+      if (!ui.groupExpanded.has(entry.id)) continue;
+      for (const item of entry.items) {
+        const card = ui.gridCards.get(uiItemKey(item));
+        const el = card ? card.querySelector('.media-button') : null;
+        if (el) targets.push({ kind: 'card', key: uiItemKey(item), el });
+      }
+    }
+    return targets;
+  }
+
   function uiHandleManagerKeydown(event) {
     if (event.isComposing) return false;
     const active = ui.shadow.activeElement;
@@ -8797,6 +9545,26 @@ code,
     const cardItem = card ? uiItemByKey(card.dataset.cardId) : null;
     const nativeControl = Boolean(active && active !== card && typeof active.matches === 'function' && active.matches('button, a[href]') && !active.classList.contains('media-button'));
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      if (state.reviewView === 'grouped') {
+        const targets = uiGroupedFocusTargets();
+        if (!targets.length) return false;
+        event.preventDefault();
+        const activeEl = ui.shadow.activeElement;
+        let index = targets.findIndex((target) => target.el === activeEl || target.el.contains(activeEl));
+        if (index < 0 && card) index = targets.findIndex((target) => target.kind === 'card' && target.key === card.dataset.cardId);
+        let next;
+        if (index < 0) next = 0;
+        else if (key === 'ArrowRight') next = (index + 1) % targets.length;
+        else next = (index - 1 + targets.length) % targets.length;
+        const target = targets[next];
+        if (target.kind === 'group') {
+          target.el.scrollIntoView({ block: 'nearest' });
+          uiFocus(target.el);
+        } else {
+          uiFocusManagerCard(target.key, true);
+        }
+        return true;
+      }
       const visible = getFilteredReviewItems();
       if (!visible.length) return false;
       event.preventDefault();
