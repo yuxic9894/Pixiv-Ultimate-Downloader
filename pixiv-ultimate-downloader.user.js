@@ -36,6 +36,8 @@
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
   const DEFAULT_TEMPLATE = '{artist}_{id}_p{page}';
+  const LEGACY_DEFAULT_TEMPLATE = '{artist} - {title} - {id}{pageSuffix}';
+  const SETTINGS_VERSION = 2;
   const SETTINGS_KEY = 'pud-settings-v1';
   function detectLanguage(){const prefs=Array.isArray(navigator.languages)&&navigator.languages.length?navigator.languages:[navigator.language||'en'];for(const raw of prefs){const tag=String(raw||'').replace(/_/g,'-').toLowerCase();if(tag==='ja'||tag.startsWith('ja-'))return 'ja';if(tag==='zh'||tag.startsWith('zh-')){const p=tag.split('-'),script=p.find(x=>x==='hans'||x==='hant'),region=p.find(x=>['cn','sg','tw','hk','mo'].includes(x));if(script==='hant'||['tw','hk','mo'].includes(region))return 'zh-TW';return 'zh-CN';}if(/^[a-z]{2,3}($|-)/.test(tag))return 'en';}return 'en';}
   const LANGUAGE=detectLanguage();
@@ -60,14 +62,21 @@
     const parsedSettings = rawSettings ? JSON.parse(rawSettings) : {};
     savedSettings = parsedSettings && typeof parsedSettings === 'object' && !Array.isArray(parsedSettings) ? parsedSettings : {};
   } catch { savedSettings = {}; }
+  const savedSettingsVersion = Number.isInteger(savedSettings.version) ? savedSettings.version : 0;
   if (Number.isInteger(savedSettings.maxConcurrent)) state.maxConcurrent = Math.min(MAX_CONCURRENT_LIMIT, Math.max(1, savedSettings.maxConcurrent));
   else if (!isSafariBrowser()) state.maxConcurrent = 4;
-  if (typeof savedSettings.filenameTemplate === 'string' && savedSettings.filenameTemplate.trim() && savedSettings.filenameTemplate !== '{artist} - {title} - {id}{pageSuffix}') state.filenameTemplate = savedSettings.filenameTemplate;
-  else state.filenameTemplate = '{artist}_{id}_p{page}';
+  if (typeof savedSettings.filenameTemplate === 'string' && savedSettings.filenameTemplate.trim()) {
+    state.filenameTemplate = savedSettingsVersion < SETTINGS_VERSION && savedSettings.filenameTemplate === LEGACY_DEFAULT_TEMPLATE
+      ? DEFAULT_TEMPLATE
+      : savedSettings.filenameTemplate;
+  } else {
+    state.filenameTemplate = DEFAULT_TEMPLATE;
+  }
   if (typeof savedSettings.autoDownloadOnLike === 'boolean') state.autoDownloadOnLike = savedSettings.autoDownloadOnLike;
   function persistSettings() {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ maxConcurrent: state.maxConcurrent, filenameTemplate: state.filenameTemplate, autoDownloadOnLike: state.autoDownloadOnLike })); } catch { /* storage may be unavailable */ }
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ version: SETTINGS_VERSION, maxConcurrent: state.maxConcurrent, filenameTemplate: state.filenameTemplate, autoDownloadOnLike: state.autoDownloadOnLike })); } catch { /* storage may be unavailable */ }
   }
+  if (savedSettingsVersion < SETTINGS_VERSION && Object.keys(savedSettings).length > 0) persistSettings();
 
   const BLOB_CACHE_MAX_ITEMS = 8;
   const BLOB_CACHE_MAX_BYTES = 100 * 1024 * 1024;
@@ -837,6 +846,9 @@
       ? items.filter(entry => entry && (entry.status === 'pending' || entry.status === 'saved'))
       : state.reviewItems.filter(entry => entry.selected && (entry.status === 'pending' || entry.status === 'saved'));
     if (!selected.length) return log(t('logSaveNoneSelected'), 'warning');
+    state.done = 0;
+    state.failed = 0;
+    state.skipped = 0;
     let started = 0;
     const cached = [];
     for (const item of selected) {
@@ -855,7 +867,7 @@
     }
     let pumped = false;
     if (started) {
-      log(t('logSaveStarted', { count: started }), 'info');
+      log(state.paused ? t('logSaveQueuedPaused', { count: started }) : t('logSaveStarted', { count: started }), 'info');
       pumped = pump();
     }
     for (const item of cached) {
@@ -5937,7 +5949,7 @@ code,
                       ${Array.from({ length: MAX_CONCURRENT_LIMIT }, (_, index) => `<option value="${index + 1}">${uiEsc(u('concurrencyOption', { n: index + 1 }))}</option>`).join('')}
                     </select>
                   </div>
-                  <p class="helper">${uiEsc(u('safariConcurrencyHelp'))}</p>
+                  <p class="helper" id="ui-concurrency-help">${uiEsc(uiConcurrencyHelpText())}</p>
                 </div>
                 <div class="setting-field">
                   <label for="ui-setting-template">${uiEsc(u('filenameTemplate'))}</label>
@@ -6149,6 +6161,7 @@ code,
       privateBookmarkCheck: get('ui-setting-private'),
       autoDownloadOnLikeCheck: get('ui-setting-like'),
       concurrencySelect: get('ui-setting-concurrency'),
+      concurrencyHelp: get('ui-concurrency-help'),
       templateInput: get('ui-setting-template'),
       logTrigger: get('ui-log-trigger'),
       logSummary: get('ui-log-summary'),
@@ -6409,14 +6422,24 @@ code,
     return uiSelectedSaveEntries().length;
   }
 
+  function uiConcurrencyHelpText() {
+    return isSafariBrowser()
+      ? u('safariConcurrencyHelp', { actual: Math.min(2, state.maxConcurrent) })
+      : u('concurrencyHelp');
+  }
+
   function uiRenderSettingsSummary() {
     if (!ui.settingsSummary) return;
     const privacy = state.autoBookmark
       ? (state.bookmarkPrivate ? u('privacyPrivate') : u('privacyPublic'))
       : u('autoBookmarkOff');
-    let summary = u('settingsSummary', { concurrency: state.maxConcurrent, privacy });
+    const actualConcurrency = Math.min(2, state.maxConcurrent);
+    let summary = isSafariBrowser()
+      ? u('settingsSummarySafari', { concurrency: state.maxConcurrent, actual: actualConcurrency, privacy })
+      : u('settingsSummary', { concurrency: state.maxConcurrent, privacy });
     if (state.autoDownloadOnLike) summary += ' · ' + u('settingsLikeAuto');
     ui.settingsSummary.textContent = summary;
+    if (ui.concurrencyHelp) ui.concurrencyHelp.textContent = uiConcurrencyHelpText();
   }
 
   function uiRenderLauncher() {
@@ -7623,7 +7646,6 @@ code,
     uiSyncFilterControls();
     log(t('logFiltersReset'), 'info');
     uiRenderManager();
-    uiFocus(ui.filterToggle);
   }
 
   function uiTogglePause() {
@@ -7785,7 +7807,7 @@ code,
     } else if (setting === 'maxConcurrent') {
       state.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT_LIMIT, Number(target.value) || DEFAULT_CONCURRENT));
       persistSettings();
-      log(t('logConcurrencySet', { n: state.maxConcurrent }), 'info');
+      log(isSafariBrowser() ? t('logConcurrencySetSafari', { n: state.maxConcurrent, actual: Math.min(2, state.maxConcurrent) }) : t('logConcurrencySet', { n: state.maxConcurrent }), 'info');
       pump();
       uiRenderSettingsSummary();
       uiRefreshFromState();
@@ -7799,7 +7821,13 @@ code,
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (target.matches('[data-setting="template"]')) {
-      state.filenameTemplate = target.value.trim() || DEFAULT_TEMPLATE;
+      const nextTemplate = target.value.trim();
+      if (!nextTemplate) {
+        state.filenameTemplate = DEFAULT_TEMPLATE;
+        target.value = DEFAULT_TEMPLATE;
+      } else {
+        state.filenameTemplate = nextTemplate;
+      }
       persistSettings();
       uiDebounce('template', 150, refreshQueuedFilenames);
       return;
