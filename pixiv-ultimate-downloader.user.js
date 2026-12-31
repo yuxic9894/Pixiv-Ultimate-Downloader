@@ -88,7 +88,7 @@
   const state = {
     queue: [], active: 0, activeTasks: new Map(), done: 0, failed: 0, skipped: 0, paused: false,
     seen: new Set(), reading: new Set(), reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
-    autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false, skipDownloaded: false,
+    autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false, skipDownloaded: false, autoResumeDownloads: false,
     autoCollectLimit: DEFAULT_AUTO_COLLECT_LIMIT,
     templateSubfolders: false,
     ugoiraMode: DEFAULT_UGOIRA_MODE, ugoiraGifMaxSize: DEFAULT_UGOIRA_GIF_MAX_SIZE,
@@ -134,6 +134,7 @@
   if (typeof savedSettings.templateSubfolders === 'boolean') state.templateSubfolders = savedSettings.templateSubfolders;
   if (typeof savedSettings.autoDownloadOnLike === 'boolean') state.autoDownloadOnLike = savedSettings.autoDownloadOnLike;
   if (typeof savedSettings.skipDownloaded === 'boolean') state.skipDownloaded = savedSettings.skipDownloaded;
+  if (typeof savedSettings.autoResumeDownloads === 'boolean') state.autoResumeDownloads = savedSettings.autoResumeDownloads;
   if (typeof savedSettings.autoCollectLimit === 'number' && AUTO_COLLECT_LIMITS.includes(savedSettings.autoCollectLimit)) state.autoCollectLimit = savedSettings.autoCollectLimit;
   if (UGOIRA_MODES.includes(savedSettings.ugoiraMode)) state.ugoiraMode = savedSettings.ugoiraMode;
   if (typeof savedSettings.ugoiraGifMaxSize === 'number' && UGOIRA_GIF_MAX_SIZES.includes(savedSettings.ugoiraGifMaxSize)) state.ugoiraGifMaxSize = savedSettings.ugoiraGifMaxSize;
@@ -150,6 +151,7 @@
   const savedPanelCornerInvalid = savedSettings.panelCorner !== undefined && !PANEL_CORNER_VALUES.includes(savedSettings.panelCorner);
   const savedHotkeyInvalid = savedSettings.hotkeyEnabled !== undefined && typeof savedSettings.hotkeyEnabled !== 'boolean';
   const savedDownloadSizeInvalid = savedSettings.downloadSize !== undefined && !DOWNLOAD_SIZE_VALUES.includes(savedSettings.downloadSize);
+  const savedAutoResumeDownloadsInvalid = savedSettings.autoResumeDownloads !== undefined && typeof savedSettings.autoResumeDownloads !== 'boolean';
   state.panelCorner = PANEL_CORNER_VALUES.includes(savedSettings.panelCorner) ? savedSettings.panelCorner : DEFAULT_PANEL_CORNER;
   state.hotkeyEnabled = typeof savedSettings.hotkeyEnabled === 'boolean' ? savedSettings.hotkeyEnabled : true;
   function persistSettings() {
@@ -162,6 +164,7 @@
         templateSubfolders: state.templateSubfolders,
         autoDownloadOnLike: state.autoDownloadOnLike,
         skipDownloaded: state.skipDownloaded,
+        autoResumeDownloads: state.autoResumeDownloads,
         autoCollectLimit: state.autoCollectLimit,
         ugoiraMode: state.ugoiraMode,
         ugoiraGifMaxSize: state.ugoiraGifMaxSize,
@@ -177,7 +180,7 @@
       }));
     } catch { /* storage may be unavailable */ }
   }
-  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid || savedPanelCornerInvalid || savedHotkeyInvalid || savedDownloadSizeInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
+  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid || savedPanelCornerInvalid || savedHotkeyInvalid || savedDownloadSizeInvalid || savedAutoResumeDownloadsInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
 
   let themeMediaBound = false;
   function systemPrefersDark() {
@@ -486,6 +489,7 @@
       addedAt: Number.isFinite(Number(record.addedAt)) && Number(record.addedAt) > 0 ? Number(record.addedAt) : Date.now(),
       selected: interrupted ? true : record.selected === true,
       status,
+      interrupted: interrupted === true,
       lastError: typeof record.lastError === 'string' && record.lastError ? record.lastError : null,
       bookmarkError: typeof record.bookmarkError === 'string' && record.bookmarkError ? record.bookmarkError : null,
       alreadyBookmarked: record.alreadyBookmarked === true,
@@ -521,6 +525,7 @@
     try { items = readStoredReviewItems(); } catch { items = []; }
     if (!items.length) return 0;
     let restored = 0;
+    const interruptedItems = [];
     for (const item of items) {
       const key = reviewSeenKey(item);
       if (state.reviewItems.some((existing) => reviewSeenKey(existing) === key)) continue;
@@ -528,10 +533,12 @@
       state.seen.add(key);
       state.reviewItems.push(item);
       restored += 1;
+      if (item.interrupted) interruptedItems.push(item);
     }
     if (!restored) return 0;
     filteredReviewCache = null;
     log(t('logReviewRestored', { n: restored }), 'info');
+    if (interruptedItems.length) log(t('logReviewRestoredInterrupted', { n: restored, m: interruptedItems.length }), 'info');
     if (ui.panel) {
       uiSyncControls();
       uiUpdateFilterMeta();
@@ -539,6 +546,10 @@
     }
     notifyPickerReviewChanged();
     scheduleReviewPersist();
+    if (interruptedItems.length && state.autoResumeDownloads) {
+      log(t('logAutoResumeStarted', { m: interruptedItems.length }), 'info');
+      await manualSavePending(interruptedItems);
+    }
     return restored;
   }
 
@@ -1688,6 +1699,7 @@
     let started = 0;
     const cached = [];
     for (const item of selected) {
+      item.interrupted = false;
       const target = resolveDownloadTarget(item);
       const extension = effectiveItemExtension(item, target);
       item.extension = extension;
@@ -7776,6 +7788,8 @@ code,
       logEnqueued: '已将 {added} 张图片加入审核清单；仅读取缩略图，尚未请求原图。',
       logEnqueuedSkipped: '（跳过重复项 {skipped} 个）',
       logReviewRestored: '[审核] 已恢复 {n} 项审核清单。',
+      logReviewRestoredInterrupted: '[审核] 已恢复 {n} 项审核清单，其中 {m} 项未完成保存。',
+      logAutoResumeStarted: '[保存] 已自动继续 {m} 项未完成的保存。',
       logReadDuplicate: '作品 {id} 正在读取，已忽略重复请求。',
       logReadDone: '作品 {id} 信息读取完成，共 {count} 页。',
       logSaveTriggeredAgain: '[保存] 该图片之前已触发过保存，本次再次触发：{name}',
@@ -7824,6 +7838,11 @@ code,
       pickerDownloadedBefore: '已下载过',
       skipDownloaded: '跳过已下载过的作品',
       skipDownloadedHelp: '开启后，「保存所选图片」会跳过下载历史中已有的作品；直接下载不受影响。',
+      autoResumeDownloads: '启动时自动继续未完成的保存',
+      autoResumeDownloadsAria: '启动时自动继续未完成的保存（页面重载后自动重新保存未完成条目）',
+      autoResumeDownloadsHelp: '页面重载后，之前排队中或下载中的条目会恢复为待保存并自动重新开始保存；仅对未完成的条目生效，已保存的不受影响。',
+      logAutoResumeDownloadsOn: '[设置] 启动时自动继续未完成的保存已开启。',
+      logAutoResumeDownloadsOff: '[设置] 启动时自动继续未完成的保存已关闭。',
       autoCollect: '自动滚动收集',
       autoCollectStop: '停止收集',
       autoCollectStatus: '自动滚动收集：已发现 {n} 个作品',
@@ -8242,6 +8261,8 @@ code,
       logEnqueued: '已將 {added} 張圖片加入審核清單；僅讀取縮圖，尚未請求原圖。',
       logEnqueuedSkipped: '（略過重複項目 {skipped} 個）',
       logReviewRestored: '[審核] 已恢復 {n} 項審核清單。',
+      logReviewRestoredInterrupted: '[審核] 已恢復 {n} 項審核清單，其中 {m} 項未完成儲存。',
+      logAutoResumeStarted: '[儲存] 已自動繼續 {m} 項未完成的儲存。',
       logReadDuplicate: '作品 {id} 正在讀取，已忽略重複請求。',
       logReadDone: '作品 {id} 資訊讀取完成，共 {count} 頁。',
       logSaveTriggeredAgain: '[儲存] 此圖片先前已觸發過儲存，本次再次觸發：{name}',
@@ -8290,6 +8311,11 @@ code,
       pickerDownloadedBefore: '已下載過',
       skipDownloaded: '略過已下載過的作品',
       skipDownloadedHelp: '開啟後，「儲存所選圖片」會略過下載歷史中已有的作品；直接下載不受影響。',
+      autoResumeDownloads: '啟動時自動繼續未完成的儲存',
+      autoResumeDownloadsAria: '啟動時自動繼續未完成的儲存（頁面重新載入後自動重新儲存未完成項目）',
+      autoResumeDownloadsHelp: '頁面重新載入後，先前排隊中或下載中的項目會恢復為待儲存並自動重新開始儲存；僅對未完成的項目生效，已儲存的不受影響。',
+      logAutoResumeDownloadsOn: '[設定] 啟動時自動繼續未完成的儲存已開啟。',
+      logAutoResumeDownloadsOff: '[設定] 啟動時自動繼續未完成的儲存已關閉。',
       autoCollect: '自動捲動收集',
       autoCollectStop: '停止收集',
       autoCollectStatus: '自動捲動收集：已發現 {n} 個作品',
@@ -8708,6 +8734,8 @@ code,
       logEnqueued: '{added} 枚の画像を確認リストに追加しました。サムネイルのみ取得し、オリジナル画像は未取得です。',
       logEnqueuedSkipped: '（重複 {skipped} 件をスキップ）',
       logReviewRestored: '[確認] {n} 件の確認リストを復元しました。',
+      logReviewRestoredInterrupted: '[確認] {n} 件の確認リストを復元しました（うち {m} 件は保存が未完了）。',
+      logAutoResumeStarted: '[保存] 未完了の保存 {m} 件を自動で再開しました。',
       logReadDuplicate: '作品 {id} は読み込み中のため、重複リクエストを無視しました。',
       logReadDone: '作品 {id} の情報読み込み完了。全 {count} ページ。',
       logSaveTriggeredAgain: '[保存] この画像は以前にも保存を開始済みです。今回もう一度開始します：{name}',
@@ -8756,6 +8784,11 @@ code,
       pickerDownloadedBefore: 'ダウンロード済み',
       skipDownloaded: 'ダウンロード済みの作品をスキップ',
       skipDownloadedHelp: '有効にすると、「選択した画像を保存」はダウンロード履歴にある作品をスキップします。直接ダウンロードには適用されません。',
+      autoResumeDownloads: '起動時に未完了の保存を自動で再開',
+      autoResumeDownloadsAria: '起動時に未完了の保存を自動で再開（ページ再読み込み後に未完了項目の保存を自動再開）',
+      autoResumeDownloadsHelp: 'ページを再読み込みすると、以前キュー待ちまたはダウンロード中だった項目が保存待ちに戻り、自動で保存を再開します。未完了の項目のみが対象で、保存済みの項目には影響しません。',
+      logAutoResumeDownloadsOn: '[設定] 「起動時に未完了の保存を自動で再開」を有効にしました。',
+      logAutoResumeDownloadsOff: '[設定] 「起動時に未完了の保存を自動で再開」を無効にしました。',
       autoCollect: '自動スクロール収集',
       autoCollectStop: '収集を停止',
       autoCollectStatus: '自動スクロール収集：{n} 件の作品を検出',
@@ -9174,6 +9207,8 @@ code,
       logEnqueued: 'Added {added} image(s) to the review list; thumbnails only, originals not requested yet.',
       logEnqueuedSkipped: ' ({skipped} duplicate(s) skipped)',
       logReviewRestored: '[Review] Restored {n} review item(s).',
+      logReviewRestoredInterrupted: '[Review] Restored {n} review item(s), including {m} unfinished save(s).',
+      logAutoResumeStarted: '[Save] Automatically resumed {m} unfinished save(s).',
       logReadDuplicate: 'Artwork {id} is already being read; duplicate request ignored.',
       logReadDone: 'Artwork {id} details loaded; {count} page(s).',
       logSaveTriggeredAgain: '[Save] This image was already saved before; triggering save again: {name}',
@@ -9222,6 +9257,11 @@ code,
       pickerDownloadedBefore: 'Downloaded before',
       skipDownloaded: 'Skip previously downloaded artworks',
       skipDownloadedHelp: 'When on, “Save selected” skips artworks already in download history. Direct downloads are not affected.',
+      autoResumeDownloads: 'Auto-resume unfinished saves on startup',
+      autoResumeDownloadsAria: 'Auto-resume unfinished saves on startup (automatically restart saving unfinished items after page reload)',
+      autoResumeDownloadsHelp: 'After a page reload, items that were queued or downloading are restored as pending and saving restarts automatically. Only unfinished items are affected; saved items are not changed.',
+      logAutoResumeDownloadsOn: '[Settings] Auto-resume unfinished saves on startup enabled.',
+      logAutoResumeDownloadsOff: '[Settings] Auto-resume unfinished saves on startup disabled.',
       autoCollect: 'Auto-scroll collect',
       autoCollectStop: 'Stop collecting',
       autoCollectStatus: 'Auto-scroll collect: {n} works found',
@@ -9883,6 +9923,10 @@ code,
                   <p class="helper setting-helper">${uiEsc(u('skipDownloadedHelp'))}</p>
                 </div>
                 <div class="setting-field">
+                  <label class="check-row"><input class="input-check" type="checkbox" id="ui-setting-auto-resume" data-setting="autoResumeDownloads" aria-label="${uiEsc(u('autoResumeDownloadsAria'))}" aria-describedby="ui-auto-resume-help"><span>${uiEsc(u('autoResumeDownloads'))}</span></label>
+                  <p class="helper setting-helper" id="ui-auto-resume-help">${uiEsc(u('autoResumeDownloadsHelp'))}</p>
+                </div>
+                <div class="setting-field">
                   <div class="setting-field-top">
                     <label for="ui-setting-auto-collect-limit">${uiEsc(u('autoCollectLimit'))}</label>
                     <select class="select-control" id="ui-setting-auto-collect-limit" data-setting="autoCollectLimit" aria-label="${uiEsc(u('autoCollectLimitAria'))}" aria-describedby="ui-auto-collect-limit-help">
@@ -10248,6 +10292,7 @@ code,
       concurrencySelect: get('ui-setting-concurrency'),
       concurrencyHelp: get('ui-concurrency-help'),
       skipDownloadedCheck: get('ui-setting-skip-downloaded'),
+      autoResumeDownloadsCheck: get('ui-setting-auto-resume'),
       autoCollectLimitSelect: get('ui-setting-auto-collect-limit'),
       ugoiraModeSelect: get('ui-setting-ugoira-mode'),
       ugoiraGifMaxSizeSelect: get('ui-setting-ugoira-gif-max-size'),
@@ -10525,6 +10570,7 @@ code,
     ui.privateBookmarkCheck.checked = state.bookmarkPrivate;
     ui.autoDownloadOnLikeCheck.checked = state.autoDownloadOnLike;
     if (ui.skipDownloadedCheck) ui.skipDownloadedCheck.checked = state.skipDownloaded;
+    if (ui.autoResumeDownloadsCheck) ui.autoResumeDownloadsCheck.checked = state.autoResumeDownloads;
     if (ui.autoCollectLimitSelect) ui.autoCollectLimitSelect.value = String(state.autoCollectLimit);
     if (ui.ugoiraModeSelect) ui.ugoiraModeSelect.value = state.ugoiraMode;
     if (ui.ugoiraGifMaxSizeSelect) ui.ugoiraGifMaxSizeSelect.value = String(state.ugoiraGifMaxSize);
@@ -13758,6 +13804,11 @@ code,
       state.skipDownloaded = target.checked;
       persistSettings();
       log(state.skipDownloaded ? u('logSkipDownloadedOn') : u('logSkipDownloadedOff'), 'info');
+    } else if (setting === 'autoResumeDownloads') {
+      state.autoResumeDownloads = target.checked === true;
+      if (ui.autoResumeDownloadsCheck) ui.autoResumeDownloadsCheck.checked = state.autoResumeDownloads;
+      persistSettings();
+      log(state.autoResumeDownloads ? u('logAutoResumeDownloadsOn') : u('logAutoResumeDownloadsOff'), 'info');
     } else if (setting === 'templateSubfolders') {
       state.templateSubfolders = target.checked === true;
       if (ui.templateSubfoldersToggle) ui.templateSubfoldersToggle.checked = state.templateSubfolders;
