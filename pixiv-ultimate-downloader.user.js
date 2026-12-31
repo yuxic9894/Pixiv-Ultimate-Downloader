@@ -43,6 +43,10 @@
   const REVIEW_STORAGE_KEY = 'pud-review-v1';
   const REVIEW_STORAGE_VERSION = 1;
   const REVIEW_PERSIST_DEBOUNCE_MS = 400;
+  const HISTORY_STORAGE_KEY = 'pud-history-v1';
+  const HISTORY_STORAGE_VERSION = 1;
+  const HISTORY_MAX_ITEMS = 2000;
+  const ID_BATCH_MAX = 300;
   const REVIEW_SORT_VALUES = ['added-desc', 'added-asc', 'artist', 'id', 'page', 'filename'];
   const REVIEW_FILTER_VALUES = ['all', 'pending', 'saved'];
   const REVIEW_VIEW_VALUES = ['flat', 'grouped'];
@@ -56,7 +60,8 @@
   const state = {
     queue: [], active: 0, activeTasks: new Map(), done: 0, failed: 0, skipped: 0, paused: false,
     seen: new Set(), reading: new Set(), reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
-    autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false,
+    autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false, skipDownloaded: false,
+    downloadHistory: new Map(), sessionSavedIds: new Set(),
     log: null, language: LANGUAGE, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
     reviewFilter: 'all', reviewSort: 'added-desc', reviewView: 'flat',
     pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null,
@@ -85,6 +90,7 @@
   state.filenameTemplateSingle = savedSingleTemplate || (legacyTemplateIsDefault ? DEFAULT_TEMPLATE_SINGLE : legacyTemplate);
   state.filenameTemplateMulti = savedMultiTemplate || (legacyTemplateIsDefault ? DEFAULT_TEMPLATE_MULTI : legacyTemplate);
   if (typeof savedSettings.autoDownloadOnLike === 'boolean') state.autoDownloadOnLike = savedSettings.autoDownloadOnLike;
+  if (typeof savedSettings.skipDownloaded === 'boolean') state.skipDownloaded = savedSettings.skipDownloaded;
   if (REVIEW_FILTER_VALUES.includes(savedSettings.reviewFilter)) state.reviewFilter = savedSettings.reviewFilter;
   if (REVIEW_SORT_VALUES.includes(savedSettings.reviewSort)) state.reviewSort = savedSettings.reviewSort;
   if (REVIEW_VIEW_VALUES.includes(savedSettings.reviewView)) state.reviewView = savedSettings.reviewView;
@@ -97,6 +103,7 @@
         filenameTemplateSingle: state.filenameTemplateSingle,
         filenameTemplateMulti: state.filenameTemplateMulti,
         autoDownloadOnLike: state.autoDownloadOnLike,
+        skipDownloaded: state.skipDownloaded,
         reviewFilter: state.reviewFilter,
         reviewSort: state.reviewSort,
         reviewView: state.reviewView,
@@ -142,6 +149,115 @@
     }
     return result;
   }
+
+  function sanitizeHistoryRecord(raw, id) {
+    if (!/^\d+$/.test(id)) return null;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const at = Number(raw.at);
+    if (!Number.isFinite(at) || at <= 0) return null;
+    const pages = Math.max(1, Math.floor(Number(raw.pages)) || 1);
+    return {
+      at: Math.floor(at),
+      title: typeof raw.title === 'string' ? raw.title : '',
+      artist: typeof raw.artist === 'string' ? raw.artist : '',
+      pages,
+    };
+  }
+
+  function loadDownloadHistory() {
+    state.downloadHistory = new Map();
+    let raw;
+    try { raw = localStorage.getItem(HISTORY_STORAGE_KEY); } catch { return; }
+    if (!raw) return;
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { return; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+    if (parsed.version !== undefined && parsed.version !== HISTORY_STORAGE_VERSION) return;
+    const source = parsed.items;
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return;
+    const records = [];
+    for (const [key, value] of Object.entries(source)) {
+      const id = String(key).trim();
+      const record = sanitizeHistoryRecord(value, id);
+      if (record) records.push([id, record]);
+    }
+    records.sort((a, b) => b[1].at - a[1].at);
+    for (const [id, record] of records.slice(0, HISTORY_MAX_ITEMS)) state.downloadHistory.set(id, record);
+  }
+
+  function persistDownloadHistory() {
+    const items = {};
+    for (const [id, record] of state.downloadHistory) items[id] = record;
+    try {
+      if (!state.downloadHistory.size) localStorage.removeItem(HISTORY_STORAGE_KEY);
+      else localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify({ version: HISTORY_STORAGE_VERSION, items }));
+    } catch { /* storage may be unavailable or full */ }
+  }
+
+  function evictDownloadHistory() {
+    if (state.downloadHistory.size <= HISTORY_MAX_ITEMS) return;
+    const ordered = Array.from(state.downloadHistory.entries()).sort((a, b) => a[1].at - b[1].at);
+    const removeCount = state.downloadHistory.size - HISTORY_MAX_ITEMS;
+    for (let index = 0; index < removeCount; index += 1) state.downloadHistory.delete(ordered[index][0]);
+  }
+
+  function artworkInHistory(id) {
+    if (id === null || id === undefined) return false;
+    return state.downloadHistory.has(String(id));
+  }
+
+  function isDownloadedBefore(item) {
+    if (!item || item.id === null || item.id === undefined) return false;
+    const id = String(item.id);
+    if (!id || state.sessionSavedIds.has(id)) return false;
+    return state.downloadHistory.has(id);
+  }
+
+  function markSessionSaved(id) {
+    const key = String(id ?? '');
+    if (!key) return;
+    state.sessionSavedIds.add(key);
+    for (const item of state.reviewItems) {
+      if (String(item.id) === key && item.downloadedBefore) item.downloadedBefore = false;
+    }
+  }
+
+  function uiSyncHistoryInfo() {
+    if (ui.historyCount) uiSetText(ui.historyCount, t('historyCount', { n: state.downloadHistory.size }));
+    if (ui.clearHistoryBtn) uiSetDisabled(ui.clearHistoryBtn, state.downloadHistory.size === 0);
+    notifyPickerReviewChanged();
+  }
+
+  function recordArtworkSaved(item) {
+    if (!item || item.id === null || item.id === undefined) return;
+    const id = String(item.id).trim();
+    if (!/^\d+$/.test(id)) return;
+    state.downloadHistory.delete(id);
+    state.downloadHistory.set(id, {
+      at: Date.now(),
+      title: typeof item.title === 'string' ? item.title : '',
+      artist: typeof item.artist === 'string' ? item.artist : '',
+      pages: Math.max(1, Math.floor(Number(item.pageCount) || Number(item.page) || 1)),
+    });
+    evictDownloadHistory();
+    persistDownloadHistory();
+    markSessionSaved(id);
+    uiSyncHistoryInfo();
+  }
+
+  function clearDownloadHistory() {
+    const count = state.downloadHistory.size;
+    state.downloadHistory.clear();
+    persistDownloadHistory();
+    for (const item of state.reviewItems) {
+      if (item.downloadedBefore) item.downloadedBefore = false;
+    }
+    log(t('logHistoryCleared', { n: count }), 'info');
+    uiSyncHistoryInfo();
+    uiRefreshFromState();
+  }
+
+  loadDownloadHistory();
 
   let reviewPersistTimer = null;
 
@@ -264,6 +380,7 @@
     let restored = 0;
     for (const item of items) {
       if (state.reviewItems.some((existing) => existing.url === item.url)) continue;
+      item.downloadedBefore = isDownloadedBefore(item);
       state.seen.add(item.url);
       state.reviewItems.push(item);
       restored += 1;
@@ -1066,6 +1183,7 @@
       item.status = 'saved';
       item.selected = false;
       item.lastError = null;
+      recordArtworkSaved(item);
       scheduleReviewPersist();
       log(t(wasSaved ? 'logSaveTriggeredAgain' : 'logSaveTriggered', { name: item.filename }), 'success');
       setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
@@ -1080,14 +1198,15 @@
     }
   }
 
-  async function manualSavePending(items) {
+  async function manualSavePending(items, options = {}) {
+    const skippedBefore = Math.max(0, Math.floor(Number(options?.skippedBefore)) || 0);
     const selected = Array.isArray(items)
       ? items.filter(entry => entry && (entry.status === 'pending' || entry.status === 'saved'))
       : state.reviewItems.filter(entry => entry.selected && (entry.status === 'pending' || entry.status === 'saved'));
     if (!selected.length) return log(t('logSaveNoneSelected'), 'warning');
     state.done = 0;
     state.failed = 0;
-    state.skipped = 0;
+    state.skipped = skippedBefore;
     let started = 0;
     const cached = [];
     for (const item of selected) {
@@ -1324,6 +1443,7 @@
           task.reviewItem.status = 'saved';
           task.reviewItem.selected = false;
           task.reviewItem.lastError = null;
+          recordArtworkSaved(task.reviewItem);
           scheduleReviewPersist();
         }
         log(t('downloaded', { name: task.filename }), 'success');
@@ -1439,6 +1559,7 @@
       if (state.seen.has(task.url)) { skipped += 1; continue; }
       state.seen.add(task.url);
       const item = { ...task, addedAt: Date.now(), previewUrl: task.thumbnailUrl || task.url, blob: null, selected: true, status: 'pending', lastError: null, bookmarkError: null };
+      item.downloadedBefore = isDownloadedBefore(item);
       state.reviewItems.push(item);
       addedItems.push(item);
       added += 1;
@@ -1451,18 +1572,23 @@
   }
 
 
-  async function readAndEnqueue(id) {
+  async function readAndEnqueue(id, options = {}) {
+    const report = options && typeof options === 'object' ? options.report : null;
     if (state.reading.has(id)) {
       log(t('logReadDuplicate', { id }), 'info');
+      if (report) report.outcome = 'duplicate';
       return [];
     }
     state.reading.add(id);
     try {
       const tasks = await getArtworkTasks(id);
       log(t('logReadDone', { id, count: tasks.length }), 'info');
-      return enqueueReview(tasks);
+      const added = enqueueReview(tasks);
+      if (report) report.outcome = added.length ? 'added' : 'duplicate';
+      return added;
     } catch (error) {
       log(t('readFailed', { id, reason: error.message }), 'error');
+      if (report) report.outcome = 'failed';
       return [];
     } finally {
       state.reading.delete(id);
@@ -1483,6 +1609,51 @@
       await readAndEnqueue(id);
       await sleep(180);
     }
+  }
+
+  function parseArtworkIdInput(text) {
+    const tokens = String(text ?? '').split(/[\s,，、;；]+/).filter(Boolean);
+    const ids = [];
+    const seen = new Set();
+    let invalid = 0;
+    let duplicates = 0;
+    let truncated = 0;
+    for (const token of tokens) {
+      let id = '';
+      if (/^\d+$/.test(token)) id = token;
+      else {
+        const match = token.match(/\/artworks\/(\d+)/);
+        if (match) id = match[1];
+      }
+      if (!id) { invalid += 1; continue; }
+      if (seen.has(id)) { duplicates += 1; continue; }
+      seen.add(id);
+      if (ids.length >= ID_BATCH_MAX) { truncated += 1; continue; }
+      ids.push(id);
+    }
+    return { ids, invalid, duplicates, truncated };
+  }
+
+  async function uiAddArtworkIds(ids, meta = {}) {
+    const invalid = Math.max(0, Math.floor(Number(meta.invalid)) || 0);
+    let duplicate = Math.max(0, Math.floor(Number(meta.duplicates)) || 0);
+    const truncated = Math.max(0, Math.floor(Number(meta.truncated)) || 0);
+    if (truncated > 0) log(t('logIdAddTruncated', { max: ID_BATCH_MAX, extra: truncated }), 'warning');
+    log(t('logIdAddStart', { n: ids.length, invalid }), 'info');
+    let added = 0;
+    let failed = 0;
+    for (let index = 0; index < ids.length; index += 1) {
+      const id = ids[index];
+      log(t('logIdAddProgress', { current: index + 1, total: ids.length, id }), 'info');
+      const report = {};
+      const addedItems = await readAndEnqueue(id, { report });
+      if (report.outcome === 'added' || (Array.isArray(addedItems) && addedItems.length)) added += 1;
+      else if (report.outcome === 'duplicate') duplicate += 1;
+      else failed += 1;
+    }
+    if (truncated > 0) log(t('logIdAddTruncated', { max: ID_BATCH_MAX, extra: truncated }), 'warning');
+    log(t('logIdAddSummary', { added, duplicate, failed }), failed > 0 ? 'warning' : 'success');
+    return { added, duplicate, failed };
   }
 
   function artworkAnchorFromTarget(target) {
@@ -1657,6 +1828,10 @@
   color: #86efac !important;
   font-weight: 600 !important;
 }
+.pud-picker-badge.is-history .pud-picker-badge-status {
+  color: #fcd34d !important;
+  font-weight: 600 !important;
+}
 .pud-picker-badge.is-novel .pud-picker-badge-type {
   color: #fcd34d !important;
 }
@@ -1764,12 +1939,13 @@
     badge.root.style.setProperty('top', pos.top + 'px', 'important');
   }
 
-  function showPickerBadge({ typeText = '', statusText = '', loading = false, inList = false, novel = false } = {}) {
+  function showPickerBadge({ typeText = '', statusText = '', loading = false, inList = false, novel = false, history = false } = {}) {
     const badge = ensurePickerBadge();
     badge.root.hidden = false;
     badge.root.classList.toggle('is-loading', Boolean(loading));
     badge.root.classList.toggle('is-in-list', Boolean(inList));
     badge.root.classList.toggle('is-novel', Boolean(novel));
+    badge.root.classList.toggle('is-history', Boolean(history));
     badge.typeEl.textContent = typeText;
     badge.typeEl.hidden = !typeText;
     badge.statusEl.textContent = statusText;
@@ -1806,10 +1982,12 @@
     }
     const id = state.pickerHoverId;
     const inList = Boolean(id && artworkIsInReview(id));
+    const downloadedBefore = Boolean(id && !inList && artworkInHistory(id));
     const resolved = pickerResolvedType(id);
     const loading = !resolved.known;
     const typeText = resolved.known ? pickerTypeLabel(resolved.type) : u('pickerTypeLoading');
-    showPickerBadge({ typeText, statusText: inList ? u('pickerInList') : u('pickerClickAdd'), loading, inList });
+    const statusText = inList ? u('pickerInList') : downloadedBefore ? u('pickerDownloadedBefore') : u('pickerClickAdd');
+    showPickerBadge({ typeText, statusText, loading, inList, history: downloadedBefore });
     positionPickerBadge(anchor);
   }
 
@@ -2813,6 +2991,39 @@ code,
   flex: none;
 }
 
+.quick-row {
+  display: flex;
+  gap: 8px;
+}
+
+.quick-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 550;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease-out;
+}
+
+.quick-btn .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+}
+
+.quick-btn span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quick-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
 .save-all {
   width: 100%;
 }
@@ -3483,8 +3694,107 @@ code,
   transform: scale(0.97);
 }
 
+/* Add-by-ID dialog */
+
+.id-overlay {
+  z-index: 34;
+}
+
+.id-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(460px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-window);
+  background: color-mix(in srgb, var(--bg-window) 88%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  color: var(--text);
+  box-shadow: var(--shadow-dialog);
+  outline: none;
+}
+
+.id-header {
+  padding: 16px 20px 0;
+}
+
+.id-header h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 24px;
+  letter-spacing: -0.018em;
+}
+
+.id-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 20px 0;
+}
+
+.id-desc {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.id-textarea {
+  width: 100%;
+  min-height: 148px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-inset);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  resize: vertical;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.id-textarea::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.id-textarea:hover {
+  border-color: var(--border-strong);
+}
+
+.id-textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.id-error {
+  color: var(--danger);
+}
+
+.id-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 16px 20px 18px;
+}
+
+.id-dialog .btn {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease-out;
+}
+
+.id-dialog .btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .settings-dialog {
+  .settings-dialog,
+  .id-dialog {
     background: var(--bg-window);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -4387,6 +4697,23 @@ code,
 
 .card-status.is-error {
   color: var(--danger);
+}
+
+.history-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 16px;
+  padding: 0 5px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  font-size: 9.5px;
+  font-weight: 550;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .card-facts {
@@ -5378,12 +5705,25 @@ code,
 
   .manager-dialog,
   .preview-dialog,
-  .settings-dialog {
+  .settings-dialog,
+  .id-dialog {
     border-radius: 11px;
   }
 
   .settings-header {
     padding-left: 16px;
+  }
+
+  .id-header {
+    padding: 14px 16px 0;
+  }
+
+  .id-body {
+    padding: 8px 16px 0;
+  }
+
+  .id-actions {
+    padding: 14px 16px 16px;
   }
 
   .settings-panel {
@@ -5828,6 +6168,36 @@ code,
       logConcurrencySet: '[设置] 下载并发数已设为 {n} 路。',
       logConcurrencySetSafari: '[设置] 下载并发数已设为 {n} 路；Safari 实际最多同时获取 {actual} 张。',
       concurrencyHelp: '并发数保存在本机。',
+      downloadedBefore: '已下载过',
+      pickerDownloadedBefore: '已下载过',
+      skipDownloaded: '跳过已下载过的作品',
+      skipDownloadedHelp: '开启后，「保存所选图片」会跳过下载历史中已有的作品；直接下载不受影响。',
+      logSkipDownloadedOn: '[设置] 跳过已下载过的作品已开启。',
+      logSkipDownloadedOff: '[设置] 跳过已下载过的作品已关闭。',
+      logSkipDownloaded: '[保存] 已跳过 {n} 张已下载过的图片。',
+      historyCount: '下载历史：{n} 个作品',
+      clearHistory: '清除下载历史',
+      confirmHistoryTitle: '清除下载历史？',
+      confirmHistoryDesc: '将移除 {n} 个作品的下载记录；清单中「已下载过」标记也会一并清除，已下载的文件不受影响。',
+      confirmHistoryAssurance: '此操作只清除下载历史记录，不会删除磁盘上的文件。',
+      historyCleared: '下载历史已清除',
+      logHistoryCleared: '[下载历史] 已清除全部下载历史（{n} 个作品）。',
+      directDownloadCurrent: '直接下载当前作品',
+      directDownloadTitleReady: '立即保存当前作品的全部图片（无需先加入清单）',
+      directDownloadTitleDisabled: '仅作品页可用：打开 Pixiv 作品页后可直接下载当前作品',
+      logDirectDownloadStart: '[直接下载] 作品 {id}：开始保存 {n} 张图片。',
+      logDirectDownloadNoArtwork: '[直接下载] 当前页面不是作品页，无法直接下载。',
+      logDirectDownloadEmpty: '[直接下载] 作品 {id} 没有可保存的图片（可能正在获取中或读取失败）。',
+      addByIdList: '按作品 ID 加入',
+      idDialogDesc: '每行一个作品 ID，也可用空格或逗号分隔，或直接粘贴作品链接。无效内容会被忽略，单次最多 300 个。',
+      idDialogPlaceholder: '例如：\n12345678\nhttps://www.pixiv.net/artworks/87654321',
+      idDialogInputAria: '作品 ID 或作品链接列表',
+      idDialogConfirm: '加入',
+      idDialogNoValid: '没有找到有效的作品 ID 或作品链接。',
+      logIdAddStart: '[按 ID 加入] 开始处理 {n} 个作品（忽略无效项 {invalid} 个）。',
+      logIdAddTruncated: '[按 ID 加入] 单次最多加入 {max} 个作品，已截断超出的 {extra} 个。',
+      logIdAddProgress: '[按 ID 加入] 正在处理 {current}/{total}：作品 {id}。',
+      logIdAddSummary: '[按 ID 加入] 完成：已加入 {added} 个，跳过重复 {duplicate} 个，失败 {failed} 个。',
     },
     'zh-TW': {
       hideDownloader: '隱藏下載器',
@@ -6153,6 +6523,36 @@ code,
       logConcurrencySet: '[設定] 下載並行數已設為 {n} 路。',
       logConcurrencySetSafari: '[設定] 下載並行數已設為 {n} 路；Safari 實際最多同時取得 {actual} 張。',
       concurrencyHelp: '並行數儲存在本機。',
+      downloadedBefore: '已下載過',
+      pickerDownloadedBefore: '已下載過',
+      skipDownloaded: '略過已下載過的作品',
+      skipDownloadedHelp: '開啟後，「儲存所選圖片」會略過下載歷史中已有的作品；直接下載不受影響。',
+      logSkipDownloadedOn: '[設定] 略過已下載過的作品已開啟。',
+      logSkipDownloadedOff: '[設定] 略過已下載過的作品已關閉。',
+      logSkipDownloaded: '[儲存] 已略過 {n} 張已下載過的圖片。',
+      historyCount: '下載歷史：{n} 個作品',
+      clearHistory: '清除下載歷史',
+      confirmHistoryTitle: '清除下載歷史？',
+      confirmHistoryDesc: '將移除 {n} 個作品的下載記錄；清單中「已下載過」標記也會一併清除，已下載的檔案不受影響。',
+      confirmHistoryAssurance: '此操作只清除下載歷史記錄，不會刪除磁碟上的檔案。',
+      historyCleared: '下載歷史已清除',
+      logHistoryCleared: '[下載歷史] 已清除全部下載歷史（{n} 個作品）。',
+      directDownloadCurrent: '直接下載目前作品',
+      directDownloadTitleReady: '立即儲存目前作品的全部圖片（無需先加入清單）',
+      directDownloadTitleDisabled: '僅作品頁可用：開啟 Pixiv 作品頁後可直接下載目前作品',
+      logDirectDownloadStart: '[直接下載] 作品 {id}：開始儲存 {n} 張圖片。',
+      logDirectDownloadNoArtwork: '[直接下載] 目前頁面不是作品頁，無法直接下載。',
+      logDirectDownloadEmpty: '[直接下載] 作品 {id} 沒有可儲存的圖片（可能正在取得中或讀取失敗）。',
+      addByIdList: '依作品 ID 加入',
+      idDialogDesc: '每行一個作品 ID，也可用空格或逗號分隔，或直接貼上作品連結。無效內容會被忽略，單次最多 300 個。',
+      idDialogPlaceholder: '例如：\n12345678\nhttps://www.pixiv.net/artworks/87654321',
+      idDialogInputAria: '作品 ID 或作品連結列表',
+      idDialogConfirm: '加入',
+      idDialogNoValid: '沒有找到有效的作品 ID 或作品連結。',
+      logIdAddStart: '[依 ID 加入] 開始處理 {n} 個作品（忽略無效項 {invalid} 個）。',
+      logIdAddTruncated: '[依 ID 加入] 單次最多加入 {max} 個作品，已截斷超出的 {extra} 個。',
+      logIdAddProgress: '[依 ID 加入] 正在處理 {current}/{total}：作品 {id}。',
+      logIdAddSummary: '[依 ID 加入] 完成：已加入 {added} 個，略過重複 {duplicate} 個，失敗 {failed} 個。',
     },
     'ja': {
       hideDownloader: 'ダウンローダーを隠す',
@@ -6478,6 +6878,36 @@ code,
       logConcurrencySet: '[設定] ダウンロード並列数を {n} に設定しました。',
       logConcurrencySetSafari: '[設定] ダウンロード並列数を {n} に設定しました；Safari では実際の最大同時取得数は {actual} 枚です。',
       concurrencyHelp: '並列数はこの端末に保存されます。',
+      downloadedBefore: 'ダウンロード済み',
+      pickerDownloadedBefore: 'ダウンロード済み',
+      skipDownloaded: 'ダウンロード済みの作品をスキップ',
+      skipDownloadedHelp: '有効にすると、「選択した画像を保存」はダウンロード履歴にある作品をスキップします。直接ダウンロードには適用されません。',
+      logSkipDownloadedOn: '[設定] 「ダウンロード済みの作品をスキップ」を有効にしました。',
+      logSkipDownloadedOff: '[設定] 「ダウンロード済みの作品をスキップ」を無効にしました。',
+      logSkipDownloaded: '[保存] ダウンロード済みの画像 {n} 件をスキップしました。',
+      historyCount: 'ダウンロード履歴：{n} 件の作品',
+      clearHistory: 'ダウンロード履歴を消去',
+      confirmHistoryTitle: 'ダウンロード履歴を消去しますか？',
+      confirmHistoryDesc: 'ダウンロード履歴 {n} 件を削除します。リスト内の「ダウンロード済み」表示もクリアされます。ダウンロード済みのファイルには影響しません。',
+      confirmHistoryAssurance: '履歴のみを消去します。ディスク上のファイルは削除されません。',
+      historyCleared: 'ダウンロード履歴を消去しました',
+      logHistoryCleared: '[ダウンロード履歴] すべての履歴を消去しました（{n} 件）。',
+      directDownloadCurrent: '現在の作品をダウンロード',
+      directDownloadTitleReady: '現在の作品の画像をすべてすぐに保存します（リストに追加不要）',
+      directDownloadTitleDisabled: '作品ページでのみ利用可能：Pixiv の作品ページを開くと現在の作品をダウンロードできます',
+      logDirectDownloadStart: '[直接ダウンロード] 作品 {id}：{n} 枚の画像を保存します。',
+      logDirectDownloadNoArtwork: '[直接ダウンロード] 現在のページは作品ページではないため、直接ダウンロードできません。',
+      logDirectDownloadEmpty: '[直接ダウンロード] 作品 {id} に保存できる画像がありません（取得中または読み込み失敗の可能性があります）。',
+      addByIdList: '作品 ID で追加',
+      idDialogDesc: '1 行に 1 つの作品 ID を入力するか、スペース・カンマ区切り、または作品リンクを貼り付けてください。無効な内容は無視され、1 回あたり最大 300 件です。',
+      idDialogPlaceholder: '例：\n12345678\nhttps://www.pixiv.net/artworks/87654321',
+      idDialogInputAria: '作品 ID または作品リンクのリスト',
+      idDialogConfirm: '追加',
+      idDialogNoValid: '有効な作品 ID または作品リンクが見つかりません。',
+      logIdAddStart: '[ID で追加] {n} 件の作品を処理します（無効な項目 {invalid} 件を無視）。',
+      logIdAddTruncated: '[ID で追加] 1 回に追加できるのは最大 {max} 件です。超過した {extra} 件は切り捨てました。',
+      logIdAddProgress: '[ID で追加] 処理中 {current}/{total}：作品 {id}。',
+      logIdAddSummary: '[ID で追加] 完了：追加 {added} 件、重複をスキップ {duplicate} 件、失敗 {failed} 件。',
     },
     'en': {
       hideDownloader: 'Hide downloader',
@@ -6803,6 +7233,36 @@ code,
       logConcurrencySet: '[Settings] Download concurrency set to {n}.',
       logConcurrencySetSafari: '[Settings] Download concurrency set to {n}; Safari actually fetches at most {actual} image(s) at once.',
       concurrencyHelp: 'Concurrency is stored on this device.',
+      downloadedBefore: 'Downloaded before',
+      pickerDownloadedBefore: 'Downloaded before',
+      skipDownloaded: 'Skip previously downloaded artworks',
+      skipDownloadedHelp: 'When on, “Save selected” skips artworks already in download history. Direct downloads are not affected.',
+      logSkipDownloadedOn: '[Settings] Skip previously downloaded artworks enabled.',
+      logSkipDownloadedOff: '[Settings] Skip previously downloaded artworks disabled.',
+      logSkipDownloaded: '[Save] Skipped {n} previously downloaded image(s).',
+      historyCount: 'Download history: {n} artwork(s)',
+      clearHistory: 'Clear download history',
+      confirmHistoryTitle: 'Clear download history?',
+      confirmHistoryDesc: 'Removes download records for {n} artwork(s) and clears the “Downloaded before” badges in the list. Downloaded files are not affected.',
+      confirmHistoryAssurance: 'This only clears the history record; files on disk are not deleted.',
+      historyCleared: 'Download history cleared',
+      logHistoryCleared: '[Download history] Cleared all download history ({n} artwork(s)).',
+      directDownloadCurrent: 'Download current artwork',
+      directDownloadTitleReady: 'Save all images of the current artwork right away (no need to add it first)',
+      directDownloadTitleDisabled: 'Only available on artwork pages: open a Pixiv artwork page to download it directly',
+      logDirectDownloadStart: '[Direct download] Artwork {id}: saving {n} image(s).',
+      logDirectDownloadNoArtwork: '[Direct download] This page is not an artwork page, so it cannot be downloaded directly.',
+      logDirectDownloadEmpty: '[Direct download] Artwork {id} has no images to save (it may be downloading or failed to load).',
+      addByIdList: 'Add by artwork IDs',
+      idDialogDesc: 'One artwork ID per line, separated by spaces or commas, or paste artwork links. Invalid entries are ignored; up to 300 per batch.',
+      idDialogPlaceholder: 'For example:\n12345678\nhttps://www.pixiv.net/artworks/87654321',
+      idDialogInputAria: 'List of artwork IDs or links',
+      idDialogConfirm: 'Add',
+      idDialogNoValid: 'No valid artwork IDs or links found.',
+      logIdAddStart: '[Add by IDs] Processing {n} artwork(s) (ignored {invalid} invalid entries).',
+      logIdAddTruncated: '[Add by IDs] Up to {max} artworks per batch; truncated {extra} extra.',
+      logIdAddProgress: '[Add by IDs] Processing {current}/{total}: artwork {id}.',
+      logIdAddSummary: '[Add by IDs] Done: added {added}, skipped duplicates {duplicate}, failed {failed}.',
     },
   };
 
@@ -6847,6 +7307,7 @@ code,
     settingsOpen: false,
     settingsTab: 'settings',
     settingsReturnFocus: null,
+    idReturnFocus: null,
     advancedOpen: false,
     bootLogged: false,
     pickerInstalled: false,
@@ -7008,6 +7469,10 @@ code,
               </button>
               <button class="btn btn--subtle picker-btn" id="ui-picker-btn" type="button" data-action="toggle-picker" aria-label="${uiEsc(u('pickerLabel'))}" aria-pressed="false" title="${uiEsc(u('pickerTitleOff'))}">${uiIcon('crosshair')}</button>
             </div>
+            <div class="quick-row">
+              <button class="btn btn--subtle quick-btn" id="ui-direct-btn" type="button" data-action="download-current" title="${uiEsc(u('directDownloadTitleDisabled'))}" aria-label="${uiEsc(u('directDownloadTitleDisabled'))}" disabled>${uiIcon('download')}<span>${uiEsc(u('directDownloadCurrent'))}</span></button>
+              <button class="btn btn--subtle quick-btn" id="ui-id-add-btn" type="button" data-action="open-id-dialog" aria-haspopup="dialog" aria-controls="ui-id-overlay">${uiIcon('list')}<span>${uiEsc(u('addByIdList'))}</span></button>
+            </div>
             <div class="mode-bar" id="ui-mode-bar" hidden>
               ${uiIcon('crosshair')}<span>${uiEsc(u('pickerModeOn'))}</span>
             </div>
@@ -7070,6 +7535,16 @@ code,
                   </div>
                   <p class="helper" id="ui-concurrency-help">${uiEsc(uiConcurrencyHelpText())}</p>
                 </div>
+                <div class="setting-field">
+                  <label class="check-row"><input class="input-check" type="checkbox" id="ui-setting-skip-downloaded" data-setting="skipDownloaded"><span>${uiEsc(u('skipDownloaded'))}</span></label>
+                  <p class="helper setting-helper">${uiEsc(u('skipDownloadedHelp'))}</p>
+                </div>
+                <div class="setting-field">
+                  <div class="setting-field-top">
+                    <span id="ui-history-count">${uiEsc(u('historyCount', { n: state.downloadHistory.size }))}</span>
+                    <button class="btn btn--secondary btn--sm" id="ui-clear-history-btn" type="button" data-action="clear-history">${uiIcon('trash')}${uiEsc(u('clearHistory'))}</button>
+                  </div>
+                </div>
               </section>
               <section class="settings-group">
                 <h3 class="settings-group-title">${uiEsc(u('settingsGroupNaming'))}</h3>
@@ -7101,6 +7576,24 @@ code,
               <div class="log-body" id="ui-log-entries" role="log" aria-label="${uiEsc(u('runtimeLog'))}"></div>
             </div>
           </div>
+        </section>
+      </div>
+
+      <div class="overlay id-overlay" id="ui-id-overlay" hidden>
+        <section class="id-dialog" id="ui-id-dialog" role="dialog" aria-modal="true" aria-labelledby="ui-id-title" tabindex="-1">
+          <header class="id-header">
+            <h2 id="ui-id-title">${uiEsc(u('addByIdList'))}</h2>
+          </header>
+          <div class="id-body">
+            <p class="id-desc" id="ui-id-desc">${uiEsc(u('idDialogDesc'))}</p>
+            <label class="sr-only" for="ui-id-textarea">${uiEsc(u('idDialogInputAria'))}</label>
+            <textarea class="id-textarea" id="ui-id-textarea" rows="6" spellcheck="false" autocomplete="off" placeholder="${uiEsc(u('idDialogPlaceholder'))}" aria-describedby="ui-id-desc ui-id-error"></textarea>
+            <p class="helper id-error" id="ui-id-error" role="alert" hidden></p>
+          </div>
+          <footer class="id-actions">
+            <button class="btn btn--secondary btn--md" type="button" data-action="cancel-id-dialog" id="ui-id-cancel-btn">${uiEsc(u('cancel'))}</button>
+            <button class="btn btn--primary btn--md" type="button" data-action="confirm-id-dialog" id="ui-id-confirm-btn">${uiEsc(u('idDialogConfirm'))}</button>
+          </footer>
         </section>
       </div>
 
@@ -7282,6 +7775,8 @@ code,
       taskZone: get('ui-task-zone'),
       reviewSection: get('ui-review-section'),
       settingsBtn: get('ui-settings-btn'),
+      directBtn: get('ui-direct-btn'),
+      idAddBtn: get('ui-id-add-btn'),
       settingsOverlay: get('ui-settings-overlay'),
       settingsDialog: get('ui-settings-dialog'),
       settingsPanelSettings: get('ui-settings-panel-settings'),
@@ -7294,6 +7789,9 @@ code,
       autoDownloadOnLikeCheck: get('ui-setting-like'),
       concurrencySelect: get('ui-setting-concurrency'),
       concurrencyHelp: get('ui-concurrency-help'),
+      skipDownloadedCheck: get('ui-setting-skip-downloaded'),
+      historyCount: get('ui-history-count'),
+      clearHistoryBtn: get('ui-clear-history-btn'),
       templateSingleInput: get('ui-setting-template-single'),
       templateMultiInput: get('ui-setting-template-multi'),
       templatePreviewSingle: get('ui-template-preview-single'),
@@ -7347,6 +7845,12 @@ code,
       previewStatus: get('ui-preview-status'),
       previewArtwork: get('ui-preview-artwork'),
       previewExternal: get('ui-preview-external'),
+      idOverlay: get('ui-id-overlay'),
+      idDialog: get('ui-id-dialog'),
+      idTextarea: get('ui-id-textarea'),
+      idError: get('ui-id-error'),
+      idCancel: get('ui-id-cancel-btn'),
+      idConfirm: get('ui-id-confirm-btn'),
       confirmOverlay: get('ui-confirm-overlay'),
       confirmDialog: get('ui-confirm-dialog'),
       confirmTitle: get('ui-confirm-title'),
@@ -7429,6 +7933,45 @@ code,
     if (restoreFocus) uiFocus(target && target.isConnected ? target : ui.settingsBtn);
   }
 
+  function uiOpenIdDialog(opener = null) {
+    if (!ui.idOverlay || !ui.idOverlay.hidden) return;
+    ui.idReturnFocus = opener || ui.shadow.activeElement;
+    ui.idOverlay.hidden = false;
+    ui.idOverlay.inert = false;
+    uiSetBackgroundInert(true);
+    if (ui.idTextarea) ui.idTextarea.value = '';
+    if (ui.idError) {
+      uiSetText(ui.idError, '');
+      ui.idError.hidden = true;
+    }
+    uiFocus(ui.idTextarea);
+  }
+
+  function uiCloseIdDialog(restoreFocus = true) {
+    if (!ui.idOverlay || ui.idOverlay.hidden) return;
+    ui.idOverlay.hidden = true;
+    ui.idOverlay.inert = true;
+    uiSetBackgroundInert(false);
+    const target = ui.idReturnFocus;
+    ui.idReturnFocus = null;
+    if (restoreFocus) uiFocus(target && target.isConnected ? target : ui.idAddBtn);
+  }
+
+  function uiConfirmIdDialog() {
+    if (!ui.idTextarea) return;
+    const parsed = parseArtworkIdInput(ui.idTextarea.value);
+    if (!parsed.ids.length) {
+      if (ui.idError) {
+        uiSetText(ui.idError, u('idDialogNoValid'));
+        ui.idError.hidden = false;
+      }
+      uiFocus(ui.idTextarea);
+      return;
+    }
+    uiCloseIdDialog(true);
+    uiAddArtworkIds(parsed.ids, parsed);
+  }
+
   function uiInferLogLevel(message) {
     const text = String(message || '');
     if (/\b(error|failed|failure|unable|exception|onerror)\b/i.test(text)) return 'error';
@@ -7498,8 +8041,10 @@ code,
     ui.autoBookmarkCheck.checked = state.autoBookmark;
     ui.privateBookmarkCheck.checked = state.bookmarkPrivate;
     ui.autoDownloadOnLikeCheck.checked = state.autoDownloadOnLike;
+    if (ui.skipDownloadedCheck) ui.skipDownloadedCheck.checked = state.skipDownloaded;
     ui.concurrencySelect.value = String(state.maxConcurrent);
     if (ui.concurrencyHelp) ui.concurrencyHelp.textContent = uiConcurrencyHelpText();
+    uiSyncHistoryInfo();
     ui.templateSingleInput.value = state.filenameTemplateSingle;
     ui.templateMultiInput.value = state.filenameTemplateMulti;
     uiUpdateTemplatePreviews();
@@ -7550,6 +8095,7 @@ code,
     ui.settingsReturnFocus = null;
     ui.settingsOpen = false;
     ui.settingsTab = 'settings';
+    ui.idReturnFocus = null;
     ui.confirmItems = [];
     ui.confirmKind = null;
     ui.confirmReturnFocus = null;
@@ -7597,6 +8143,10 @@ code,
     ui.managerOverlay.hidden = true;
     ui.previewOverlay.hidden = true;
     ui.confirmOverlay.hidden = true;
+    ui.idOverlay.hidden = true;
+    ui.idOverlay.inert = true;
+    if (ui.idTextarea) ui.idTextarea.value = '';
+    if (ui.idError) ui.idError.hidden = true;
     ui.settingsOverlay.hidden = true;
     ui.settingsOverlay.inert = true;
     uiSetPreviewLoading(false);
@@ -7619,6 +8169,26 @@ code,
     return state.reviewItems.filter((entry) => (
       entry && entry.selected && (entry.status === 'pending' || entry.status === 'saved')
     ));
+  }
+
+  function uiSaveSelectedItems() {
+    const selected = uiSelectedSaveEntries();
+    if (!selected.length) return manualSavePending();
+    if (!state.skipDownloaded) return manualSavePending(selected);
+    const isSkipped = (item) => item.downloadedBefore && !state.sessionSavedIds.has(String(item.id));
+    const skippedItems = selected.filter(isSkipped);
+    if (!skippedItems.length) return manualSavePending(selected);
+    const keep = selected.filter((item) => !isSkipped(item));
+    log(t('logSkipDownloaded', { n: skippedItems.length }), 'info');
+    if (!keep.length) {
+      state.done = 0;
+      state.failed = 0;
+      state.skipped = skippedItems.length;
+      log(t('logSaveNothingToStart'), 'info');
+      uiRefreshFromState();
+      return;
+    }
+    return manualSavePending(keep, { skippedBefore: skippedItems.length });
   }
 
   function uiSelectedTotal() {
@@ -7647,6 +8217,15 @@ code,
     ui.launcher.setAttribute('aria-label', meta ? u('launcherAria', { meta }) : u('openDownloader'));
   }
 
+  function uiSyncDirectButton() {
+    if (!ui.directBtn) return;
+    const ready = Boolean(artworkIdFromUrl(location.href));
+    uiSetDisabled(ui.directBtn, !ready);
+    const tip = ready ? u('directDownloadTitleReady') : u('directDownloadTitleDisabled');
+    if (ui.directBtn.title !== tip) ui.directBtn.title = tip;
+    uiSetAttr(ui.directBtn, 'aria-label', ready ? u('directDownloadCurrent') : tip);
+  }
+
   function uiRenderMainActions() {
     if (!ui.panel) return;
     const selected = uiSelectedTotal();
@@ -7670,6 +8249,7 @@ code,
     const pickerTitle = state.pickerActive ? u('pickerTitleOn') : u('pickerTitleOff');
     if (ui.pickerBtn.title !== pickerTitle) ui.pickerBtn.title = pickerTitle;
     ui.pickerBtn.classList.toggle('is-pressed', state.pickerActive);
+    uiSyncDirectButton();
     if (ui.modeBar.hidden !== !state.pickerActive) ui.modeBar.hidden = !state.pickerActive;
     if (ui.panel.hidden !== ui.panelHidden) ui.panel.hidden = ui.panelHidden;
     if (ui.launcher.hidden !== !ui.panelHidden) ui.launcher.hidden = !ui.panelHidden;
@@ -7972,7 +8552,7 @@ code,
       item.lastError || '', item.filename || '', item.width || 0, item.height || 0,
       item.originalSize || 0, item.bookmarkError || '', item.title || '', item.artist || '',
       item.id || '', item.page || 0, item.pageCount || 0, item.contentRating ?? '',
-      item.previewUrl || item.url || '', state.language,
+      item.previewUrl || item.url || '', item.downloadedBefore ? 1 : 0, state.language,
     ].join('\u0001');
   }
 
@@ -7998,6 +8578,9 @@ code,
     const bookmarkWarning = item.bookmarkError
       ? `<span class="bookmark-warning" title="${uiEsc(item.bookmarkError)}" aria-label="${uiEsc(u('bookmarkFailed'))}">${uiIcon('bookmark')}</span>`
       : '';
+    const historyBadge = item.downloadedBefore
+      ? `<span class="history-badge" title="${uiEsc(u('downloadedBefore'))}" aria-label="${uiEsc(u('downloadedBefore'))}">${uiEsc(u('downloadedBefore'))}</span>`
+      : '';
     const selectTitle = locked ? u('keepLocked') : u('keepTitle');
     const removeTitle = locked ? u('removeLockedTitle') : u('removeTitle');
     const failed = isFailedItem(item);
@@ -8020,6 +8603,7 @@ code,
           <div class="card-meta"><span class="card-author" title="${uiEsc(item.artist)}">${uiEsc(item.artist || u('unknownArtist'))}</span><span class="card-id">#${uiEsc(item.id)} · ${item.page}/${item.pageCount}</span></div>
           <div class="card-statusline">
             <span class="card-status ${status.cls}" title="${uiEsc(item.lastError || status.text)}" aria-label="${uiEsc(status.text)}">${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}</span>
+            ${historyBadge}
             <span class="card-facts" title="${uiEsc(facts)}">${uiEsc(facts)}</span>
           </div>
           ${bookmarkWarning}
@@ -8075,6 +8659,7 @@ code,
       cardId: q('.card-id'),
       statusline: q('.card-statusline'),
       status: q('.card-status'),
+      historyBadge: q('.history-badge'),
       statusIconKey: '',
       facts: q('.card-facts'),
       bookmark: q('.bookmark-warning'),
@@ -8178,6 +8763,22 @@ code,
     refs.status.classList.toggle('is-error', status.cls === 'is-error');
     uiSetAttr(refs.status, 'title', item.lastError || status.text);
     uiSetAttr(refs.status, 'aria-label', status.text);
+
+    let historyBadgeEl = refs.historyBadge;
+    if (item.downloadedBefore) {
+      if (!historyBadgeEl) {
+        historyBadgeEl = uiCreateElement(`<span class="history-badge" title="${uiEsc(u('downloadedBefore'))}" aria-label="${uiEsc(u('downloadedBefore'))}">${uiEsc(u('downloadedBefore'))}</span>`);
+        refs.status.after(historyBadgeEl);
+        refs.historyBadge = historyBadgeEl;
+      } else {
+        uiSetText(historyBadgeEl, u('downloadedBefore'));
+        uiSetAttr(historyBadgeEl, 'title', u('downloadedBefore'));
+        uiSetAttr(historyBadgeEl, 'aria-label', u('downloadedBefore'));
+      }
+    } else if (historyBadgeEl) {
+      historyBadgeEl.remove();
+      refs.historyBadge = null;
+    }
 
     uiSetText(refs.title, title);
     uiSetAttr(refs.title, 'title', title);
@@ -9507,21 +10108,50 @@ code,
     uiAnnounce(ui.confirmTitle.textContent);
   }
 
+  function uiOpenHistoryClearConfirm(opener = null) {
+    if (!state.downloadHistory.size) return;
+    ui.confirmItems = [];
+    ui.confirmKind = 'history';
+    ui.confirmReturnFocus = opener || ui.shadow.activeElement;
+    ui.confirmTitle.textContent = u('confirmHistoryTitle');
+    ui.confirmDescription.textContent = u('confirmHistoryDesc', { n: state.downloadHistory.size });
+    ui.confirmAssurance.textContent = u('confirmHistoryAssurance');
+    ui.confirmDelete.textContent = u('clearHistory');
+    ui.confirmOverlay.hidden = false;
+    if (ui.settingsOverlay && !ui.settingsOverlay.hidden) ui.settingsOverlay.inert = true;
+    else ui.managerOverlay.inert = true;
+    uiFocus(ui.confirmCancel);
+    uiAnnounce(ui.confirmTitle.textContent);
+  }
+
   function uiCloseConfirm(restoreFocus = true) {
     if (!ui.confirmOverlay || ui.confirmOverlay.hidden) return;
+    const kind = ui.confirmKind;
     ui.confirmOverlay.hidden = true;
     ui.confirmItems = [];
     ui.confirmKind = null;
-    ui.managerOverlay.inert = false;
+    if (kind === 'history') {
+      if (ui.settingsOverlay && !ui.settingsOverlay.hidden) ui.settingsOverlay.inert = false;
+      else ui.managerOverlay.inert = false;
+    } else {
+      ui.managerOverlay.inert = false;
+    }
     const target = ui.confirmReturnFocus;
     ui.confirmReturnFocus = null;
     if (restoreFocus) {
       if (target && target.isConnected) uiFocus(target);
-      else uiFocus(ui.managerDialog);
+      else uiFocus(kind === 'history' ? ui.settingsDialog : ui.managerDialog);
     }
   }
 
   function uiConfirmDelete() {
+    if (ui.confirmKind === 'history') {
+      uiCloseConfirm(false);
+      clearDownloadHistory();
+      uiFocus(ui.settingsOverlay && !ui.settingsOverlay.hidden ? ui.settingsDialog : ui.managerDialog);
+      uiAnnounce(u('historyCleared'));
+      return;
+    }
     if (!ui.confirmItems.length) return;
     const items = ui.confirmItems.slice();
     const kind = ui.confirmKind;
@@ -9559,6 +10189,7 @@ code,
   function uiSetPanelHidden(hidden) {
     ui.panelHidden = hidden;
     if (hidden && ui.settingsOpen) uiCloseSettings(false);
+    if (hidden && ui.idOverlay && !ui.idOverlay.hidden) uiCloseIdDialog(false);
     uiRenderMainActions();
     uiFocus(hidden ? ui.launcher : ui.collectBtn);
   }
@@ -9582,6 +10213,22 @@ code,
     }
   }
 
+  async function uiDownloadCurrentArtwork() {
+    const id = artworkIdFromUrl(location.href);
+    if (!id) {
+      log(t('logDirectDownloadNoArtwork'), 'warning');
+      return;
+    }
+    if (!artworkIsInReview(id)) await readAndEnqueue(id);
+    const items = state.reviewItems.filter((item) => String(item.id) === String(id) && (item.status === 'pending' || item.status === 'saved'));
+    if (!items.length) {
+      log(t('logDirectDownloadEmpty', { id }), 'warning');
+      return;
+    }
+    log(t('logDirectDownloadStart', { id, n: items.length }), 'info');
+    await manualSavePending(items);
+  }
+
   function uiUpdateFilterGroup(target) {
     const group = target.dataset.filterGroup;
     if (!group || !Array.isArray(state.reviewAdvancedFilters[group])) return;
@@ -9601,6 +10248,7 @@ code,
     if (event.target === ui.previewOverlay) { uiClosePreview(true); return; }
     if (event.target === ui.confirmOverlay) { uiCloseConfirm(true); return; }
     if (event.target === ui.settingsOverlay) { uiCloseSettings(true); return; }
+    if (event.target === ui.idOverlay) { uiCloseIdDialog(true); return; }
     const node = event.target instanceof Element ? event.target.closest('[data-action]') : null;
     if (!node) return;
     const action = node.dataset.action;
@@ -9609,7 +10257,11 @@ code,
       case 'show-panel': uiSetPanelHidden(false); break;
       case 'toggle-picker': setPickerActive(!state.pickerActive); break;
       case 'collect': uiCollectFromPage(); break;
-      case 'save': manualSavePending(); break;
+      case 'download-current': uiDownloadCurrentArtwork(); break;
+      case 'open-id-dialog': uiOpenIdDialog(node); break;
+      case 'cancel-id-dialog': uiCloseIdDialog(true); break;
+      case 'confirm-id-dialog': uiConfirmIdDialog(); break;
+      case 'save': uiSaveSelectedItems(); break;
       case 'toggle-pause': uiTogglePause(); break;
       case 'open-manager': uiOpenManager(node.dataset.targetId || null, node); break;
       case 'close-manager': uiCloseManager(true); break;
@@ -9624,6 +10276,7 @@ code,
         break;
       }
       case 'clear-log': uiClearLog(); break;
+      case 'clear-history': uiOpenHistoryClearConfirm(node); break;
       case 'set-status-filter':
         state.reviewFilter = node.dataset.value;
         persistSettings();
@@ -9756,6 +10409,10 @@ code,
       state.autoDownloadOnLike = target.checked;
       persistSettings();
       log(state.autoDownloadOnLike ? u('likeSettingOn') : u('likeSettingOff'), 'info');
+    } else if (setting === 'skipDownloaded') {
+      state.skipDownloaded = target.checked;
+      persistSettings();
+      log(state.skipDownloaded ? u('logSkipDownloadedOn') : u('logSkipDownloadedOff'), 'info');
     } else if (setting === 'maxConcurrent') {
       state.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT_LIMIT, Number(target.value) || DEFAULT_CONCURRENT));
       persistSettings();
@@ -9808,6 +10465,7 @@ code,
     if (!ui.confirmOverlay.hidden) return ui.confirmOverlay;
     if (!ui.previewOverlay.hidden) return ui.previewOverlay;
     if (!ui.settingsOverlay.hidden) return ui.settingsOverlay;
+    if (ui.idOverlay && !ui.idOverlay.hidden) return ui.idOverlay;
     if (!ui.managerOverlay.hidden) return ui.managerOverlay;
     return null;
   }
@@ -9961,6 +10619,7 @@ code,
       if (top === ui.confirmOverlay) uiCloseConfirm(true);
       else if (top === ui.previewOverlay) uiClosePreview(true);
       else if (top === ui.settingsOverlay) uiCloseSettings(true);
+      else if (top === ui.idOverlay) uiCloseIdDialog(true);
       else if (top === ui.managerOverlay) uiCloseManager(true);
       return;
     }
@@ -10040,9 +10699,13 @@ code,
   window.addEventListener('pagehide', clearBlobCache);
 
   boot();
+  window.addEventListener('popstate', () => {
+    if (ui.panel) uiSyncDirectButton();
+  });
   setInterval(() => {
     if (!document.getElementById('pud-root') || state.observerBody !== document.body) {
       boot();
     }
+    uiSyncDirectButton();
   }, 1200);
 })();
