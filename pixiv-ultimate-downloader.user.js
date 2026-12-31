@@ -120,7 +120,10 @@
     manualSaveButton: null, reviewList: null, autoBookmark: true, bookmarkPrivate: true, panel: null, status: null, progress: null,
     log: null, language: LANGUAGE, observer: null, running: false, maxConcurrent: DEFAULT_CONCURRENT,
     previewRail: null, reviewModal: null, reviewGrid: null, reviewFilter: 'all', reviewSort: 'added-desc', logBody: null,
-    pickerActive: false, pickerHoverAnchor: null, pickerReading: new Set(), pickerButton: null, pickerStyleBackup: new WeakMap(),
+    pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null, pickerStyleBackup: new WeakMap(),
+    pickerAnchorBackup: new WeakMap(), pickerStyledAnchors: new Set(), pickerTypeCache: new Map(), pickerTypePending: new Set(),
+    pickerBadge: null, pickerHint: null, pickerHintTimer: null, pickerHoverTimer: null, pickerRefreshTimer: null,
+    pickerScrollBound: false, pickerOnScroll: null, pickerOnResize: null, pickerMutationObserver: null,
     reviewAdvancedFilters: { keywordMode: 'all', keywords: '', scopes: ['title', 'artist', 'id', 'tags', 'filename'], types: ['illustration', 'manga', 'ugoira'], contentRatings: [0, 1, 2], minWidth: '', maxWidth: '', minHeight: '', maxHeight: '', orientations: ['landscape', 'portrait', 'square'] },
   };
 
@@ -339,6 +342,20 @@
     uiUpdateLogSummary();
   }
 
+  const PICKER_TYPE_KEYS = { illustration: 'typeIllustration', manga: 'typeManga', ugoira: 'typeUgoira' };
+
+  function artworkTypeFromIllustDetail(detail) {
+    const artworkType = Number(detail?.illustType);
+    return artworkType === 1 ? 'manga' : artworkType === 2 ? 'ugoira' : artworkType === 0 ? 'illustration' : null;
+  }
+
+  function cacheArtworkType(id, type) {
+    if (!id) return;
+    const key = String(id);
+    if (PICKER_TYPE_KEYS[type]) state.pickerTypeCache.set(key, type);
+    else if (!state.pickerTypeCache.has(key)) state.pickerTypeCache.set(key, null);
+  }
+
   function artworkIdFromUrl(url) {
     try {
       return new URL(url, location.href).pathname.match(/\/artworks\/(\d+)/)?.[1] || null;
@@ -347,13 +364,17 @@
     }
   }
 
-  async function pixivJson(path, label) {
+  async function pixivJson(path, label, options = {}) {
+    const attempts = Math.max(1, Number(options.attempts) || 3);
+    const silent = Boolean(options.silent);
+    const timeoutMs = Math.max(1000, Number(options.timeoutMs) || 20000);
+    const timeoutSeconds = Math.round(timeoutMs / 1000);
     let lastError;
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
       const controller = new AbortController();
       let timeoutId;
       try {
-        log('正在读取' + label + '（第 ' + attempt + '/3 次）……');
+        if (!silent) log('正在读取' + label + '（第 ' + attempt + '/' + attempts + ' 次）……');
         // The timeout must cover BOTH response headers and JSON body parsing.
         // Some stalled responses deliver headers but never finish the body.
         const requestPromise = (async () => {
@@ -369,16 +390,16 @@
         })();
         const timeoutPromise = new Promise((resolve, reject) => {
           timeoutId = setTimeout(() => {
-            log(label + '请求达到 20 秒超时，正在中止……', 'warning');
+            if (!silent) log(label + '请求达到 ' + timeoutSeconds + ' 秒超时，正在中止……', 'warning');
             controller.abort();
-            reject(new Error('请求超时（20 秒，包含响应内容读取）'));
-          }, 20000);
+            reject(new Error('请求超时（' + timeoutSeconds + ' 秒，包含响应内容读取）'));
+          }, timeoutMs);
         });
         return await Promise.race([requestPromise, timeoutPromise]);
       } catch (error) {
         lastError = error;
-        log(label + '读取失败：' + (error?.message || String(error)), 'error');
-        if (attempt < 3) await sleep(attempt * 1000);
+        if (!silent) log(label + '读取失败：' + (error?.message || String(error)), 'error');
+        if (attempt < attempts) await sleep(attempt * 1000);
       } finally {
         clearTimeout(timeoutId);
       }
@@ -397,6 +418,7 @@
     const artworkHeight = Number(detail?.height) || 0;
     const artworkType = Number(detail?.illustType);
     const type = artworkType === 1 ? 'manga' : artworkType === 2 ? 'ugoira' : artworkType === 0 ? 'illustration' : 'unknown';
+    cacheArtworkType(id, type);
     const tags = Array.isArray(detail?.tags?.tags) ? detail.tags.tags.map(tag => String(tag?.tag || tag?.romaji || '')).filter(Boolean) : [];
     return pages.map((page, index) => {
       const urls = page?.urls || {};
@@ -567,6 +589,7 @@
     if (item.url && !state.reviewItems.some(other => other.url === item.url) && !state.queue.some(task => task.url === item.url)) state.seen.delete(item.url);
     if (!silent) log((wasSaved ? '[审核] 已从管理器移除已保存记录（磁盘文件不受影响）：' : '[审核] 已移除待保存记录：') + item.filename);
     if (!deferRender) renderSaveQueue();
+    notifyPickerReviewChanged();
   }
 
   function readTokenFromDocument(doc) {
@@ -1016,6 +1039,7 @@
     }
     log('已将 ' + added + ' 张图片加入审核清单；仅读取缩略图，尚未请求原图。' + (skipped ? '（跳过重复项 ' + skipped + ' 个）' : ''), 'info');
     renderSaveQueue();
+    notifyPickerReviewChanged();
   }
 
 
@@ -1063,8 +1087,505 @@
     return anchor;
   }
 
+  function novelAnchorFromTarget(target) {
+    const element = target instanceof Element ? target : target?.parentElement;
+    const anchor = element?.closest?.('a[href]');
+    if (!anchor || !anchor.href) return null;
+    try {
+      const url = new URL(anchor.href, location.href);
+      if (url.hostname !== 'www.pixiv.net' && url.hostname !== 'pixiv.net') return null;
+      if (!/\/novel(?:\/|$)/.test(url.pathname)) return null;
+    } catch { return null; }
+    return anchor;
+  }
+
+  function pickerAnchorFromTarget(target) {
+    const artwork = artworkAnchorFromTarget(target);
+    if (artwork) {
+      const id = artworkIdFromUrl(artwork.href);
+      return id ? { kind: 'artwork', anchor: artwork, id } : null;
+    }
+    const novel = novelAnchorFromTarget(target);
+    if (novel) return { kind: 'novel', anchor: novel, id: null };
+    return null;
+  }
+
   function artworkIsInReview(id) {
     return state.reviewItems.some(item => String(item.id) === String(id));
+  }
+
+  function pickerTypeLabel(type) {
+    const key = PICKER_TYPE_KEYS[type];
+    return key ? u(key) : '';
+  }
+
+  function pickerResolvedType(id) {
+    const key = String(id);
+    for (const item of state.reviewItems) {
+      if (String(item.id) === key) {
+        if (PICKER_TYPE_KEYS[item.type]) return { known: true, type: item.type };
+        break;
+      }
+    }
+    if (state.pickerTypeCache.has(key)) return { known: true, type: state.pickerTypeCache.get(key) };
+    return { known: false, type: null };
+  }
+
+  function requestPickerArtworkType(id) {
+    const key = String(id);
+    if (state.pickerTypeCache.has(key) || state.pickerTypePending.has(key)) return;
+    state.pickerTypePending.add(key);
+    pixivJson('/ajax/illust/' + encodeURIComponent(key), '作品类型', { silent: true, attempts: 1 })
+      .then((detail) => {
+        const type = artworkTypeFromIllustDetail(detail);
+        state.pickerTypeCache.set(key, type || null);
+      })
+      .catch(() => {
+        state.pickerTypeCache.set(key, null);
+      })
+      .finally(() => {
+        state.pickerTypePending.delete(key);
+        if (state.pickerActive && state.pickerHoverId === key) refreshPickerBadge();
+      });
+  }
+
+  const PICKER_CSS = `
+.pud-picker-anchor { position: relative; }
+.pud-picker-marker {
+  position: absolute !important;
+  top: 6px !important;
+  right: 6px !important;
+  z-index: 20 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 2px 6px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: rgba(22, 163, 74, 0.94) !important;
+  color: #fff !important;
+  font: 600 11px/16px -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", "Helvetica Neue", sans-serif !important;
+  letter-spacing: 0 !important;
+  white-space: nowrap !important;
+  pointer-events: none !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28) !important;
+  text-shadow: none !important;
+  text-transform: none !important;
+  box-sizing: border-box !important;
+  transform: none !important;
+}
+.pud-picker-badge {
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  z-index: 2147483646 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  max-width: min(340px, calc(100vw - 16px)) !important;
+  padding: 5px 8px !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 8px !important;
+  background: rgba(24, 24, 27, 0.94) !important;
+  color: #fff !important;
+  font: 500 12px/16px -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", "Helvetica Neue", sans-serif !important;
+  letter-spacing: 0 !important;
+  text-align: left !important;
+  text-transform: none !important;
+  white-space: nowrap !important;
+  pointer-events: none !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32) !important;
+  box-sizing: border-box !important;
+  transform: none !important;
+}
+.pud-picker-badge[hidden] { display: none !important; }
+.pud-picker-badge-type {
+  display: inline-flex !important;
+  align-items: center !important;
+  flex: none !important;
+  padding: 1px 6px !important;
+  border-radius: 4px !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #bfdbfe !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  line-height: 15px !important;
+}
+.pud-picker-badge-type[hidden] { display: none !important; }
+.pud-picker-badge.is-loading .pud-picker-badge-type {
+  color: #d4d4d8 !important;
+  font-weight: 500 !important;
+}
+.pud-picker-badge.is-in-list .pud-picker-badge-status {
+  color: #86efac !important;
+  font-weight: 600 !important;
+}
+.pud-picker-badge.is-novel .pud-picker-badge-type {
+  color: #fcd34d !important;
+}
+.pud-picker-badge.is-novel .pud-picker-badge-status {
+  color: #fca5a5 !important;
+  font-weight: 600 !important;
+}
+.pud-picker-badge-status {
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+.pud-picker-badge-status[hidden] { display: none !important; }
+.pud-picker-hint {
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  z-index: 2147483646 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  max-width: min(300px, calc(100vw - 16px)) !important;
+  padding: 4px 8px !important;
+  border: 1px solid rgba(252, 165, 165, 0.45) !important;
+  border-radius: 7px !important;
+  background: rgba(24, 24, 27, 0.94) !important;
+  color: #fecaca !important;
+  font: 600 12px/16px -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", "Helvetica Neue", sans-serif !important;
+  letter-spacing: 0 !important;
+  white-space: nowrap !important;
+  pointer-events: none !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3) !important;
+  box-sizing: border-box !important;
+  transform: none !important;
+}
+.pud-picker-hint[hidden] { display: none !important; }
+`;
+
+  function ensurePickerStyle() {
+    if (document.getElementById('pud-picker-style')) return;
+    const style = document.createElement('style');
+    style.id = 'pud-picker-style';
+    style.textContent = PICKER_CSS;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function removePickerStyle() {
+    const style = document.getElementById('pud-picker-style');
+    if (style) style.remove();
+  }
+
+  function clearPickerHoverTimer() {
+    if (state.pickerHoverTimer) {
+      clearTimeout(state.pickerHoverTimer);
+      state.pickerHoverTimer = null;
+    }
+  }
+
+  function clampPickerToViewport(width, height, left, top) {
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const margin = 8;
+    const maxLeft = Math.max(margin, vw - width - margin);
+    const maxTop = Math.max(margin, vh - height - margin);
+    return {
+      left: Math.max(margin, Math.min(maxLeft, left)),
+      top: Math.max(margin, Math.min(maxTop, top)),
+    };
+  }
+
+  function ensurePickerBadge() {
+    if (state.pickerBadge?.root?.isConnected) return state.pickerBadge;
+    removePickerBadge();
+    const root = document.createElement('div');
+    root.className = 'pud-picker-badge';
+    root.setAttribute('data-pud-picker-badge', '');
+    root.setAttribute('aria-hidden', 'true');
+    root.hidden = true;
+    const typeEl = document.createElement('span');
+    typeEl.className = 'pud-picker-badge-type';
+    typeEl.setAttribute('data-pud-picker-badge-type', '');
+    const statusEl = document.createElement('span');
+    statusEl.className = 'pud-picker-badge-status';
+    statusEl.setAttribute('data-pud-picker-badge-status', '');
+    root.append(typeEl, statusEl);
+    (document.body || document.documentElement).appendChild(root);
+    state.pickerBadge = { root, typeEl, statusEl };
+    return state.pickerBadge;
+  }
+
+  function positionPickerBadge(anchor) {
+    const badge = state.pickerBadge;
+    if (!badge || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (rect.bottom <= 0 || rect.top >= vh || rect.right <= 0 || rect.left >= vw) {
+      badge.root.hidden = true;
+      return;
+    }
+    badge.root.hidden = false;
+    const width = badge.root.offsetWidth || 180;
+    const height = badge.root.offsetHeight || 28;
+    const pos = clampPickerToViewport(width, height, rect.left + 6, rect.top + 6);
+    badge.root.style.setProperty('left', pos.left + 'px', 'important');
+    badge.root.style.setProperty('top', pos.top + 'px', 'important');
+  }
+
+  function showPickerBadge({ typeText = '', statusText = '', loading = false, inList = false, novel = false } = {}) {
+    const badge = ensurePickerBadge();
+    badge.root.hidden = false;
+    badge.root.classList.toggle('is-loading', Boolean(loading));
+    badge.root.classList.toggle('is-in-list', Boolean(inList));
+    badge.root.classList.toggle('is-novel', Boolean(novel));
+    badge.typeEl.textContent = typeText;
+    badge.typeEl.hidden = !typeText;
+    badge.statusEl.textContent = statusText;
+    badge.statusEl.hidden = !statusText;
+  }
+
+  function hidePickerBadge() {
+    if (state.pickerBadge?.root) state.pickerBadge.root.hidden = true;
+  }
+
+  function removePickerBadge() {
+    if (state.pickerBadge?.root) state.pickerBadge.root.remove();
+    state.pickerBadge = null;
+  }
+
+  function refreshPickerBadge() {
+    const anchor = state.pickerHoverAnchor;
+    if (!state.pickerActive || !anchor) {
+      hidePickerBadge();
+      return;
+    }
+    if (!anchor.isConnected) {
+      clearPickerHoverTimer();
+      state.pickerHoverAnchor = null;
+      state.pickerHoverKind = null;
+      state.pickerHoverId = null;
+      hidePickerBadge();
+      return;
+    }
+    if (state.pickerHoverKind === 'novel') {
+      showPickerBadge({ typeText: u('typeNovel'), statusText: u('pickerNovelUnsupported'), novel: true });
+      positionPickerBadge(anchor);
+      return;
+    }
+    const id = state.pickerHoverId;
+    const inList = Boolean(id && artworkIsInReview(id));
+    const resolved = pickerResolvedType(id);
+    const loading = !resolved.known;
+    const typeText = resolved.known ? pickerTypeLabel(resolved.type) : u('pickerTypeLoading');
+    showPickerBadge({ typeText, statusText: inList ? u('pickerInList') : u('pickerClickAdd'), loading, inList });
+    positionPickerBadge(anchor);
+  }
+
+  function schedulePickerTypeLookup(anchor, id) {
+    clearPickerHoverTimer();
+    state.pickerHoverTimer = setTimeout(() => {
+      state.pickerHoverTimer = null;
+      if (!state.pickerActive) return;
+      if (state.pickerHoverAnchor !== anchor || state.pickerHoverKind !== 'artwork' || state.pickerHoverId !== String(id)) return;
+      if (pickerResolvedType(id).known) {
+        refreshPickerBadge();
+        return;
+      }
+      requestPickerArtworkType(id);
+    }, 200);
+  }
+
+  function removePickerHint() {
+    if (state.pickerHintTimer) {
+      clearTimeout(state.pickerHintTimer);
+      state.pickerHintTimer = null;
+    }
+    if (state.pickerHint) {
+      state.pickerHint.remove();
+      state.pickerHint = null;
+    }
+  }
+
+  function showPickerHint(anchor, text) {
+    if (!state.pickerActive || !anchor) return;
+    ensurePickerStyle();
+    let hint = state.pickerHint;
+    if (!hint || !hint.isConnected) {
+      hint = document.createElement('div');
+      hint.className = 'pud-picker-hint';
+      hint.setAttribute('data-pud-picker-hint', '');
+      hint.setAttribute('aria-hidden', 'true');
+      (document.body || document.documentElement).appendChild(hint);
+      state.pickerHint = hint;
+    }
+    hint.textContent = text;
+    hint.hidden = false;
+    const rect = anchor.getBoundingClientRect();
+    const width = hint.offsetWidth || 160;
+    const height = hint.offsetHeight || 26;
+    const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+    let top = rect.bottom + 6;
+    if (top + height > viewportHeight - 8) top = rect.top - height - 6;
+    const pos = clampPickerToViewport(width, height, rect.left + 6, top);
+    hint.style.setProperty('left', pos.left + 'px', 'important');
+    hint.style.setProperty('top', pos.top + 'px', 'important');
+    if (state.pickerHintTimer) clearTimeout(state.pickerHintTimer);
+    state.pickerHintTimer = setTimeout(() => {
+      state.pickerHintTimer = null;
+      if (state.pickerHint) state.pickerHint.hidden = true;
+    }, 1600);
+  }
+
+  function stylePickerAnchor(anchor) {
+    if (!state.pickerAnchorBackup.has(anchor)) {
+      state.pickerAnchorBackup.set(anchor, {
+        position: anchor.style.getPropertyValue('position'),
+        priority: anchor.style.getPropertyPriority('position'),
+        hadClass: anchor.classList.contains('pud-picker-anchor'),
+      });
+    }
+    anchor.classList.add('pud-picker-anchor');
+    let position = '';
+    try { position = window.getComputedStyle(anchor).position; } catch { position = ''; }
+    if (!position || position === 'static') anchor.style.setProperty('position', 'relative', 'important');
+    state.pickerStyledAnchors.add(anchor);
+  }
+
+  function restorePickerAnchor(anchor) {
+    if (!anchor) return;
+    const marker = anchor.querySelector('[data-pud-picker-marker]');
+    if (marker) marker.remove();
+    const backup = state.pickerAnchorBackup.get(anchor);
+    if (backup) {
+      if (backup.position) anchor.style.setProperty('position', backup.position, backup.priority || '');
+      else anchor.style.removeProperty('position');
+      if (!backup.hadClass) anchor.classList.remove('pud-picker-anchor');
+      state.pickerAnchorBackup.delete(anchor);
+    } else {
+      anchor.classList.remove('pud-picker-anchor');
+    }
+    state.pickerStyledAnchors.delete(anchor);
+  }
+
+  function ensurePickerMarker(anchor) {
+    let marker = anchor.querySelector('[data-pud-picker-marker]');
+    const text = '✓ ' + u('pickerMarkerAdded');
+    if (!marker) {
+      marker = document.createElement('span');
+      marker.className = 'pud-picker-marker';
+      marker.setAttribute('data-pud-picker-marker', '');
+      marker.setAttribute('aria-hidden', 'true');
+      anchor.appendChild(marker);
+    }
+    if (marker.textContent !== text) marker.textContent = text;
+  }
+
+  function clearPickerMarkers() {
+    if (state.pickerRefreshTimer) {
+      clearTimeout(state.pickerRefreshTimer);
+      state.pickerRefreshTimer = null;
+    }
+    for (const anchor of Array.from(state.pickerStyledAnchors)) restorePickerAnchor(anchor);
+    document.querySelectorAll('.pud-picker-anchor').forEach(anchor => restorePickerAnchor(anchor));
+    document.querySelectorAll('[data-pud-picker-marker]').forEach(marker => marker.remove());
+    state.pickerStyledAnchors.clear();
+  }
+
+  function refreshPickerMarkers() {
+    if (state.pickerRefreshTimer) {
+      clearTimeout(state.pickerRefreshTimer);
+      state.pickerRefreshTimer = null;
+    }
+    if (!state.pickerActive) {
+      clearPickerMarkers();
+      return;
+    }
+    ensurePickerStyle();
+    const ids = new Set();
+    for (const item of state.reviewItems) ids.add(String(item.id));
+    if (!ids.size) {
+      clearPickerMarkers();
+      return;
+    }
+    const seen = new Set();
+    for (const anchor of document.querySelectorAll('a[href*="/artworks/"]')) {
+      const id = artworkIdFromUrl(anchor.href);
+      if (!id) continue;
+      seen.add(anchor);
+      const isCard = Boolean(anchor.querySelector('img, picture, canvas'));
+      if (isCard && ids.has(String(id))) {
+        stylePickerAnchor(anchor);
+        ensurePickerMarker(anchor);
+      } else if (state.pickerAnchorBackup.has(anchor) || anchor.querySelector('[data-pud-picker-marker]')) {
+        restorePickerAnchor(anchor);
+      }
+    }
+    for (const anchor of Array.from(state.pickerStyledAnchors)) {
+      if (!anchor.isConnected || !seen.has(anchor)) restorePickerAnchor(anchor);
+    }
+  }
+
+  function schedulePickerMarkersRefresh(delay = 0) {
+    if (!state.pickerActive) return;
+    if (state.pickerRefreshTimer) clearTimeout(state.pickerRefreshTimer);
+    state.pickerRefreshTimer = setTimeout(() => {
+      state.pickerRefreshTimer = null;
+      if (state.pickerActive) refreshPickerMarkers();
+    }, delay);
+  }
+
+  function notifyPickerReviewChanged() {
+    if (!state.pickerActive) return;
+    schedulePickerMarkersRefresh();
+    if (state.pickerHoverAnchor) refreshPickerBadge();
+  }
+
+  function isPickerOwnNode(node) {
+    if (!(node instanceof Element)) return false;
+    if (node.matches('[data-pud-picker-marker], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root')) return true;
+    return Boolean(node.closest?.('[data-pud-picker-marker], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root'));
+  }
+
+  function isPickerOwnMutation(record) {
+    const target = record.target;
+    if (target instanceof Element && target.closest('[data-pud-picker-marker], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root')) return true;
+    const nodes = [...record.addedNodes, ...record.removedNodes];
+    if (!nodes.length) return false;
+    return nodes.every(isPickerOwnNode);
+  }
+
+  function bindPickerObservers() {
+    if (!state.pickerScrollBound) {
+      state.pickerScrollBound = true;
+      state.pickerOnScroll = () => {
+        if (!state.pickerActive) return;
+        if (state.pickerHoverAnchor) positionPickerBadge(state.pickerHoverAnchor);
+        schedulePickerMarkersRefresh(120);
+      };
+      state.pickerOnResize = () => {
+        if (!state.pickerActive) return;
+        if (state.pickerHoverAnchor) positionPickerBadge(state.pickerHoverAnchor);
+      };
+      window.addEventListener('scroll', state.pickerOnScroll, true);
+      window.addEventListener('resize', state.pickerOnResize, { passive: true });
+    }
+    if (!state.pickerMutationObserver && document.body) {
+      state.pickerMutationObserver = new MutationObserver((records) => {
+        if (!state.pickerActive) return;
+        if (records.every(isPickerOwnMutation)) return;
+        schedulePickerMarkersRefresh(120);
+      });
+      state.pickerMutationObserver.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
+  function unbindPickerObservers() {
+    if (state.pickerScrollBound) {
+      if (state.pickerOnScroll) window.removeEventListener('scroll', state.pickerOnScroll, true);
+      if (state.pickerOnResize) window.removeEventListener('resize', state.pickerOnResize);
+      state.pickerOnScroll = null;
+      state.pickerOnResize = null;
+      state.pickerScrollBound = false;
+    }
+    if (state.pickerMutationObserver) {
+      state.pickerMutationObserver.disconnect();
+      state.pickerMutationObserver = null;
+    }
   }
 
   function updatePickerAnchor(anchor) {
@@ -1081,16 +1602,32 @@
   }
 
   function refreshPickerArtwork(id) {
+    if (!state.pickerActive) return;
     document.querySelectorAll('a[href*="/artworks/"]').forEach(anchor => {
       if (!id || artworkIdFromUrl(anchor.href) === String(id)) updatePickerAnchor(anchor);
     });
+    refreshPickerMarkers();
+    if (state.pickerHoverAnchor) refreshPickerBadge();
   }
 
   function setPickerActive(active) {
     state.pickerActive = Boolean(active);
     if (!state.pickerActive) {
+      clearPickerHoverTimer();
       state.pickerHoverAnchor = null;
+      state.pickerHoverKind = null;
+      state.pickerHoverId = null;
+      hidePickerBadge();
+      removePickerBadge();
+      removePickerHint();
+      unbindPickerObservers();
+      clearPickerMarkers();
+      removePickerStyle();
       document.querySelectorAll('a[href*="/artworks/"]').forEach(anchor => updatePickerAnchor(anchor));
+    } else {
+      ensurePickerStyle();
+      bindPickerObservers();
+      refreshPickerMarkers();
     }
     if (state.pickerButton) {
       state.pickerButton.setAttribute('aria-pressed', String(state.pickerActive));
@@ -1105,6 +1642,7 @@
 
   async function togglePickedArtwork(id) {
     if (!id || state.pickerReading.has(id)) return;
+    if (state.pickerHoverId === String(id)) clearPickerHoverTimer();
     const existing = state.reviewItems.filter(item => String(item.id) === String(id));
     if (existing.length) {
       const locked = existing.filter(item => item.status === 'queued' || item.status === 'downloading');
@@ -1131,11 +1669,18 @@
   function installArtworkPicker() {
     document.addEventListener('pointerover', event => {
       if (!state.pickerActive) return;
-      const anchor = artworkAnchorFromTarget(event.target);
-      if (!anchor || anchor === state.pickerHoverAnchor) return;
+      const picked = pickerAnchorFromTarget(event.target);
+      if (!picked || picked.anchor === state.pickerHoverAnchor) return;
+      clearPickerHoverTimer();
       if (state.pickerHoverAnchor) updatePickerAnchor(state.pickerHoverAnchor);
-      state.pickerHoverAnchor = anchor;
-      updatePickerAnchor(anchor);
+      state.pickerHoverAnchor = picked.anchor;
+      state.pickerHoverKind = picked.kind;
+      state.pickerHoverId = picked.id;
+      updatePickerAnchor(picked.anchor);
+      refreshPickerBadge();
+      if (picked.kind === 'artwork' && !pickerResolvedType(picked.id).known) {
+        schedulePickerTypeLookup(picked.anchor, picked.id);
+      }
     }, true);
 
     document.addEventListener('pointerout', event => {
@@ -1143,16 +1688,29 @@
       const next = event.relatedTarget;
       if (next instanceof Node && state.pickerHoverAnchor.contains(next)) return;
       const previous = state.pickerHoverAnchor;
+      clearPickerHoverTimer();
       state.pickerHoverAnchor = null;
+      state.pickerHoverKind = null;
+      state.pickerHoverId = null;
       updatePickerAnchor(previous);
+      hidePickerBadge();
     }, true);
 
     document.addEventListener('click', event => {
       if (!state.pickerActive || event.button !== 0) return;
       const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
       if ((ui.host && path.includes(ui.host)) || (event.target instanceof Element && event.target.closest('input,button,textarea,select'))) return;
-      const anchor = artworkAnchorFromTarget(event.target);
-      const id = anchor && artworkIdFromUrl(anchor.href);
+      const picked = pickerAnchorFromTarget(event.target);
+      if (!picked) return;
+      if (picked.kind === 'novel') {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        showPickerHint(picked.anchor, u('typeNovel') + ' · ' + u('pickerNovelUnsupported'));
+        log(u('pickerNovelLog'), 'warning');
+        return;
+      }
+      const id = picked.id || artworkIdFromUrl(picked.anchor.href);
       if (!id) return;
       event.preventDefault();
       event.stopPropagation();
@@ -4012,6 +4570,13 @@ code,
       typeIllustration: '插画',
       typeManga: '漫画',
       typeUgoira: '动图（Ugoira）',
+      typeNovel: '小说',
+      pickerTypeLoading: '识别中…',
+      pickerInList: '已加入 · 点击取消',
+      pickerClickAdd: '点击加入',
+      pickerNovelUnsupported: '不支持下载',
+      pickerMarkerAdded: '已加入',
+      pickerNovelLog: '小说不支持下载，已忽略本次点击。',
       ratingGeneral: '全年龄',
       orientationLandscape: '横版',
       orientationPortrait: '竖版',
@@ -4199,6 +4764,13 @@ code,
       typeIllustration: '插畫',
       typeManga: '漫畫',
       typeUgoira: '動圖（Ugoira）',
+      typeNovel: '小說',
+      pickerTypeLoading: '識別中…',
+      pickerInList: '已加入 · 點擊取消',
+      pickerClickAdd: '點擊加入',
+      pickerNovelUnsupported: '不支援下載',
+      pickerMarkerAdded: '已加入',
+      pickerNovelLog: '小說不支援下載，已忽略本次點擊。',
       ratingGeneral: '全年齡',
       orientationLandscape: '橫版',
       orientationPortrait: '直版',
@@ -4386,6 +4958,13 @@ code,
       typeIllustration: 'イラスト',
       typeManga: '漫画',
       typeUgoira: 'うごイラ（Ugoira）',
+      typeNovel: '小説',
+      pickerTypeLoading: '判別中…',
+      pickerInList: '追加済み · クリックで解除',
+      pickerClickAdd: 'クリックで追加',
+      pickerNovelUnsupported: 'ダウンロード非対応',
+      pickerMarkerAdded: '追加済み',
+      pickerNovelLog: '小説はダウンロードに対応していないため、クリックを無視しました。',
       ratingGeneral: '全年齢',
       orientationLandscape: '横向き',
       orientationPortrait: '縦向き',
@@ -4573,6 +5152,13 @@ code,
       typeIllustration: 'Illustration',
       typeManga: 'Manga',
       typeUgoira: 'Ugoira',
+      typeNovel: 'Novel',
+      pickerTypeLoading: 'Detecting…',
+      pickerInList: 'Added · click to remove',
+      pickerClickAdd: 'Click to add',
+      pickerNovelUnsupported: 'Downloads not supported',
+      pickerMarkerAdded: 'Added',
+      pickerNovelLog: 'Novels cannot be downloaded; click ignored.',
       ratingGeneral: 'General audience',
       orientationLandscape: 'Landscape',
       orientationPortrait: 'Portrait',
