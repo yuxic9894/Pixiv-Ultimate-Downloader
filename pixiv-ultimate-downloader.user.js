@@ -530,7 +530,29 @@
     return true;
   }
 
+  let filteredReviewCache = null;
+
+  function reviewListSignature() {
+    const filters = state.reviewAdvancedFilters;
+    let signature = [
+      state.reviewFilter, state.reviewSort, filters.keywordMode, filters.keywords,
+      filters.scopes.join(','), filters.types.join(','), filters.contentRatings.join(','),
+      filters.minWidth, filters.maxWidth, filters.minHeight, filters.maxHeight, filters.orientations.join(','),
+    ].join('\u0001');
+    for (const item of state.reviewItems) {
+      signature += '\u0002' + [
+        item.status === 'saved' ? 1 : 0, item.title || '', item.artist || '', item.id || '',
+        item.filename || '', item.type || '', item.contentRating ?? '', item.width || 0,
+        item.height || 0, item.page || 0, item.pageCount || 0, item.addedAt || 0,
+        Array.isArray(item.tags) ? item.tags.join(' ') : '',
+      ].join('\u0001');
+    }
+    return signature;
+  }
+
   function getFilteredReviewItems() {
+    const signature = reviewListSignature();
+    if (filteredReviewCache && filteredReviewCache.signature === signature) return filteredReviewCache.items;
     const items = state.reviewItems.filter(item => {
       const statusMatch = state.reviewFilter === 'all' || (state.reviewFilter === 'pending' ? item.status !== 'saved' : item.status === 'saved');
       return statusMatch && matchesAdvancedReviewFilters(item);
@@ -551,7 +573,9 @@
       }
       return result || a.index - b.index;
     });
-    return indexed.map(entry => entry.item);
+    const result = indexed.map(entry => entry.item);
+    filteredReviewCache = { signature, items: result };
+    return result;
   }
 
   function updateReviewToolbar() {
@@ -5295,6 +5319,18 @@ code,
     confirmItems: [],
     confirmKind: null,
     gridKeys: [],
+    gridCards: new Map(),
+    gridEmptySig: '',
+    taskRefs: null,
+    railKeys: [],
+    railItemMap: new Map(),
+    railHeadingCount: null,
+    previewThumbMap: new Map(),
+    previewFilmstripTabStop: null,
+    collectBusy: false,
+    batchDeleteCount: null,
+    saveBtnLabel: null,
+    saveManagerBtnLabel: null,
     inputTimers: {},
   };
 
@@ -5309,6 +5345,63 @@ code,
     apply();
     setTimeout(apply, 0);
   };
+
+  function uiCssEsc(value) {
+    const text = String(value ?? '');
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(text);
+    return text.replace(/["\\]/g, '\\$&');
+  }
+
+  function uiFocusDescriptor(element) {
+    if (!element || element === ui.shadow || element === ui.host || typeof element.getAttribute !== 'function') return null;
+    const data = element.dataset || {};
+    if (data.action) {
+      if (data.id) return `[data-action="${uiCssEsc(data.action)}"][data-id="${uiCssEsc(data.id)}"]`;
+      if (data.targetId) return `[data-action="${uiCssEsc(data.action)}"][data-target-id="${uiCssEsc(data.targetId)}"]`;
+      if (data.value) return `[data-action="${uiCssEsc(data.action)}"][data-value="${uiCssEsc(data.value)}"]`;
+      if (element.id) return `#${uiCssEsc(element.id)}`;
+      return `[data-action="${uiCssEsc(data.action)}"]`;
+    }
+    if (data.cardSelect) return `[data-card-select="${uiCssEsc(data.cardSelect)}"]`;
+    if (data.filterGroup) return `[data-filter-group="${uiCssEsc(data.filterGroup)}"][data-value="${uiCssEsc(data.value)}"]`;
+    if (data.filter) return `[data-filter="${uiCssEsc(data.filter)}"]`;
+    if (data.setting) return `[data-setting="${uiCssEsc(data.setting)}"]`;
+    if (element.id) return `#${uiCssEsc(element.id)}`;
+    return null;
+  }
+
+  function uiPreserveFocus(renderFn) {
+    const shadow = ui.shadow;
+    const active = shadow && shadow.activeElement;
+    const selector = active ? uiFocusDescriptor(active) : null;
+    renderFn();
+    if (!selector) return;
+    if (active && active.isConnected && shadow.activeElement === active) return;
+    const now = shadow.activeElement;
+    if (now && now.isConnected && now !== shadow.host) return;
+    const replacement = shadow.querySelector(selector);
+    if (replacement && replacement !== now) {
+      try { replacement.focus({ preventScroll: true }); } catch { replacement.focus(); }
+    }
+  }
+
+  function uiCreateElement(html) {
+    const template = document.createElement('template');
+    template.innerHTML = String(html).trim();
+    return template.content.firstElementChild;
+  }
+
+  function uiSetText(element, text) {
+    if (element && element.textContent !== text) element.textContent = text;
+  }
+
+  function uiSetAttr(element, name, value) {
+    if (element && element.getAttribute(name) !== value) element.setAttribute(name, value);
+  }
+
+  function uiSetDisabled(element, disabled) {
+    if (element && element.disabled !== disabled) element.disabled = disabled;
+  }
 
   function uiCheckboxOptions(group, entries) {
     return entries.map(([value, label]) => (
@@ -5659,6 +5752,18 @@ code,
       ui.tabCounts[button.dataset.value] = button.querySelector('.tab-count');
     }
     ui.gridKeys = [];
+    ui.gridCards = new Map();
+    ui.gridEmptySig = '';
+    ui.taskRefs = null;
+    ui.railKeys = [];
+    ui.railItemMap = new Map();
+    ui.railHeadingCount = null;
+    ui.previewThumbMap = new Map();
+    ui.previewFilmstripTabStop = null;
+    ui.collectBusy = false;
+    ui.batchDeleteCount = null;
+    ui.saveBtnLabel = ui.saveBtn.querySelector('span');
+    ui.saveManagerBtnLabel = ui.saveManagerBtn.querySelector('span');
     Object.assign(state, {
       panel: ui.panel,
       log: ui.logEntries,
@@ -5787,6 +5892,8 @@ code,
     ui.previewBlobRef = null;
     ui.previewFilmstripSignature = '';
     ui.previewFilmstripActive = null;
+    ui.previewFilmstripTabStop = null;
+    ui.previewThumbMap = new Map();
     ui.previewReturnFocus = null;
     ui.managerReturnFocus = null;
     ui.confirmItems = [];
@@ -5877,22 +5984,29 @@ code,
   function uiRenderMainActions() {
     if (!ui.panel) return;
     const selected = uiSelectedTotal();
-    ui.saveBtn.querySelector('span').textContent = u('saveSelected', { n: selected });
-    ui.saveBtn.disabled = selected === 0;
-    ui.saveBtn.title = selected ? u('saveTipReady') : u('saveTipEmpty');
-    ui.saveBtn.setAttribute('aria-label', u('saveSelected', { n: selected }));
+    const saveLabel = u('saveSelected', { n: selected });
+    const saveLabelEl = ui.saveBtnLabel || (ui.saveBtnLabel = ui.saveBtn.querySelector('span'));
+    if (saveLabelEl) uiSetText(saveLabelEl, saveLabel);
+    uiSetDisabled(ui.saveBtn, selected === 0);
+    const saveTip = selected ? u('saveTipReady') : u('saveTipEmpty');
+    if (ui.saveBtn.title !== saveTip) ui.saveBtn.title = saveTip;
+    uiSetAttr(ui.saveBtn, 'aria-label', saveLabel);
 
     const busy = ui.collectInFlight > 0;
-    ui.collectBtn.setAttribute('aria-busy', String(busy));
-    ui.collectIcon.innerHTML = busy ? uiIcon('loader', 'is-spinning') : uiIcon('plus');
-    ui.readingNote.hidden = !busy;
+    uiSetAttr(ui.collectBtn, 'aria-busy', String(busy));
+    if (ui.collectBusy !== busy) {
+      ui.collectBusy = busy;
+      ui.collectIcon.innerHTML = busy ? uiIcon('loader', 'is-spinning') : uiIcon('plus');
+    }
+    if (ui.readingNote.hidden !== !busy) ui.readingNote.hidden = !busy;
 
-    ui.pickerBtn.setAttribute('aria-pressed', String(state.pickerActive));
-    ui.pickerBtn.title = state.pickerActive ? u('pickerTitleOn') : u('pickerTitleOff');
+    uiSetAttr(ui.pickerBtn, 'aria-pressed', String(state.pickerActive));
+    const pickerTitle = state.pickerActive ? u('pickerTitleOn') : u('pickerTitleOff');
+    if (ui.pickerBtn.title !== pickerTitle) ui.pickerBtn.title = pickerTitle;
     ui.pickerBtn.classList.toggle('is-pressed', state.pickerActive);
-    ui.modeBar.hidden = !state.pickerActive;
-    ui.panel.hidden = ui.panelHidden;
-    ui.launcher.hidden = !ui.panelHidden;
+    if (ui.modeBar.hidden !== !state.pickerActive) ui.modeBar.hidden = !state.pickerActive;
+    if (ui.panel.hidden !== ui.panelHidden) ui.panel.hidden = ui.panelHidden;
+    if (ui.launcher.hidden !== !ui.panelHidden) ui.launcher.hidden = !ui.panelHidden;
     uiRenderLauncher();
   }
 
@@ -5928,71 +6042,191 @@ code,
     else if (active > 0) phase = 'active';
     else if (queue > 0) phase = 'waiting';
     const phaseLabel = u(phase === 'idle' ? 'phaseIdle' : phase === 'waiting' ? 'phaseWaiting' : phase === 'active' ? 'phaseActive' : 'phasePaused');
-    const phaseClass = phase === 'paused' ? ' state-pill--paused' : phase === 'active' ? ' state-pill--active' : '';
     const pauseLabel = state.paused ? u('resume') : u('pause');
     const pauseAria = state.paused ? u('resumeAria') : u('pauseAria');
-    const note = state.paused ? `<p class="task-note">${uiEsc(u('pausedNote'))}</p>` : '';
     const valueText = u('progressValueText', { finished, total });
-    ui.taskZone.innerHTML = `
-      <div class="task-head">
-        <div class="task-title"><span class="section-label">${uiEsc(u('taskQueue'))}</span><span class="state-pill${phaseClass}">${uiEsc(phaseLabel)}</span></div>
-        <button class="btn btn--ghost btn--sm pause-button" type="button" data-action="toggle-pause" aria-label="${uiEsc(pauseAria)}">${uiIcon(state.paused ? 'play' : 'pause')}<span>${uiEsc(pauseLabel)}</span></button>
-      </div>
-      <div class="progress-head"><span>${uiEsc(u('taskProgress'))}</span><strong>${pct}%</strong></div>
-      <div class="progress-track" role="progressbar" aria-label="${uiEsc(u('progressAria'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="${uiEsc(valueText)}">
-        <div class="progress-fill"></div>
-      </div>
-      ${note}
-      <div class="task-metrics">
-        <div class="metric-group">
-          <span class="metric-key">${uiEsc(u('currentQueue'))}</span>
-          <div class="metric-values"><span class="metric"><strong>${queue}</strong>${uiEsc(u('waiting'))}</span><span class="metric"><strong>${active}</strong>${uiEsc(u('fetching'))}</span></div>
+    let refs = ui.taskRefs;
+    if (!refs || !refs.pauseButton || !refs.pauseButton.isConnected) {
+      ui.taskZone.innerHTML = `
+        <div class="task-head">
+          <div class="task-title"><span class="section-label">${uiEsc(u('taskQueue'))}</span><span class="state-pill"></span></div>
+          <button class="btn btn--ghost btn--sm pause-button" type="button" data-action="toggle-pause" aria-label="${uiEsc(pauseAria)}">${uiIcon(state.paused ? 'play' : 'pause')}<span data-pause-label>${uiEsc(pauseLabel)}</span></button>
         </div>
-        <div class="metric-group">
-          <span class="metric-key">${uiEsc(u('sessionResults'))}</span>
-          <div class="metric-values">
-            <span class="metric metric--success"><strong>${state.done}</strong>${uiEsc(u('saveTriggered'))}</span>
-            <span class="metric${failed ? ' metric--danger' : ''}"><strong>${failed}</strong>${uiEsc(u('failed'))}</span>
-            <span class="metric"><strong>${state.skipped}</strong>${uiEsc(u('skipped'))}</span>
+        <div class="progress-head"><span>${uiEsc(u('taskProgress'))}</span><strong data-task-pct>0%</strong></div>
+        <div class="progress-track" role="progressbar" aria-label="${uiEsc(u('progressAria'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="">
+          <div class="progress-fill"></div>
+        </div>
+        <p class="task-note" hidden></p>
+        <div class="task-metrics">
+          <div class="metric-group">
+            <span class="metric-key">${uiEsc(u('currentQueue'))}</span>
+            <div class="metric-values"><span class="metric"><strong data-task-queue>0</strong>${uiEsc(u('waiting'))}</span><span class="metric"><strong data-task-active>0</strong>${uiEsc(u('fetching'))}</span></div>
+          </div>
+          <div class="metric-group">
+            <span class="metric-key">${uiEsc(u('sessionResults'))}</span>
+            <div class="metric-values">
+              <span class="metric metric--success"><strong data-task-done>0</strong>${uiEsc(u('saveTriggered'))}</span>
+              <span class="metric" data-task-failed-metric><strong data-task-failed>0</strong>${uiEsc(u('failed'))}</span>
+              <span class="metric"><strong data-task-skipped>0</strong>${uiEsc(u('skipped'))}</span>
+            </div>
           </div>
         </div>
-      </div>
-      <p class="task-disclaimer">${uiIcon('info')}<span>${uiEsc(u('saveDisclaimer'))}</span></p>
-    `;
-    const progressFill = ui.taskZone.querySelector('.progress-fill');
-    if (progressFill) progressFill.style.width = pct + '%';
+        <p class="task-disclaimer">${uiIcon('info')}<span>${uiEsc(u('saveDisclaimer'))}</span></p>
+      `;
+      const q = (selector) => ui.taskZone.querySelector(selector);
+      refs = {
+        phase: q('.state-pill'),
+        pauseButton: q('[data-action="toggle-pause"]'),
+        pauseLabel: q('[data-pause-label]'),
+        pct: q('[data-task-pct]'),
+        track: q('.progress-track'),
+        fill: q('.progress-fill'),
+        note: q('.task-note'),
+        queue: q('[data-task-queue]'),
+        active: q('[data-task-active]'),
+        done: q('[data-task-done]'),
+        failedMetric: q('[data-task-failed-metric]'),
+        failed: q('[data-task-failed]'),
+        skipped: q('[data-task-skipped]'),
+        pauseState: state.paused ? 'paused' : 'running',
+      };
+      ui.taskRefs = refs;
+    }
+    uiSetText(refs.phase, phaseLabel);
+    refs.phase.classList.toggle('state-pill--paused', phase === 'paused');
+    refs.phase.classList.toggle('state-pill--active', phase === 'active');
+    const pauseState = state.paused ? 'paused' : 'running';
+    if (refs.pauseState !== pauseState) {
+      refs.pauseState = pauseState;
+      const icon = refs.pauseButton.querySelector('.icon');
+      if (icon) icon.replaceWith(uiCreateElement(uiIcon(state.paused ? 'play' : 'pause')));
+      uiSetText(refs.pauseLabel, pauseLabel);
+      uiSetAttr(refs.pauseButton, 'aria-label', pauseAria);
+    }
+    uiSetText(refs.pct, pct + '%');
+    const fillWidth = pct + '%';
+    if (refs.fill.style.width !== fillWidth) refs.fill.style.width = fillWidth;
+    uiSetAttr(refs.track, 'aria-valuenow', String(pct));
+    uiSetAttr(refs.track, 'aria-valuetext', valueText);
+    if (refs.note.hidden !== !state.paused) refs.note.hidden = !state.paused;
+    if (state.paused) uiSetText(refs.note, u('pausedNote'));
+    uiSetText(refs.queue, String(queue));
+    uiSetText(refs.active, String(active));
+    uiSetText(refs.done, String(state.done));
+    uiSetText(refs.failed, String(failed));
+    uiSetText(refs.skipped, String(state.skipped));
+    refs.failedMetric.classList.toggle('metric--danger', Boolean(failed));
+  }
+
+  function uiRailStateClass(item) {
+    if (item.status === 'saved') return 'is-saved';
+    if (item.status === 'queued' || item.status === 'downloading') return 'is-active';
+    if (item.lastError) return 'is-error';
+    return '';
+  }
+
+  function uiRailItemHtml(item) {
+    const status = uiItemStatus(item);
+    const stateClass = uiRailStateClass(item);
+    const label = `${item.title} — ${status.text} — ${u('openManager')}`;
+    return `<button class="rail-item" type="button" data-action="open-manager" data-target-id="${uiEsc(uiItemKey(item))}" aria-label="${uiEsc(label)}" title="${uiEsc(item.filename)}"><img src="${uiEsc(item.previewUrl || item.url)}" alt="" loading="lazy" decoding="async"><span class="rail-state ${stateClass}" aria-hidden="true"></span></button>`;
+  }
+
+  function uiUpdateRailItem(button, item) {
+    const status = uiItemStatus(item);
+    const stateClass = uiRailStateClass(item);
+    const label = `${item.title} — ${status.text} — ${u('openManager')}`;
+    const title = item.filename || '';
+    const src = item.previewUrl || item.url || '';
+    const sig = [stateClass, label, title, src].join('\u0001');
+    if (button.__pudSig === sig) return;
+    button.__pudSig = sig;
+    uiSetAttr(button, 'aria-label', label);
+    uiSetAttr(button, 'title', title);
+    const stateEl = button.querySelector('.rail-state');
+    if (stateEl) {
+      const nextClass = `rail-state ${stateClass}`;
+      if (stateEl.getAttribute('class') !== nextClass) stateEl.setAttribute('class', nextClass);
+    }
+    const img = button.querySelector('img');
+    if (img && img.getAttribute('src') !== src) img.setAttribute('src', src);
   }
 
   function uiRenderRail() {
     if (!ui.reviewSection) return;
     const section = ui.reviewSection;
-    const previousRail = section.querySelector('.thumb-rail');
-    const previousScrollLeft = previousRail ? previousRail.scrollLeft : 0;
-    const recent = state.reviewItems.slice(-14);
-    let content = '';
-    if (recent.length) {
-      content = `<div class="thumb-rail">${recent.map((item) => {
-        const status = uiItemStatus(item);
-        let stateClass = '';
-        if (item.status === 'saved') stateClass = 'is-saved';
-        else if (item.status === 'queued' || item.status === 'downloading') stateClass = 'is-active';
-        else if (item.lastError) stateClass = 'is-error';
-        const label = `${item.title} — ${status.text} — ${u('openManager')}`;
-        return `<button class="rail-item" type="button" data-action="open-manager" data-target-id="${uiEsc(uiItemKey(item))}" aria-label="${uiEsc(label)}" title="${uiEsc(item.filename)}"><img src="${uiEsc(item.previewUrl || item.url)}" alt=""><span class="rail-state ${stateClass}" aria-hidden="true"></span></button>`;
-      }).join('')}</div>`;
-    } else {
-      content = `<div class="rail-empty">${uiIcon('image')}<span>${uiEsc(u('railEmpty'))}</span></div>`;
+    let heading = section.querySelector('.section-heading');
+    if (!heading) {
+      section.innerHTML = `
+        <div class="section-heading">
+          <span class="section-label">${uiEsc(u('reviewList'))}</span><span class="count">0</span>
+          <span class="heading-spacer"></span>
+          <button class="btn btn--text" type="button" data-action="open-manager">${uiEsc(u('openManager'))}${uiIcon('chevronRight')}</button>
+        </div>
+      `;
+      heading = section.querySelector('.section-heading');
+      ui.railHeadingCount = null;
     }
-    section.innerHTML = `
-      <div class="section-heading">
-        <span class="section-label">${uiEsc(u('reviewList'))}</span><span class="count">${state.reviewItems.length}</span>
-        <span class="heading-spacer"></span>
-        <button class="btn btn--text" type="button" data-action="open-manager">${uiEsc(u('openManager'))}${uiIcon('chevronRight')}</button>
-      </div>
-      ${content}
-    `;
-    const nextRail = section.querySelector('.thumb-rail');
-    if (nextRail) nextRail.scrollLeft = previousScrollLeft;
+    const countText = String(state.reviewItems.length);
+    if (ui.railHeadingCount !== countText) {
+      ui.railHeadingCount = countText;
+      uiSetText(heading.querySelector('.count'), countText);
+    }
+    const recent = state.reviewItems.slice(-14);
+    let rail = section.querySelector('.thumb-rail');
+    let empty = section.querySelector('.rail-empty');
+    if (!recent.length) {
+      if (rail) {
+        rail.remove();
+        ui.railKeys = [];
+        ui.railItemMap = new Map();
+      }
+      if (!empty) {
+        empty = uiCreateElement(`<div class="rail-empty">${uiIcon('image')}<span>${uiEsc(u('railEmpty'))}</span></div>`);
+        section.append(empty);
+      }
+      return;
+    }
+    if (empty) empty.remove();
+    const keys = recent.map((item) => uiItemKey(item));
+    let sameMembers = keys.length === ui.railKeys.length && keys.every((key, index) => key === ui.railKeys[index]);
+    if (!rail) {
+      rail = uiCreateElement('<div class="thumb-rail"></div>');
+      section.append(rail);
+      ui.railKeys = [];
+      ui.railItemMap = new Map();
+      sameMembers = false;
+    }
+    if (!sameMembers) {
+      const previousScrollLeft = rail.scrollLeft;
+      const nextSet = new Set(keys);
+      for (const [key, button] of Array.from(ui.railItemMap)) {
+        if (nextSet.has(key)) continue;
+        button.remove();
+        ui.railItemMap.delete(key);
+      }
+      let cursor = rail.firstElementChild;
+      for (const item of recent) {
+        const key = uiItemKey(item);
+        let button = ui.railItemMap.get(key);
+        if (!button) {
+          button = uiCreateElement(uiRailItemHtml(item));
+          button.__pudSig = '';
+          ui.railItemMap.set(key, button);
+          if (cursor) rail.insertBefore(button, cursor); else rail.append(button);
+        } else if (button !== cursor) {
+          rail.insertBefore(button, cursor);
+        } else {
+          cursor = cursor.nextElementSibling;
+        }
+      }
+      ui.railKeys = keys;
+      rail.scrollLeft = previousScrollLeft;
+    }
+    for (const item of recent) {
+      const button = ui.railItemMap.get(uiItemKey(item));
+      if (button) uiUpdateRailItem(button, item);
+    }
   }
 
   function uiListSeparator() {
@@ -6054,105 +6288,361 @@ code,
     return actions.join('');
   }
 
-  function uiRenderManagerGrid(visible = getFilteredReviewItems()) {
-    if (!ui.grid || !ui.gridViewport) return;
-    const grid = ui.grid;
-    const viewport = ui.gridViewport;
-    const previousScrollTop = viewport.scrollTop;
-    const previousScrollLeft = viewport.scrollLeft;
-    const restoreViewportScroll = () => {
-      const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-      viewport.scrollTop = Math.min(previousScrollTop, maxScrollTop);
-      viewport.scrollLeft = previousScrollLeft;
+  function uiCardSignature(item) {
+    return [
+      item.selected ? 1 : 0, item.status || '', item.progressLoaded || 0, item.progressTotal || 0,
+      item.lastError || '', item.filename || '', item.width || 0, item.height || 0,
+      item.originalSize || 0, item.bookmarkError || '', item.title || '', item.artist || '',
+      item.id || '', item.page || 0, item.pageCount || 0, item.contentRating ?? '',
+      item.previewUrl || item.url || '', state.language,
+    ].join('\u0001');
+  }
+
+  function uiManagerCardHtml(item) {
+    const locked = isLocked(item);
+    const status = uiItemStatus(item);
+    const selected = Boolean(item.selected);
+    const dims = item.width > 0 && item.height > 0
+      ? `${item.width} × ${item.height} px`
+      : u('dimsPending');
+    const size = Number(item.originalSize) > 0 ? formatFileSize(item.originalSize) : u('sizePending');
+    const facts = `${dims} · ${size}`;
+    let rating = '';
+    if (item.contentRating === 1) rating = '<span class="rating-badge">R-18</span>';
+    if (item.contentRating === 2) rating = '<span class="rating-badge is-r18g">R-18G</span>';
+
+    const percent = item.progressTotal > 0
+      ? Math.min(100, (item.progressLoaded || 0) / item.progressTotal * 100)
+      : 0;
+    const progress = (item.status === 'queued' || item.status === 'downloading')
+      ? `<div class="media-progress" role="progressbar" aria-label="${uiEsc(u('taskProgress'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}" aria-valuetext="${uiEsc(item.status === 'downloading' && item.progressTotal > 0 ? `${Math.round(percent)}%` : u('mediaWaiting'))}"><span data-progress-fill="${uiEsc(item.uiKey)}"></span></div>`
+      : '';
+    const bookmarkWarning = item.bookmarkError
+      ? `<span class="bookmark-warning" title="${uiEsc(item.bookmarkError)}" aria-label="${uiEsc(u('bookmarkFailed'))}">${uiIcon('bookmark')}</span>`
+      : '';
+    const selectTitle = locked ? u('keepLocked') : u('keepTitle');
+    const removeTitle = locked ? u('removeLockedTitle') : u('removeTitle');
+    const filename = item.filename || item.id;
+
+    return `
+      <article class="art-card${selected ? ' is-selected' : ''}" data-card-id="${uiEsc(item.uiKey)}">
+        <div class="media-stage">
+          <button class="media-button" type="button" data-action="open-preview" data-id="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('previewAria', { title: item.title, page: item.page, total: item.pageCount }))}">
+            <img src="${uiEsc(item.previewUrl || item.url)}" alt="" loading="lazy" decoding="async">
+          </button>
+          <label class="card-select${locked ? ' is-disabled' : ''}" title="${uiEsc(selectTitle)}">
+            <input class="input-check" type="checkbox" data-card-select="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('keepAria', { title: item.title }))}"${selected ? ' checked' : ''}${locked ? ' disabled' : ''}>
+          </label>
+          ${rating}
+          ${progress}
+        </div>
+        <div class="card-caption">
+          <h3 class="card-title" title="${uiEsc(item.title)}">${uiEsc(item.title)}</h3>
+          <div class="card-meta"><span class="card-author" title="${uiEsc(item.artist)}">${uiEsc(item.artist || u('unknownArtist'))}</span><span class="card-id">#${uiEsc(item.id)} · ${item.page}/${item.pageCount}</span></div>
+          <div class="card-statusline">
+            <span class="card-status ${status.cls}" title="${uiEsc(item.lastError || status.text)}" aria-label="${uiEsc(status.text)}">${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}</span>
+            <span class="card-facts" title="${uiEsc(facts)}">${uiEsc(facts)}</span>
+          </div>
+          ${bookmarkWarning}
+          <div class="card-file-row">
+            <span class="card-filename" title="${uiEsc(filename)}">${uiEsc(filename)}</span>
+            <button class="icon-button icon-button--card" type="button" data-action="delete-one" data-id="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('removeAria', { title: item.title }))}" title="${uiEsc(removeTitle)}"${locked ? ' disabled' : ''}>${uiIcon('trash')}</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  function uiCreateManagerCard(item) {
+    const card = uiCreateElement(uiManagerCardHtml(item));
+    card.__pudSig = uiCardSignature(item);
+    return card;
+  }
+
+  function uiBindCardProgress(card, item) {
+    if (!isLocked(item)) {
+      item.progressFillElement = null;
+      item.progressStatusElement = null;
+      return;
+    }
+    const refs = uiCardRefs(card);
+    const fill = refs.progressFill;
+    item.progressFillElement = fill;
+    item.progressStatusElement = refs.status;
+    if (fill) {
+      const percent = item.progressTotal > 0 ? Math.min(100, (item.progressLoaded || 0) / item.progressTotal * 100) : 0;
+      const width = (item.status === 'downloading' ? percent : 0) + '%';
+      if (fill.style.width !== width) fill.style.width = width;
+    }
+  }
+
+  function uiCardRefs(card) {
+    if (card.__pudRefs) return card.__pudRefs;
+    const q = (selector) => card.querySelector(selector);
+    const progress = q('.media-progress');
+    const refs = {
+      stage: q('.media-stage'),
+      mediaButton: q('.media-button'),
+      img: q('.media-button img'),
+      selectLabel: q('.card-select'),
+      checkbox: q('[data-card-select]'),
+      rating: q('.rating-badge'),
+      progress,
+      progressFill: progress ? progress.querySelector('[data-progress-fill]') : null,
+      title: q('.card-title'),
+      author: q('.card-author'),
+      cardId: q('.card-id'),
+      statusline: q('.card-statusline'),
+      status: q('.card-status'),
+      statusIconKey: '',
+      facts: q('.card-facts'),
+      bookmark: q('.bookmark-warning'),
+      filename: q('.card-filename'),
+      deleteBtn: q('[data-action="delete-one"]'),
     };
-    for (const item of state.reviewItems) {
-      uiItemKey(item);
+    if (refs.status) {
+      const useEl = refs.status.querySelector('use');
+      const iconName = useEl ? String(useEl.getAttribute('href') || '').replace(/^#pud-i-/, '') : '';
+      if (iconName) refs.statusIconKey = iconName + (refs.status.querySelector('.is-spinning') ? '|spin' : '');
+    }
+    card.__pudRefs = refs;
+    return refs;
+  }
+
+  function uiUpdateManagerCard(card, item) {
+    const sig = uiCardSignature(item);
+    if (card.__pudSig === sig) return;
+    card.__pudSig = sig;
+    const key = uiItemKey(item);
+    const locked = isLocked(item);
+    const status = uiItemStatus(item);
+    const selected = Boolean(item.selected);
+    const refs = uiCardRefs(card);
+    const title = item.title || '';
+    const artist = item.artist || '';
+    const filename = item.filename || item.id;
+
+    card.classList.toggle('is-selected', selected);
+    const checkbox = refs.checkbox;
+    if (checkbox) {
+      if (checkbox.checked !== selected) checkbox.checked = selected;
+      uiSetDisabled(checkbox, locked);
+      uiSetAttr(checkbox, 'aria-label', u('keepAria', { title }));
+    }
+    if (refs.selectLabel) {
+      refs.selectLabel.classList.toggle('is-disabled', locked);
+      uiSetAttr(refs.selectLabel, 'title', locked ? u('keepLocked') : u('keepTitle'));
+    }
+
+    const imgSrc = item.previewUrl || item.url || '';
+    if (refs.img && refs.img.getAttribute('src') !== imgSrc) refs.img.setAttribute('src', imgSrc);
+    uiSetAttr(refs.mediaButton, 'aria-label', u('previewAria', { title, page: item.page, total: item.pageCount }));
+
+    const ratingValue = item.contentRating === 1 ? 'R-18' : item.contentRating === 2 ? 'R-18G' : '';
+    let ratingEl = refs.rating;
+    if (ratingValue) {
+      if (!ratingEl) {
+        ratingEl = uiCreateElement(`<span class="rating-badge${item.contentRating === 2 ? ' is-r18g' : ''}">${ratingValue}</span>`);
+        refs.stage.insertBefore(ratingEl, refs.progress || null);
+        refs.rating = ratingEl;
+      } else {
+        const nextClass = `rating-badge${item.contentRating === 2 ? ' is-r18g' : ''}`;
+        if (ratingEl.getAttribute('class') !== nextClass) ratingEl.setAttribute('class', nextClass);
+        uiSetText(ratingEl, ratingValue);
+      }
+    } else if (ratingEl) {
+      ratingEl.remove();
+      refs.rating = null;
+    }
+
+    let progressEl = refs.progress;
+    if (locked) {
+      if (!progressEl) {
+        progressEl = uiCreateElement(`<div class="media-progress" role="progressbar" aria-label="${uiEsc(u('taskProgress'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="${uiEsc(u('mediaWaiting'))}"><span data-progress-fill="${uiEsc(key)}"></span></div>`);
+        refs.stage.append(progressEl);
+        refs.progress = progressEl;
+        refs.progressFill = progressEl.querySelector('[data-progress-fill]');
+      }
+      const percent = item.progressTotal > 0 ? Math.min(100, (item.progressLoaded || 0) / item.progressTotal * 100) : 0;
+      const valueText = item.status === 'downloading' && item.progressTotal > 0 ? `${Math.round(percent)}%` : u('mediaWaiting');
+      uiSetAttr(progressEl, 'aria-label', u('taskProgress'));
+      uiSetAttr(progressEl, 'aria-valuenow', String(Math.round(percent)));
+      uiSetAttr(progressEl, 'aria-valuetext', valueText);
+      const fill = refs.progressFill || (refs.progressFill = progressEl.querySelector('[data-progress-fill]'));
+      if (fill) {
+        const width = (item.status === 'downloading' ? percent : 0) + '%';
+        if (fill.style.width !== width) fill.style.width = width;
+      }
+      item.progressFillElement = fill;
+      item.progressStatusElement = refs.status;
+    } else {
+      if (progressEl) {
+        progressEl.remove();
+        refs.progress = null;
+        refs.progressFill = null;
+      }
       item.progressFillElement = null;
       item.progressStatusElement = null;
     }
-    if (!visible.length) {
-      ui.gridKeys = [];
-      const hasItems = state.reviewItems.length > 0;
-      grid.innerHTML = `
-        <div class="empty-state">
-          <span class="empty-state-icon">${uiIcon(hasItems ? 'funnel' : 'images')}</span>
-          <h3>${uiEsc(hasItems ? u('emptyNoMatchTitle') : u('emptyNoItemsTitle'))}</h3>
-          <p>${uiEsc(hasItems ? u('emptyNoMatchDesc') : u('emptyNoItemsDesc'))}</p>
-          <div class="empty-actions">${uiEmptyActions()}</div>
-        </div>
-      `;
-      restoreViewportScroll();
-      return;
+
+    const iconKey = status.icon + (status.spin ? '|spin' : '');
+    if (refs.statusIconKey !== iconKey) {
+      refs.statusIconKey = iconKey;
+      refs.status.innerHTML = uiIcon(status.icon, status.spin ? 'is-spinning' : '');
     }
-    grid.innerHTML = visible.map((item) => {
-      const locked = isLocked(item);
-      const status = uiItemStatus(item);
-      const selected = Boolean(item.selected);
-      const dims = item.width > 0 && item.height > 0
-        ? `${item.width} × ${item.height} px`
-        : u('dimsPending');
-      const size = Number(item.originalSize) > 0 ? formatFileSize(item.originalSize) : u('sizePending');
-      const facts = `${dims} · ${size}`;
-      let rating = '';
-      if (item.contentRating === 1) rating = '<span class="rating-badge">R-18</span>';
-      if (item.contentRating === 2) rating = '<span class="rating-badge is-r18g">R-18G</span>';
+    refs.status.classList.toggle('is-saved', status.cls === 'is-saved');
+    refs.status.classList.toggle('is-active', status.cls === 'is-active');
+    refs.status.classList.toggle('is-error', status.cls === 'is-error');
+    uiSetAttr(refs.status, 'title', item.lastError || status.text);
+    uiSetAttr(refs.status, 'aria-label', status.text);
 
-      const percent = item.progressTotal > 0
-        ? Math.min(100, (item.progressLoaded || 0) / item.progressTotal * 100)
-        : 0;
-      const progress = (item.status === 'queued' || item.status === 'downloading')
-        ? `<div class="media-progress" role="progressbar" aria-label="${uiEsc(u('taskProgress'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}" aria-valuetext="${uiEsc(item.status === 'downloading' && item.progressTotal > 0 ? `${Math.round(percent)}%` : u('mediaWaiting'))}"><span data-progress-fill="${uiEsc(item.uiKey)}"></span></div>`
-        : '';
-      const bookmarkWarning = item.bookmarkError
-        ? `<span class="bookmark-warning" title="${uiEsc(item.bookmarkError)}" aria-label="${uiEsc(u('bookmarkFailed'))}">${uiIcon('bookmark')}</span>`
-        : '';
-      const selectTitle = locked ? u('keepLocked') : u('keepTitle');
-      const removeTitle = locked ? u('removeLockedTitle') : u('removeTitle');
-      const filename = item.filename || item.id;
+    uiSetText(refs.title, title);
+    uiSetAttr(refs.title, 'title', title);
+    uiSetText(refs.author, artist || u('unknownArtist'));
+    uiSetAttr(refs.author, 'title', artist);
+    uiSetText(refs.cardId, `#${item.id} · ${item.page}/${item.pageCount}`);
 
-      return `
-        <article class="art-card${selected ? ' is-selected' : ''}" data-card-id="${uiEsc(item.uiKey)}">
-          <div class="media-stage">
-            <button class="media-button" type="button" data-action="open-preview" data-id="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('previewAria', { title: item.title, page: item.page, total: item.pageCount }))}">
-              <img src="${uiEsc(item.previewUrl || item.url)}" alt="" loading="lazy" decoding="async">
-            </button>
-            <label class="card-select${locked ? ' is-disabled' : ''}" title="${uiEsc(selectTitle)}">
-              <input class="input-check" type="checkbox" data-card-select="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('keepAria', { title: item.title }))}"${selected ? ' checked' : ''}${locked ? ' disabled' : ''}>
-            </label>
-            ${rating}
-            ${progress}
-          </div>
-          <div class="card-caption">
-            <h3 class="card-title" title="${uiEsc(item.title)}">${uiEsc(item.title)}</h3>
-            <div class="card-meta"><span class="card-author" title="${uiEsc(item.artist)}">${uiEsc(item.artist || u('unknownArtist'))}</span><span class="card-id">#${uiEsc(item.id)} · ${item.page}/${item.pageCount}</span></div>
-            <div class="card-statusline">
-              <span class="card-status ${status.cls}" title="${uiEsc(item.lastError || status.text)}" aria-label="${uiEsc(status.text)}">${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}</span>
-              <span class="card-facts" title="${uiEsc(facts)}">${uiEsc(facts)}</span>
-            </div>
-            ${bookmarkWarning}
-            <div class="card-file-row">
-              <span class="card-filename" title="${uiEsc(filename)}">${uiEsc(filename)}</span>
-              <button class="icon-button icon-button--card" type="button" data-action="delete-one" data-id="${uiEsc(item.uiKey)}" aria-label="${uiEsc(u('removeAria', { title: item.title }))}" title="${uiEsc(removeTitle)}"${locked ? ' disabled' : ''}>${uiIcon('trash')}</button>
-            </div>
-          </div>
-        </article>
-      `;
-    }).join('');
-    ui.gridKeys = visible.map((item) => item.uiKey);
-    const cards = grid.children;
-    for (let index = 0; index < visible.length; index += 1) {
-      const item = visible[index];
-      if (item.status !== 'queued' && item.status !== 'downloading') continue;
-      const card = cards[index];
-      if (!card) continue;
-      item.progressFillElement = card.querySelector('[data-progress-fill]');
-      item.progressStatusElement = card.querySelector('.card-status');
-      if (item.progressFillElement) {
-        const pct = item.progressTotal > 0 ? Math.min(100, (item.progressLoaded || 0) / item.progressTotal * 100) : 0;
-        item.progressFillElement.style.width = (item.status === 'downloading' ? pct : 0) + '%';
+    const dims = item.width > 0 && item.height > 0 ? `${item.width} × ${item.height} px` : u('dimsPending');
+    const size = Number(item.originalSize) > 0 ? formatFileSize(item.originalSize) : u('sizePending');
+    const facts = `${dims} · ${size}`;
+    uiSetText(refs.facts, facts);
+    uiSetAttr(refs.facts, 'title', facts);
+
+    if (item.bookmarkError) {
+      if (!refs.bookmark) {
+        const warning = uiCreateElement(`<span class="bookmark-warning" title="${uiEsc(item.bookmarkError)}" aria-label="${uiEsc(u('bookmarkFailed'))}">${uiIcon('bookmark')}</span>`);
+        refs.statusline.after(warning);
+        refs.bookmark = warning;
+      } else {
+        uiSetAttr(refs.bookmark, 'title', item.bookmarkError);
+        uiSetAttr(refs.bookmark, 'aria-label', u('bookmarkFailed'));
       }
+    } else if (refs.bookmark) {
+      refs.bookmark.remove();
+      refs.bookmark = null;
     }
-    restoreViewportScroll();
+
+    uiSetText(refs.filename, filename);
+    uiSetAttr(refs.filename, 'title', filename);
+    if (refs.deleteBtn) {
+      uiSetDisabled(refs.deleteBtn, locked);
+      uiSetAttr(refs.deleteBtn, 'title', locked ? u('removeLockedTitle') : u('removeTitle'));
+      uiSetAttr(refs.deleteBtn, 'aria-label', u('removeAria', { title }));
+    }
+  }
+
+  function uiRenderManagerGrid(visible = getFilteredReviewItems()) {
+    if (!ui.grid || !ui.gridViewport) return;
+    uiPreserveFocus(() => {
+      const grid = ui.grid;
+      const viewport = ui.gridViewport;
+      const keys = visible.map((item) => uiItemKey(item));
+      if (!visible.length) {
+        const hasItems = state.reviewItems.length > 0;
+        const emptySig = [hasItems ? 1 : 0, state.reviewFilter, state.reviewItems.length, uiActiveFilterInfo().count, state.language].join('\u0001');
+        const hadCards = ui.gridCards.size > 0 || ui.gridKeys.length > 0;
+        const needsEmpty = ui.gridEmptySig !== emptySig || !grid.firstElementChild || !grid.firstElementChild.classList.contains('empty-state');
+        const structureChanged = hadCards || needsEmpty;
+        let previousScrollTop = 0;
+        let previousScrollLeft = 0;
+        if (structureChanged) {
+          previousScrollTop = viewport.scrollTop;
+          previousScrollLeft = viewport.scrollLeft;
+        }
+        if (hadCards) {
+          for (const [key, card] of Array.from(ui.gridCards)) {
+            card.remove();
+            ui.gridCards.delete(key);
+            const item = card.__pudItem;
+            if (item) {
+              item.progressFillElement = null;
+              item.progressStatusElement = null;
+            }
+          }
+        }
+        ui.gridKeys = [];
+        if (needsEmpty) {
+          ui.gridEmptySig = emptySig;
+          grid.innerHTML = `
+            <div class="empty-state">
+              <span class="empty-state-icon">${uiIcon(hasItems ? 'funnel' : 'images')}</span>
+              <h3>${uiEsc(hasItems ? u('emptyNoMatchTitle') : u('emptyNoItemsTitle'))}</h3>
+              <p>${uiEsc(hasItems ? u('emptyNoMatchDesc') : u('emptyNoItemsDesc'))}</p>
+              <div class="empty-actions">${uiEmptyActions()}</div>
+            </div>
+          `;
+        }
+        if (structureChanged) {
+          const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+          viewport.scrollTop = Math.min(previousScrollTop, maxScrollTop);
+          viewport.scrollLeft = previousScrollLeft;
+        }
+        return;
+      }
+      ui.gridEmptySig = '';
+      const previousKeys = ui.gridKeys;
+      let sameOrder = previousKeys.length === keys.length;
+      if (sameOrder) {
+        for (let index = 0; index < keys.length; index += 1) {
+          if (previousKeys[index] !== keys[index]) {
+            sameOrder = false;
+            break;
+          }
+        }
+      }
+      const first = grid.firstElementChild;
+      let structureChanged = !sameOrder || grid.children.length !== keys.length || Boolean(first && first.classList.contains('empty-state'));
+      let previousScrollTop = 0;
+      let previousScrollLeft = 0;
+      if (structureChanged) {
+        previousScrollTop = viewport.scrollTop;
+        previousScrollLeft = viewport.scrollLeft;
+        const empty = grid.querySelector('.empty-state');
+        if (empty) empty.remove();
+        const nextSet = new Set(keys);
+        for (const [key, card] of Array.from(ui.gridCards)) {
+          if (nextSet.has(key)) continue;
+          card.remove();
+          ui.gridCards.delete(key);
+          const item = card.__pudItem;
+          if (item) {
+            item.progressFillElement = null;
+            item.progressStatusElement = null;
+          }
+        }
+        let cursor = grid.firstElementChild;
+        for (const item of visible) {
+          const key = uiItemKey(item);
+          let card = ui.gridCards.get(key);
+          let created = false;
+          if (!card) {
+            card = uiCreateManagerCard(item);
+            ui.gridCards.set(key, card);
+            created = true;
+            if (cursor) grid.insertBefore(card, cursor); else grid.append(card);
+          } else if (card !== cursor) {
+            grid.insertBefore(card, cursor);
+          } else {
+            cursor = cursor.nextElementSibling;
+          }
+          card.__pudItem = item;
+          if (created) uiBindCardProgress(card, item);
+        }
+        ui.gridKeys = keys;
+      }
+      for (let index = 0; index < visible.length; index += 1) {
+        const item = visible[index];
+        const card = ui.gridCards.get(keys[index]);
+        if (!card) continue;
+        card.__pudItem = item;
+        uiUpdateManagerCard(card, item);
+      }
+      if (structureChanged) {
+        const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+        viewport.scrollTop = Math.min(previousScrollTop, maxScrollTop);
+        viewport.scrollLeft = previousScrollLeft;
+      }
+    });
   }
 
   function uiRenderManagerChrome(visible = getFilteredReviewItems()) {
@@ -6160,60 +6650,72 @@ code,
     const totalItems = state.reviewItems.length;
     const pendingCount = state.reviewItems.filter((item) => item.status !== 'saved').length;
     const savedCount = totalItems - pendingCount;
-    ui.managerTotal.textContent = u('itemsCount', { n: totalItems });
-    if (ui.tabCounts.all) ui.tabCounts.all.textContent = totalItems;
-    if (ui.tabCounts.pending) ui.tabCounts.pending.textContent = pendingCount;
-    if (ui.tabCounts.saved) ui.tabCounts.saved.textContent = savedCount;
+    uiSetText(ui.managerTotal, u('itemsCount', { n: totalItems }));
+    if (ui.tabCounts.all) uiSetText(ui.tabCounts.all, String(totalItems));
+    if (ui.tabCounts.pending) uiSetText(ui.tabCounts.pending, String(pendingCount));
+    if (ui.tabCounts.saved) uiSetText(ui.tabCounts.saved, String(savedCount));
     for (const button of ui.tabButtons) {
-      button.setAttribute('aria-selected', String(button.dataset.value === state.reviewFilter));
+      uiSetAttr(button, 'aria-selected', String(button.dataset.value === state.reviewFilter));
     }
-    ui.sortSelect.value = state.reviewSort;
+    if (ui.sortSelect.value !== state.reviewSort) ui.sortSelect.value = state.reviewSort;
 
     const selectable = visible.filter((item) => !isLocked(item));
     const selectedVisible = selectable.filter((item) => item.selected).length;
     const totalSelected = uiSelectedTotal();
     const hiddenSelected = Math.max(0, totalSelected - selectedVisible);
-    ui.selectAllButton.disabled = selectable.length === 0 || selectedVisible === selectable.length;
-    ui.invertButton.disabled = selectable.length === 0;
-    ui.clearSelectionButton.disabled = selectedVisible === 0;
-    ui.batchDeleteButton.disabled = selectedVisible === 0;
-    ui.batchDeleteButton.innerHTML = `${uiIcon('trash')}${uiEsc(u('batchDelete'))}${selectedVisible ? ` ${selectedVisible}` : ''}`;
-    ui.batchDeleteButton.setAttribute('aria-label', u('batchDeleteAria', { n: selectedVisible }));
+    uiSetDisabled(ui.selectAllButton, selectable.length === 0 || selectedVisible === selectable.length);
+    uiSetDisabled(ui.invertButton, selectable.length === 0);
+    uiSetDisabled(ui.clearSelectionButton, selectedVisible === 0);
+    uiSetDisabled(ui.batchDeleteButton, selectedVisible === 0);
+    if (ui.batchDeleteCount !== selectedVisible) {
+      ui.batchDeleteCount = selectedVisible;
+      ui.batchDeleteButton.innerHTML = `${uiIcon('trash')}${uiEsc(u('batchDelete'))}${selectedVisible ? ` ${selectedVisible}` : ''}`;
+      uiSetAttr(ui.batchDeleteButton, 'aria-label', u('batchDeleteAria', { n: selectedVisible }));
+    }
 
-    ui.visibleCount.textContent = visible.length;
-    ui.visibleSelectedCount.textContent = selectedVisible;
-    ui.totalSelectedCount.textContent = totalSelected;
-    ui.hiddenSelectionNote.hidden = hiddenSelected === 0;
-    ui.hiddenSelectionNote.textContent = hiddenSelected ? u('hiddenSelection', { n: hiddenSelected }) : '';
-    ui.saveManagerBtn.querySelector('span').textContent = u('saveSelected', { n: totalSelected });
-    ui.saveManagerBtn.disabled = totalSelected === 0;
-    ui.saveManagerBtn.title = totalSelected ? u('saveTipReady') : u('saveTipEmpty');
+    uiSetText(ui.visibleCount, String(visible.length));
+    uiSetText(ui.visibleSelectedCount, String(selectedVisible));
+    uiSetText(ui.totalSelectedCount, String(totalSelected));
+    if (ui.hiddenSelectionNote.hidden !== (hiddenSelected === 0)) ui.hiddenSelectionNote.hidden = hiddenSelected === 0;
+    uiSetText(ui.hiddenSelectionNote, hiddenSelected ? u('hiddenSelection', { n: hiddenSelected }) : '');
+    const saveManagerLabel = u('saveSelected', { n: totalSelected });
+    const saveManagerLabelEl = ui.saveManagerBtnLabel || (ui.saveManagerBtnLabel = ui.saveManagerBtn.querySelector('span'));
+    if (saveManagerLabelEl) uiSetText(saveManagerLabelEl, saveManagerLabel);
+    uiSetDisabled(ui.saveManagerBtn, totalSelected === 0);
+    const saveManagerTip = totalSelected ? u('saveTipReady') : u('saveTipEmpty');
+    if (ui.saveManagerBtn.title !== saveManagerTip) ui.saveManagerBtn.title = saveManagerTip;
 
     uiUpdateFilterMeta();
   }
 
   function uiRenderManager() {
     if (!ui.panel) return;
-    const visible = getFilteredReviewItems();
-    uiRenderManagerChrome(visible);
-    // Keep background downloads cheap while the manager is closed. The grid is
-    // fully reconciled from state whenever the manager opens.
+    // Keep background downloads cheap while the manager is closed. The chrome
+    // and grid are fully reconciled from state whenever the manager opens.
     if (ui.managerOverlay.hidden) return;
-    uiRenderManagerGrid(visible);
-    uiRefreshPreviewIfOpen();
+    uiPreserveFocus(() => {
+      const visible = getFilteredReviewItems();
+      uiRenderManagerChrome(visible);
+      uiRenderManagerGrid(visible);
+      uiRefreshPreviewIfOpen();
+    });
   }
 
   function uiRenderReviewList() {
     if (!ui.panel) return;
-    uiRenderRail();
-    uiRenderManager();
+    uiPreserveFocus(() => {
+      uiRenderRail();
+      uiRenderManager();
+    });
   }
 
   function uiRefreshFromState() {
     if (!ui.panel) return;
-    uiRenderMainActions();
-    uiRenderTask();
-    uiRenderReviewList();
+    uiPreserveFocus(() => {
+      uiRenderMainActions();
+      uiRenderTask();
+      uiRenderReviewList();
+    });
   }
   let uiItemKeySeq = 0;
 
