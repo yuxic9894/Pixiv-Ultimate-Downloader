@@ -63,7 +63,7 @@
   const REVIEW_FILTER_VALUES = ['all', 'pending', 'saved'];
   const REVIEW_VIEW_VALUES = ['flat', 'grouped'];
   const REVIEW_SCOPE_VALUES = ['title', 'artist', 'id', 'tags', 'filename'];
-  const REVIEW_TYPE_VALUES = ['illustration', 'manga', 'ugoira'];
+  const REVIEW_TYPE_VALUES = ['illustration', 'manga', 'ugoira', 'novel'];
   const REVIEW_RATING_VALUES = [0, 1, 2];
   const REVIEW_ORIENTATION_VALUES = ['landscape', 'portrait', 'square'];
   const REVIEW_AI_FILTER_VALUES = ['all', 'non-ai', 'ai'];
@@ -170,7 +170,10 @@
     const scopes = pickList(raw.scopes, REVIEW_SCOPE_VALUES, false);
     if (scopes) result.scopes = scopes;
     const types = pickList(raw.types, REVIEW_TYPE_VALUES, false);
-    if (types) result.types = types;
+    if (types) {
+      const legacyFull = ['illustration', 'manga', 'ugoira'].every((value) => types.includes(value));
+      result.types = legacyFull && !types.includes('novel') ? REVIEW_TYPE_VALUES.slice() : types;
+    }
     const ratings = pickList(raw.contentRatings, REVIEW_RATING_VALUES, true);
     if (ratings) result.contentRatings = ratings;
     const orientations = pickList(raw.orientations, REVIEW_ORIENTATION_VALUES, false);
@@ -189,7 +192,7 @@
   }
 
   function sanitizeHistoryRecord(raw, id) {
-    if (!/^\d+$/.test(id)) return null;
+    if (!/^(?:novel:)?\d+$/.test(id)) return null;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const at = Number(raw.at);
     if (!Number.isFinite(at) || at <= 0) return null;
@@ -269,7 +272,7 @@
   function recordArtworkSaved(item) {
     if (!item || item.id === null || item.id === undefined) return;
     const id = String(item.id).trim();
-    if (!/^\d+$/.test(id)) return;
+    if (!/^(?:novel:)?\d+$/.test(id)) return;
     state.downloadHistory.delete(id);
     state.downloadHistory.set(id, {
       at: Date.now(),
@@ -317,6 +320,8 @@
       createDate: typeof item.createDate === 'string' ? item.createDate : '',
       bookmarkCount: normalizeBookmarkCount(item.bookmarkCount),
       aiType: normalizeAiType(item.aiType),
+      characterCount: normalizeNovelCount(item.characterCount),
+      wordCount: normalizeNovelCount(item.wordCount),
       contentRating: REVIEW_RATING_VALUES.includes(item.contentRating) ? item.contentRating : null,
       width: Number(item.width) || 0,
       height: Number(item.height) || 0,
@@ -358,8 +363,10 @@
 
   function restoreReviewItemRecord(record) {
     if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
-    const url = typeof record.url === 'string' ? record.url.trim() : '';
     const id = record.id != null ? String(record.id).trim() : '';
+    const isNovel = typeof record.type === 'string' && record.type === 'novel';
+    let url = typeof record.url === 'string' ? record.url.trim() : '';
+    if (!url && id.startsWith('novel:')) url = novelPageUrl(novelIdFromKey(id));
     if (!url || !id) return null;
     const rawStatus = typeof record.status === 'string' ? record.status : 'pending';
     if (rawStatus === 'removed') return null;
@@ -367,15 +374,16 @@
     const status = rawStatus === 'saved' ? 'saved' : 'pending';
     const type = typeof record.type === 'string' && record.type ? record.type : 'unknown';
     let extension = typeof record.extension === 'string' ? record.extension.replace(/^\.+/, '') : '';
-    if (!extension) {
+    if (isNovel) extension = 'txt';
+    else if (!extension) {
       try { extension = new URL(url).pathname.match(/\.([a-zA-Z0-9]+)$/)?.[1] || 'jpg'; } catch { extension = 'jpg'; }
     }
     const ugoiraPending = type === 'ugoira' && status === 'pending';
     if (ugoiraPending) extension = ugoiraExtension();
     const title = typeof record.title === 'string' && record.title ? record.title : 'Pixiv';
     const artist = typeof record.artist === 'string' ? record.artist : '';
-    const page = Math.max(1, Math.floor(Number(record.page)) || 1);
-    const pageCount = Math.max(page, Math.floor(Number(record.pageCount)) || page);
+    const page = isNovel ? 1 : Math.max(1, Math.floor(Number(record.page)) || 1);
+    const pageCount = isNovel ? 1 : Math.max(page, Math.floor(Number(record.pageCount)) || page);
     const thumbnailUrl = typeof record.thumbnailUrl === 'string' ? record.thumbnailUrl : '';
     const previewUrl = typeof record.previewUrl === 'string' && record.previewUrl ? record.previewUrl : (thumbnailUrl || url);
     const tags = Array.isArray(record.tags) ? record.tags.filter((tag) => typeof tag === 'string') : [];
@@ -385,16 +393,18 @@
     const createDate = typeof record.createDate === 'string' ? record.createDate.trim() : '';
     const bookmarkCount = normalizeBookmarkCount(record.bookmarkCount);
     const aiType = normalizeAiType(record.aiType);
+    const characterCount = normalizeNovelCount(record.characterCount);
+    const wordCount = normalizeNovelCount(record.wordCount);
     const pendingReformat = status === 'pending';
     const filename = typeof record.filename === 'string' && record.filename && !pendingReformat
       ? record.filename
       : formatFilename({ id, artist, title, page, pageCount, extension, tags, artistId, createDate, bookmarkCount, aiType }, extension);
     return {
       id, url, thumbnailUrl, previewUrl, filename, extension, title, artist, page, pageCount,
-      type, tags, artistId, createDate, bookmarkCount, aiType,
+      type, tags, artistId, createDate, bookmarkCount, aiType, characterCount, wordCount,
       contentRating: REVIEW_RATING_VALUES.includes(record.contentRating) ? record.contentRating : null,
-      width: Number(record.width) > 0 ? Number(record.width) : 0,
-      height: Number(record.height) > 0 ? Number(record.height) : 0,
+      width: isNovel ? 0 : (Number(record.width) > 0 ? Number(record.width) : 0),
+      height: isNovel ? 0 : (Number(record.height) > 0 ? Number(record.height) : 0),
       originalSize: Number(record.originalSize) > 0 ? Number(record.originalSize) : 0,
       frameCount: Number(record.frameCount) > 0 ? Math.floor(Number(record.frameCount)) : 0,
       totalMs: Number(record.totalMs) > 0 ? Number(record.totalMs) : 0,
@@ -418,11 +428,13 @@
     if (parsed.version !== undefined && parsed.version !== REVIEW_STORAGE_VERSION) return [];
     if (!Array.isArray(parsed.items)) return [];
     const items = [];
-    const urls = new Set();
+    const keys = new Set();
     for (const record of parsed.items) {
       const item = restoreReviewItemRecord(record);
-      if (!item || urls.has(item.url)) continue;
-      urls.add(item.url);
+      if (!item) continue;
+      const key = reviewSeenKey(item);
+      if (!key || keys.has(key)) continue;
+      keys.add(key);
       items.push(item);
     }
     return items;
@@ -435,9 +447,10 @@
     if (!items.length) return 0;
     let restored = 0;
     for (const item of items) {
-      if (state.reviewItems.some((existing) => existing.url === item.url)) continue;
+      const key = reviewSeenKey(item);
+      if (state.reviewItems.some((existing) => reviewSeenKey(existing) === key)) continue;
       item.downloadedBefore = isDownloadedBefore(item);
-      state.seen.add(item.url);
+      state.seen.add(key);
       state.reviewItems.push(item);
       restored += 1;
     }
@@ -595,7 +608,7 @@
     const values = {
       artist: safeFilenameSegment(task.artist, 'Unknown'),
       title: safeFilenameSegment(task.title, 'Pixiv'),
-      id: String(task.id ?? ''),
+      id: novelIdFromKey(task.id ?? ''),
       page: String(task.page ?? ''),
       pageCount: String(task.pageCount ?? ''),
       pageSuffix: task.pageCount > 1 ? '_p' + String(task.page).padStart(2, '0') : '',
@@ -662,6 +675,7 @@
 
   function effectiveItemExtension(item) {
     if (!item) return 'jpg';
+    if (item.type === 'novel') return 'txt';
     return item.type === 'ugoira' ? ugoiraExtension() : (item.extension || 'jpg');
   }
 
@@ -677,7 +691,8 @@
     // that has already been triggered unless the user saves that item again.
     for (const item of state.reviewItems) {
       if (item.status !== 'pending') continue;
-      if (item.type === 'ugoira') item.extension = ugoiraExtension();
+      if (item.type === 'novel') item.extension = 'txt';
+      else if (item.type === 'ugoira') item.extension = ugoiraExtension();
       item.filename = formatFilename(item, item.extension);
     }
     scheduleReviewPersist();
@@ -719,6 +734,106 @@
     } catch {
       return null;
     }
+  }
+
+  function novelReviewKey(id) {
+    return 'novel:' + String(id ?? '').replace(/^novel:/, '');
+  }
+
+  function novelIdFromKey(key) {
+    return String(key ?? '').replace(/^novel:/, '');
+  }
+
+  function novelPageUrl(id) {
+    return 'https://www.pixiv.net/novel/show.php?id=' + encodeURIComponent(String(id ?? ''));
+  }
+
+  function novelIdFromUrl(url) {
+    try {
+      const parsed = new URL(url, location.href);
+      if (/^\/novel\/show\.php\/?$/i.test(parsed.pathname)) {
+        const id = parsed.searchParams.get('id') || '';
+        return /^\d+$/.test(id) ? id : null;
+      }
+      const match = parsed.pathname.match(/^\/novel\/(\d+)\/?$/);
+      return match ? match[1] : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function isNovelTask(task) {
+    return Boolean(task) && (task.type === 'novel' || String(task.id ?? '').startsWith('novel:'));
+  }
+
+  function itemDisplayId(item) {
+    return novelIdFromKey(item?.id ?? '');
+  }
+
+  function normalizeNovelCount(value) {
+    const count = normalizeBookmarkCount(value);
+    return count != null && count >= 0 ? count : null;
+  }
+
+  function reviewSeenKey(entry) {
+    if (!entry) return '';
+    const id = String(entry.id ?? '');
+    if (entry.type === 'novel' || id.startsWith('novel:')) return id;
+    return String(entry.url || '');
+  }
+
+  function novelWordCount(item) {
+    if (!item) return 0;
+    const characters = normalizeNovelCount(item.characterCount);
+    if (characters != null && characters > 0) return characters;
+    const words = normalizeNovelCount(item.wordCount);
+    if (words != null && words > 0) return words;
+    return 0;
+  }
+
+  function decodeHtmlEntities(text) {
+    const fromCode = (code) => {
+      if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return '';
+      try { return String.fromCodePoint(code); } catch { return ''; }
+    };
+    return String(text ?? '')
+      .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => fromCode(parseInt(hex, 16)))
+      .replace(/&#(\d+);/g, (_, dec) => fromCode(parseInt(dec, 10)))
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&apos;/gi, "'")
+      .replace(/&amp;/gi, '&');
+  }
+
+  function novelHtmlToText(html) {
+    let text = String(html ?? '');
+    text = text.replace(/<br\s*\/?>/gi, '\n');
+    text = text.replace(/<[^>]*>/g, '');
+    text = decodeHtmlEntities(text);
+    return text.replace(/\r\n?/g, '\n').trim();
+  }
+
+  function buildNovelTxt(detail, task) {
+    const id = novelIdFromKey(task.id);
+    const title = String(detail?.title || task.title || 'Pixiv');
+    const author = String(detail?.userName ?? task.artist ?? '');
+    const tags = Array.isArray(detail?.tags?.tags)
+      ? detail.tags.tags.map((tag) => String(tag?.tag || '')).filter(Boolean)
+      : (Array.isArray(task.tags) ? task.tags : []);
+    const rawDate = detail?.createDate != null ? detail.createDate : task.createDate;
+    const date = formatCreateDate(String(rawDate ?? '')) || String(rawDate ?? '').trim();
+    const body = novelHtmlToText(typeof detail?.content === 'string' ? detail.content : '');
+    return [
+      `${t('novelTxtTitle')}: ${title}`,
+      `${t('novelTxtAuthor')}: ${author}`,
+      `${t('novelTxtId')}: ${id}`,
+      `${t('novelTxtTags')}: ${tags.join(', ')}`,
+      `${t('novelTxtDate')}: ${date}`,
+      '',
+      body,
+    ].join('\n');
   }
 
   async function pixivJson(path, label, options = {}) {
@@ -837,6 +952,37 @@
     });
   }
 
+  async function getNovelTasks(id) {
+    const detail = await pixivJson('/ajax/novel/' + encodeURIComponent(id), t('novelDetails'));
+    if (!detail || typeof detail !== 'object' || Array.isArray(detail)) throw new Error(t('errorNovelEmptyContent'));
+    const key = novelReviewKey(id);
+    const title = String(detail.title || 'Pixiv');
+    const artist = String(detail.userName || '');
+    const artistId = detail.userId != null && detail.userId !== '' ? String(detail.userId) : '';
+    const createDate = detail.createDate != null ? String(detail.createDate) : '';
+    const bookmarkCount = normalizeBookmarkCount(detail.bookmarkCount);
+    const aiType = normalizeAiType(detail.aiType);
+    const tags = Array.isArray(detail?.tags?.tags) ? detail.tags.tags.map(tag => String(tag?.tag || tag?.romaji || '')).filter(Boolean) : [];
+    const coverUrl = typeof detail.coverUrl === 'string' ? detail.coverUrl : '';
+    const characterCount = normalizeNovelCount(detail.characterCount);
+    const wordCount = normalizeNovelCount(detail.wordCount);
+    const task = {
+      id: key,
+      url: coverUrl || novelPageUrl(id),
+      thumbnailUrl: coverUrl,
+      filename: '', extension: 'txt',
+      title, artist, page: 1, pageCount: 1, type: 'novel', tags,
+      artistId, createDate, bookmarkCount, aiType,
+      contentRating: Number.isInteger(Number(detail?.xRestrict)) ? Number(detail.xRestrict) : null,
+      width: 0, height: 0, originalSize: 0,
+      frameCount: 0, totalMs: 0,
+      characterCount, wordCount,
+      alreadyBookmarked: Boolean(detail?.bookmarkData),
+    };
+    task.filename = formatFilename(task, 'txt');
+    return [task];
+  }
+
   function collectVisibleArtworkIds() {
     // On an artwork detail page, recommendations and related-work links are
     // not part of the current artwork. Restrict scanning to the page's own ID.
@@ -899,15 +1045,20 @@
       if (filters.keywordMode === 'any' && !matches.some(Boolean)) return false;
       if (filters.keywordMode === 'not' && matches.some(Boolean)) return false;
     }
-    if (filters.types.length < 3 && !filters.types.includes(item.type || 'unknown')) return false;
+    if (filters.types.length < REVIEW_TYPE_VALUES.length && !filters.types.includes(item.type || 'unknown')) return false;
     if (filters.contentRatings.length < 3 && !filters.contentRatings.includes(item.contentRating)) return false;
-    for (const [filterKey, dimensionKey, minimum] of [['minWidth','width',true],['maxWidth','width',false],['minHeight','height',true],['maxHeight','height',false]]) {
-      const raw = filters[filterKey];
-      if (raw === '' || raw == null) continue;
-      const limit = Number(raw), actual = Number(item[dimensionKey]) || 0;
-      if (!(actual > 0) || (minimum ? actual < limit : actual > limit)) return false;
+    const dimensionKeys = ['minWidth', 'maxWidth', 'minHeight', 'maxHeight'];
+    if (dimensionKeys.some((key) => filters[key] !== '' && filters[key] != null)) {
+      if (item.type === 'novel') return false;
+      for (const [filterKey, dimensionKey, minimum] of [['minWidth','width',true],['maxWidth','width',false],['minHeight','height',true],['maxHeight','height',false]]) {
+        const raw = filters[filterKey];
+        if (raw === '' || raw == null) continue;
+        const limit = Number(raw), actual = Number(item[dimensionKey]) || 0;
+        if (!(actual > 0) || (minimum ? actual < limit : actual > limit)) return false;
+      }
     }
     if (filters.orientations.length < 3) {
+      if (item.type === 'novel') return false;
       const width = Number(item.width) || 0, height = Number(item.height) || 0;
       if (!(width > 0 && height > 0)) return false;
       const orientation = width > height ? 'landscape' : height > width ? 'portrait' : 'square';
@@ -1012,7 +1163,8 @@
     state.reviewItems.splice(reviewIndex, 1);
     blobCacheRemove(item);
     resetSessionCountersIfIdle();
-    if (item.url && !state.reviewItems.some(other => other.url === item.url) && !state.queue.some(task => task.url === item.url)) state.seen.delete(item.url);
+    const seenKey = reviewSeenKey(item);
+    if (seenKey && !state.reviewItems.some(other => reviewSeenKey(other) === seenKey) && !state.queue.some(task => reviewSeenKey(task) === seenKey)) state.seen.delete(seenKey);
     scheduleReviewPersist();
     if (!silent) log(t(wasSaved ? 'logRemovedSaved' : 'logRemovedPending', { name: item.filename }), 'info');
     if (!deferRender) uiRefreshFromState();
@@ -1107,17 +1259,22 @@
   async function bookmarkArtwork(task) {
     if (!state.autoBookmark || task.alreadyBookmarked || state.bookmarked.has(task.id)) return;
     if (state.bookmarkPromises.has(task.id)) return state.bookmarkPromises.get(task.id);
+    const novel = isNovelTask(task);
     const promise = (async () => {
       const token = await getPixivCsrfToken();
       if (!token) throw new Error(t('errorCsrfEmpty'));
+      const requestPath = novel ? '/ajax/novels/bookmarks/add' : '/ajax/illusts/bookmarks/add';
+      const requestBody = novel
+        ? { comment: '', novel_id: novelIdFromKey(task.id), restrict: state.bookmarkPrivate ? 1 : 0, tags: [] }
+        : { illust_id: task.id, restrict: state.bookmarkPrivate ? 1 : 0, comment: '', tags: [] };
       const data = await fetchWithAbortTimeout(FETCH_TIMEOUT_MS, async (signal) => {
         likeHookSuppressDepth += 1;
         let responsePromise;
         try {
-          responsePromise = fetch('/ajax/illusts/bookmarks/add', {
+          responsePromise = fetch(requestPath, {
             method: 'POST', credentials: 'same-origin',
             headers: { Accept: 'application/json', 'Content-Type': 'application/json; charset=utf-8', 'x-csrf-token': token },
-            body: JSON.stringify({ illust_id: task.id, restrict: state.bookmarkPrivate ? 1 : 0, comment: '', tags: [] }),
+            body: JSON.stringify(requestBody),
             signal,
           });
         } finally {
@@ -1132,7 +1289,9 @@
       });
       if (data.error || data.body?.error) throw new Error(data.message || data.body?.message || t('errorBookmarkRejected'));
       state.bookmarked.add(task.id);
-      log(t('logBookmarked', { id: task.id, privacy: state.bookmarkPrivate ? t('privacyPrivateShort') : t('privacyPublicShort') }), 'success');
+      const privacy = state.bookmarkPrivate ? t('privacyPrivateShort') : t('privacyPublicShort');
+      if (novel) log(t('logNovelBookmarked', { id: novelIdFromKey(task.id), privacy }), 'success');
+      else log(t('logBookmarked', { id: task.id, privacy }), 'success');
     })();
     state.bookmarkPromises.set(task.id, promise);
     try { await promise; } finally { state.bookmarkPromises.delete(task.id); }
@@ -1398,7 +1557,7 @@
     const cached = [];
     for (const item of selected) {
       const extension = effectiveItemExtension(item);
-      if (item.type === 'ugoira') item.extension = extension;
+      if (item.type === 'ugoira' || item.type === 'novel') item.extension = extension;
       item.filename = formatFilename(item, extension);
       item.lastError = null;
       const ugoiraGif = item.type === 'ugoira' && state.ugoiraMode === 'gif';
@@ -1417,7 +1576,11 @@
     scheduleReviewPersist();
     let pumped = false;
     if (started) {
-      log(state.paused ? t('logSaveQueuedPaused', { count: started }) : t('logSaveStarted', { count: started }), 'info');
+      const novelOnly = selected.every((item) => item.type === 'novel');
+      const startedMessage = state.paused
+        ? t('logSaveQueuedPaused', { count: started })
+        : t(novelOnly ? 'logNovelSaveStarted' : 'logSaveStarted', { count: started });
+      log(startedMessage, 'info');
       pumped = pump();
     }
     for (const item of cached) {
@@ -1623,7 +1786,69 @@
     return saved !== false;
   }
 
+  function fetchNovelForTask(task, id) {
+    return new Promise((resolve, reject) => {
+      const controller = new AbortController();
+      let settled = false;
+      let timer = null;
+      const finish = (callback, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        task.abort = null;
+        callback(value);
+      };
+      task.abort = () => {
+        if (settled) return false;
+        task.cancelled = true;
+        log(t('logTaskCancelled', { name: task.filename }), 'warning');
+        try { controller.abort(); } catch { /* ignore */ }
+        finish(reject, new Error(t('errorTaskCancelled')));
+        return true;
+      };
+      const timeoutSeconds = Math.round(FETCH_TIMEOUT_MS / 1000);
+      timer = setTimeout(() => {
+        try { controller.abort(); } catch { /* ignore */ }
+        finish(reject, new Error(t('errorRequestTimeoutBody', { seconds: timeoutSeconds })));
+      }, FETCH_TIMEOUT_MS);
+      log(t('logNovelFetchStart', { name: task.filename, active: state.active, max: state.maxConcurrent }), 'info');
+      fetch('/ajax/novel/' + encodeURIComponent(id), {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      }).then(async (response) => {
+        if (response.status === 401 || response.status === 403) throw new Error(t('errorNovelLoginRequired', { status: response.status }));
+        if (!response.ok) throw new Error(t('apiError', { status: response.status }));
+        let data;
+        try { data = await response.json(); } catch { throw new Error(t('apiBodyError')); }
+        if (data && data.error) throw new Error(data.message || t('apiBodyError'));
+        const body = data ? data.body : null;
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error(t('errorNovelEmptyContent'));
+        finish(resolve, body);
+      }).catch((error) => {
+        if (task.cancelled) {
+          finish(reject, new Error(t('errorTaskCancelled')));
+          return;
+        }
+        finish(reject, error);
+      });
+    });
+  }
+
+  async function downloadNovel(task) {
+    const id = novelIdFromKey(task.id);
+    const detail = await fetchNovelForTask(task, id);
+    const text = novelHtmlToText(typeof detail.content === 'string' ? detail.content : '');
+    if (!text) throw new Error(t('errorNovelEmptyContent'));
+    const blob = new Blob([buildNovelTxt(detail, task)], { type: 'text/plain;charset=utf-8' });
+    if (task.reviewItem) task.reviewItem.originalSize = blob.size;
+    log(t('logNovelFetched', { kb: (blob.size / 1024).toFixed(1) }), 'info');
+    const saved = await saveBlob(blob, task.filename, task);
+    return saved !== false;
+  }
+
   function download(task) {
+    if (task.type === 'novel') return downloadNovel(task);
     if (task.type === 'ugoira' && state.ugoiraMode === 'gif') return downloadUgoiraGif(task);
     return downloadOriginal(task);
   }
@@ -2205,18 +2430,22 @@
     const addedItems = [];
     for (const task of tasks) {
       if (!task?.url) { skipped += 1; continue; }
-      const existing = state.reviewItems.find((item) => item.url === task.url);
+      const seenKey = reviewSeenKey(task);
+      const novel = task.type === 'novel';
+      const existing = state.reviewItems.find((item) => (novel
+        ? item.type === 'novel' && item.id === task.id
+        : item.url === task.url));
       if (existing) {
         if (existing.status === 'pending') {
           existing.lastError = null;
           existing.selected = true;
         }
-        state.seen.add(task.url);
+        state.seen.add(seenKey);
         skipped += 1;
         continue;
       }
-      if (state.seen.has(task.url)) { skipped += 1; continue; }
-      state.seen.add(task.url);
+      if (state.seen.has(seenKey)) { skipped += 1; continue; }
+      state.seen.add(seenKey);
       const item = { ...task, addedAt: Date.now(), previewUrl: task.thumbnailUrl || task.url, blob: null, selected: true, status: 'pending', lastError: null, bookmarkError: null };
       item.downloadedBefore = isDownloadedBefore(item);
       state.reviewItems.push(item);
@@ -2224,7 +2453,8 @@
       added += 1;
     }
     scheduleReviewPersist();
-    log(t('logEnqueued', { added }) + (skipped ? t('logEnqueuedSkipped', { skipped }) : ''), 'info');
+    const novelOnly = addedItems.length > 0 && addedItems.every((item) => item.type === 'novel');
+    log(t(novelOnly ? 'logNovelEnqueued' : 'logEnqueued', { added }) + (skipped ? t('logEnqueuedSkipped', { skipped }) : ''), 'info');
     uiRefreshFromState();
     notifyPickerReviewChanged();
     return addedItems;
@@ -2252,6 +2482,31 @@
     } finally {
       state.reading.delete(id);
     }
+  }
+
+  async function readNovelAndEnqueue(id) {
+    const key = novelReviewKey(id);
+    if (state.reading.has(key)) {
+      log(t('logReadDuplicate', { id }), 'info');
+      return [];
+    }
+    state.reading.add(key);
+    try {
+      const tasks = await getNovelTasks(id);
+      log(t('logNovelReadDone', { id }), 'info');
+      const added = enqueueReview(tasks);
+      return added;
+    } catch (error) {
+      log(t('novelReadFailed', { id, reason: error.message }), 'error');
+      return [];
+    } finally {
+      state.reading.delete(key);
+    }
+  }
+
+  function novelIsInReview(id) {
+    const key = novelReviewKey(id);
+    return state.reviewItems.some((item) => item.type === 'novel' && String(item.id) === key);
   }
 
   async function addCurrentArtwork() {
@@ -2345,7 +2600,10 @@
       return id ? { kind: 'artwork', anchor: artwork, id } : null;
     }
     const novel = novelAnchorFromTarget(target);
-    if (novel) return { kind: 'novel', anchor: novel, id: null };
+    if (novel) {
+      const id = novelIdFromUrl(novel.href);
+      return id ? { kind: 'novel', anchor: novel, id } : null;
+    }
     return null;
   }
 
@@ -2491,13 +2749,6 @@
   color: #fcd34d !important;
   font-weight: 600 !important;
 }
-.pud-picker-badge.is-novel .pud-picker-badge-type {
-  color: #fcd34d !important;
-}
-.pud-picker-badge.is-novel .pud-picker-badge-status {
-  color: #fca5a5 !important;
-  font-weight: 600 !important;
-}
 .pud-picker-badge-status {
   min-width: 0 !important;
   overflow: hidden !important;
@@ -2598,12 +2849,11 @@
     badge.root.style.setProperty('top', pos.top + 'px', 'important');
   }
 
-  function showPickerBadge({ typeText = '', statusText = '', loading = false, inList = false, novel = false, history = false } = {}) {
+  function showPickerBadge({ typeText = '', statusText = '', loading = false, inList = false, history = false } = {}) {
     const badge = ensurePickerBadge();
     badge.root.hidden = false;
     badge.root.classList.toggle('is-loading', Boolean(loading));
     badge.root.classList.toggle('is-in-list', Boolean(inList));
-    badge.root.classList.toggle('is-novel', Boolean(novel));
     badge.root.classList.toggle('is-history', Boolean(history));
     badge.typeEl.textContent = typeText;
     badge.typeEl.hidden = !typeText;
@@ -2635,7 +2885,12 @@
       return;
     }
     if (state.pickerHoverKind === 'novel') {
-      showPickerBadge({ typeText: u('typeNovel'), statusText: u('pickerNovelUnsupported'), novel: true });
+      const id = state.pickerHoverId;
+      const key = novelReviewKey(id);
+      const inList = Boolean(id && state.reviewItems.some((item) => String(item.id) === key));
+      const downloadedBefore = Boolean(id && !inList && artworkInHistory(key));
+      const statusText = inList ? u('pickerInList') : downloadedBefore ? u('pickerDownloadedBefore') : u('pickerClickAdd');
+      showPickerBadge({ typeText: u('typeNovel'), statusText, inList, history: downloadedBefore });
       positionPickerBadge(anchor);
       return;
     }
@@ -2869,6 +3124,16 @@
       seen.add(anchor);
       positionPickerMark(anchor, target, rect);
     }
+    for (const anchor of document.querySelectorAll('a[href*="/novel/"]')) {
+      const id = novelIdFromUrl(anchor.href);
+      if (!id || !ids.has(novelReviewKey(id))) continue;
+      const target = pickerThumbnailTarget(anchor);
+      if (!target || !target.isConnected) continue;
+      const rect = target.getBoundingClientRect();
+      if (!pickerRectVisible(rect)) continue;
+      seen.add(anchor);
+      positionPickerMark(anchor, target, rect);
+    }
     for (const anchor of Array.from(state.pickerMarks.keys())) {
       if (!anchor.isConnected || !seen.has(anchor)) removePickerMark(anchor);
     }
@@ -3010,6 +3275,34 @@
     }
   }
 
+  async function togglePickedNovel(id) {
+    if (!id) return;
+    const key = novelReviewKey(id);
+    if (state.pickerReading.has(key)) return;
+    if (state.pickerHoverKind === 'novel' && state.pickerHoverId === String(id)) clearPickerHoverTimer();
+    const existing = state.reviewItems.filter((item) => item.type === 'novel' && String(item.id) === key);
+    if (existing.length) {
+      const locked = existing.filter((item) => item.status === 'queued' || item.status === 'downloading');
+      if (locked.length) {
+        log(t('logPickerNovelCancelLocked', { id }), 'warning');
+        return;
+      }
+      for (const item of existing) removeReviewItem(item, { deferRender: true, silent: true });
+      log(t('logPickerNovelRemoved', { id }), 'info');
+      refreshPickerArtwork(id);
+      uiRefreshFromState();
+      return;
+    }
+    state.pickerReading.add(key);
+    try {
+      await readNovelAndEnqueue(id);
+      refreshPickerArtwork(id);
+      if (novelIsInReview(id)) log(t('logPickerNovelAdded', { id }), 'info');
+    } finally {
+      state.pickerReading.delete(key);
+    }
+  }
+
   function installArtworkPicker() {
     document.addEventListener('pointerover', event => {
       if (!state.pickerActive) return;
@@ -3042,20 +3335,13 @@
       if ((ui.host && path.includes(ui.host)) || (event.target instanceof Element && event.target.closest('input,button,textarea,select'))) return;
       const picked = pickerAnchorFromTarget(event.target);
       if (!picked) return;
-      if (picked.kind === 'novel') {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-        showPickerHint(picked.anchor, u('typeNovel') + ' · ' + u('pickerNovelUnsupported'));
-        log(u('pickerNovelLog'), 'warning');
-        return;
-      }
-      const id = picked.id || artworkIdFromUrl(picked.anchor.href);
+      const id = picked.id || (picked.kind === 'novel' ? novelIdFromUrl(picked.anchor.href) : artworkIdFromUrl(picked.anchor.href));
       if (!id) return;
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      togglePickedArtwork(id);
+      if (picked.kind === 'novel') togglePickedNovel(id);
+      else togglePickedArtwork(id);
     }, true);
 
     document.addEventListener('contextmenu', event => {
@@ -6805,9 +7091,10 @@ code,
       pickerTypeLoading: '识别中…',
       pickerInList: '已加入 · 点击取消',
       pickerClickAdd: '点击加入',
-      pickerNovelUnsupported: '不支持下载',
       pickerMarkerAdded: '已加入',
-      pickerNovelLog: '小说不支持下载，已忽略本次点击。',
+      logPickerNovelAdded: '已通过鼠标拾取加入小说 {id}。',
+      logPickerNovelRemoved: '已从下载清单取消小说 {id}。',
+      logPickerNovelCancelLocked: '小说 {id} 正在保存，当前无法从清单取消。',
       ratingGeneral: '全年龄',
       orientationLandscape: '横版',
       orientationPortrait: '竖版',
@@ -7066,6 +7353,27 @@ code,
       logIdAddTruncated: '[按 ID 加入] 单次最多加入 {max} 个作品，已截断超出的 {extra} 个。',
       logIdAddProgress: '[按 ID 加入] 正在处理 {current}/{total}：作品 {id}。',
       logIdAddSummary: '[按 ID 加入] 完成：已加入 {added} 个，跳过重复 {duplicate} 个，失败 {failed} 个。',
+      novelDetails: '小说详情',
+      errorNovelLoginRequired: '需要登录 Pixiv 才能读取这篇小说（HTTP {status}）',
+      errorNovelEmptyContent: '小说正文为空，无法保存。',
+      novelTxtTitle: '标题',
+      novelTxtAuthor: '作者',
+      novelTxtId: '作品 ID',
+      novelTxtTags: '标签',
+      novelTxtDate: '发布日期',
+      novelWords: '{n} 字',
+      previewModeNovel: '小说封面',
+      previewAltNovel: '{title} 的封面',
+      previewMetaNovel: '{artist} · #{id}',
+      logNovelReadDone: '小说 {id} 信息读取完成。',
+      novelReadFailed: '读取小说 {id} 失败：{reason}',
+      logNovelEnqueued: '已将 {added} 篇小说加入审核清单。',
+      logNovelFetchStart: '[下载] 开始读取小说正文：{name}；当前并发 {active}/{max}。',
+      logNovelFetched: '[下载] 小说正文读取完成：{kb} KB。',
+      logNovelBookmarked: '[收藏] 已自动收藏小说：{id}（{privacy}）',
+      directDownloadTitleReadyNovel: '立即保存当前小说为 TXT（无需先加入清单）',
+      logNovelDirectStart: '[直接下载] 小说 {id}：开始保存 TXT。',
+      logNovelSaveStarted: '[保存] 已启动 {count} 篇小说的 TXT 保存。',
     },
     'zh-TW': {
       hideDownloader: '隱藏下載器',
@@ -7217,9 +7525,10 @@ code,
       pickerTypeLoading: '識別中…',
       pickerInList: '已加入 · 點擊取消',
       pickerClickAdd: '點擊加入',
-      pickerNovelUnsupported: '不支援下載',
       pickerMarkerAdded: '已加入',
-      pickerNovelLog: '小說不支援下載，已忽略本次點擊。',
+      logPickerNovelAdded: '已透過滑鼠拾取加入小說 {id}。',
+      logPickerNovelRemoved: '已從下載清單取消小說 {id}。',
+      logPickerNovelCancelLocked: '小說 {id} 正在儲存，目前無法從清單取消。',
       ratingGeneral: '全年齡',
       orientationLandscape: '橫版',
       orientationPortrait: '直版',
@@ -7478,6 +7787,27 @@ code,
       logIdAddTruncated: '[依 ID 加入] 單次最多加入 {max} 個作品，已截斷超出的 {extra} 個。',
       logIdAddProgress: '[依 ID 加入] 正在處理 {current}/{total}：作品 {id}。',
       logIdAddSummary: '[依 ID 加入] 完成：已加入 {added} 個，略過重複 {duplicate} 個，失敗 {failed} 個。',
+      novelDetails: '小說詳情',
+      errorNovelLoginRequired: '需要登入 Pixiv 才能讀取這篇小說（HTTP {status}）',
+      errorNovelEmptyContent: '小說正文為空，無法儲存。',
+      novelTxtTitle: '標題',
+      novelTxtAuthor: '作者',
+      novelTxtId: '作品 ID',
+      novelTxtTags: '標籤',
+      novelTxtDate: '發布日期',
+      novelWords: '{n} 字',
+      previewModeNovel: '小說封面',
+      previewAltNovel: '{title} 的封面',
+      previewMetaNovel: '{artist} · #{id}',
+      logNovelReadDone: '小說 {id} 資訊讀取完成。',
+      novelReadFailed: '讀取小說 {id} 失敗：{reason}',
+      logNovelEnqueued: '已將 {added} 篇小說加入審核清單。',
+      logNovelFetchStart: '[下載] 開始讀取小說正文：{name}；目前並行 {active}/{max}。',
+      logNovelFetched: '[下載] 小說正文讀取完成：{kb} KB。',
+      logNovelBookmarked: '[收藏] 已自動收藏小說：{id}（{privacy}）',
+      directDownloadTitleReadyNovel: '立即儲存目前小說為 TXT（無需先加入清單）',
+      logNovelDirectStart: '[直接下載] 小說 {id}：開始儲存 TXT。',
+      logNovelSaveStarted: '[儲存] 已開始儲存 {count} 篇小說的 TXT。',
     },
     'ja': {
       hideDownloader: 'ダウンローダーを隠す',
@@ -7629,9 +7959,10 @@ code,
       pickerTypeLoading: '判別中…',
       pickerInList: '追加済み · クリックで解除',
       pickerClickAdd: 'クリックで追加',
-      pickerNovelUnsupported: 'ダウンロード非対応',
       pickerMarkerAdded: '追加済み',
-      pickerNovelLog: '小説はダウンロードに対応していないため、クリックを無視しました。',
+      logPickerNovelAdded: 'マウスピッカーで小説 {id} を追加しました。',
+      logPickerNovelRemoved: 'ダウンロードリストから小説 {id} を削除しました。',
+      logPickerNovelCancelLocked: '小説 {id} は保存中のため、リストから削除できません。',
       ratingGeneral: '全年齢',
       orientationLandscape: '横向き',
       orientationPortrait: '縦向き',
@@ -7890,6 +8221,27 @@ code,
       logIdAddTruncated: '[ID で追加] 1 回に追加できるのは最大 {max} 件です。超過した {extra} 件は切り捨てました。',
       logIdAddProgress: '[ID で追加] 処理中 {current}/{total}：作品 {id}。',
       logIdAddSummary: '[ID で追加] 完了：追加 {added} 件、重複をスキップ {duplicate} 件、失敗 {failed} 件。',
+      novelDetails: '小説の詳細',
+      errorNovelLoginRequired: 'この小説を読み込むには Pixiv にログインしてください（HTTP {status}）',
+      errorNovelEmptyContent: '小説の本文が空のため保存できません。',
+      novelTxtTitle: 'タイトル',
+      novelTxtAuthor: '作者',
+      novelTxtId: '作品 ID',
+      novelTxtTags: 'タグ',
+      novelTxtDate: '投稿日',
+      novelWords: '{n} 文字',
+      previewModeNovel: '小説の表紙',
+      previewAltNovel: '{title} の表紙',
+      previewMetaNovel: '{artist} · #{id}',
+      logNovelReadDone: '小説 {id} の情報を読み込みました。',
+      novelReadFailed: '小説 {id} の読み込みに失敗しました：{reason}',
+      logNovelEnqueued: '{added} 件の小説を確認リストに追加しました。',
+      logNovelFetchStart: '[ダウンロード] 小説の本文を読み込みます：{name}；現在の並列数 {active}/{max}。',
+      logNovelFetched: '[ダウンロード] 小説の本文を読み込みました：{kb} KB。',
+      logNovelBookmarked: '[ブックマーク] 小説を自動でブックマークしました：{id}（{privacy}）',
+      directDownloadTitleReadyNovel: '現在の小説を TXT としてすぐに保存します（リストに追加不要）',
+      logNovelDirectStart: '[直接ダウンロード] 小説 {id}：TXT の保存を開始します。',
+      logNovelSaveStarted: '[保存] {count} 件の小説の TXT 保存を開始しました。',
     },
     'en': {
       hideDownloader: 'Hide downloader',
@@ -8041,9 +8393,10 @@ code,
       pickerTypeLoading: 'Detecting…',
       pickerInList: 'Added · click to remove',
       pickerClickAdd: 'Click to add',
-      pickerNovelUnsupported: 'Downloads not supported',
       pickerMarkerAdded: 'Added',
-      pickerNovelLog: 'Novels cannot be downloaded; click ignored.',
+      logPickerNovelAdded: 'Added novel {id} via mouse picker.',
+      logPickerNovelRemoved: 'Removed novel {id} from the download list.',
+      logPickerNovelCancelLocked: 'Novel {id} is saving and cannot be removed from the list.',
       ratingGeneral: 'General audience',
       orientationLandscape: 'Landscape',
       orientationPortrait: 'Portrait',
@@ -8302,6 +8655,27 @@ code,
       logIdAddTruncated: '[Add by IDs] Up to {max} artworks per batch; truncated {extra} extra.',
       logIdAddProgress: '[Add by IDs] Processing {current}/{total}: artwork {id}.',
       logIdAddSummary: '[Add by IDs] Done: added {added}, skipped duplicates {duplicate}, failed {failed}.',
+      novelDetails: 'novel details',
+      errorNovelLoginRequired: 'Sign in to Pixiv to read this novel (HTTP {status})',
+      errorNovelEmptyContent: 'The novel body is empty and cannot be saved.',
+      novelTxtTitle: 'Title',
+      novelTxtAuthor: 'Author',
+      novelTxtId: 'Work ID',
+      novelTxtTags: 'Tags',
+      novelTxtDate: 'Published',
+      novelWords: '{n} chars',
+      previewModeNovel: 'Novel cover',
+      previewAltNovel: 'Cover for {title}',
+      previewMetaNovel: '{artist} · #{id}',
+      logNovelReadDone: 'Novel {id} loaded.',
+      novelReadFailed: 'Failed to load novel {id}: {reason}',
+      logNovelEnqueued: 'Added {added} novel(s) to the review list.',
+      logNovelFetchStart: '[Download] Fetching novel text: {name}; concurrency {active}/{max}.',
+      logNovelFetched: '[Download] Novel text fetched: {kb} KB.',
+      logNovelBookmarked: '[Bookmark] Auto-bookmarked novel: {id} ({privacy})',
+      directDownloadTitleReadyNovel: 'Save the current novel as TXT right away (no need to add it first)',
+      logNovelDirectStart: '[Direct download] Novel {id}: saving TXT.',
+      logNovelSaveStarted: '[Save] Started saving {count} novel(s) as TXT.',
     },
   };
 
@@ -8481,7 +8855,7 @@ code,
       ['tags', u('scopeTags')], ['filename', u('scopeFilename')],
     ]);
     const types = uiCheckboxOptions('types', [
-      ['illustration', u('typeIllustration')], ['manga', u('typeManga')], ['ugoira', u('typeUgoira')],
+      ['illustration', u('typeIllustration')], ['manga', u('typeManga')], ['ugoira', u('typeUgoira')], ['novel', u('typeNovel')],
     ]);
     const ratings = uiCheckboxOptions('contentRatings', [
       [0, u('ratingGeneral')], [1, 'R-18'], [2, 'R-18G'],
@@ -9354,9 +9728,10 @@ code,
 
   function uiSyncDirectButton() {
     if (!ui.directBtn) return;
-    const ready = Boolean(artworkIdFromUrl(location.href));
+    const novelId = novelIdFromUrl(location.href);
+    const ready = Boolean(novelId || artworkIdFromUrl(location.href));
     uiSetDisabled(ui.directBtn, !ready);
-    const tip = ready ? u('directDownloadTitleReady') : u('directDownloadTitleDisabled');
+    const tip = ready ? u(novelId ? 'directDownloadTitleReadyNovel' : 'directDownloadTitleReady') : u('directDownloadTitleDisabled');
     if (ui.directBtn.title !== tip) ui.directBtn.title = tip;
     uiSetAttr(ui.directBtn, 'aria-label', ready ? u('directDownloadCurrent') : tip);
   }
@@ -9651,7 +10026,7 @@ code,
     const names = [];
     if (String(filters.keywords || '').trim()) names.push(u('filterGroupKeyword'));
     if (!sameList(filters.scopes, ['title', 'artist', 'id', 'tags', 'filename'])) names.push(u('filterGroupScope'));
-    if (!sameList(filters.types, ['illustration', 'manga', 'ugoira'])) names.push(u('filterGroupType'));
+    if (!sameList(filters.types, REVIEW_TYPE_VALUES)) names.push(u('filterGroupType'));
     if (!sameList(filters.contentRatings, [0, 1, 2])) names.push(u('filterGroupRating'));
     if (!sameList(filters.orientations, ['landscape', 'portrait', 'square'])) names.push(u('filterGroupOrientation'));
     if (['minWidth', 'maxWidth', 'minHeight', 'maxHeight'].some((key) => filters[key] !== '' && filters[key] != null)) names.push(u('filterGroupSize'));
@@ -9704,6 +10079,18 @@ code,
     return actions.join('');
   }
 
+  function uiItemFacts(item) {
+    if (item && item.type === 'novel') {
+      const count = novelWordCount(item);
+      return count > 0 ? `${u('typeNovel')} · ${u('novelWords', { n: count })}` : u('typeNovel');
+    }
+    const dims = item.width > 0 && item.height > 0
+      ? `${item.width} × ${item.height} px`
+      : u('dimsPending');
+    const size = Number(item.originalSize) > 0 ? formatFileSize(item.originalSize) : u('sizePending');
+    return `${dims} · ${size}`;
+  }
+
   function uiCardSignature(item) {
     return [
       item.selected ? 1 : 0, item.status || '', item.progressLoaded || 0, item.progressTotal || 0,
@@ -9712,6 +10099,7 @@ code,
       item.originalSize || 0, item.bookmarkError || '', item.title || '', item.artist || '',
       item.id || '', item.page || 0, item.pageCount || 0, item.contentRating ?? '',
       item.previewUrl || item.url || '', item.downloadedBefore ? 1 : 0, state.language,
+      item.type || '', item.characterCount ?? '', item.wordCount ?? '',
     ].join('\u0001');
   }
 
@@ -9719,11 +10107,7 @@ code,
     const locked = isLocked(item);
     const status = uiItemStatus(item);
     const selected = Boolean(item.selected);
-    const dims = item.width > 0 && item.height > 0
-      ? `${item.width} × ${item.height} px`
-      : u('dimsPending');
-    const size = Number(item.originalSize) > 0 ? formatFileSize(item.originalSize) : u('sizePending');
-    const facts = `${dims} · ${size}`;
+    const facts = uiItemFacts(item);
     let rating = '';
     if (item.contentRating === 1) rating = '<span class="rating-badge">R-18</span>';
     if (item.contentRating === 2) rating = '<span class="rating-badge is-r18g">R-18G</span>';
@@ -9759,7 +10143,7 @@ code,
         </div>
         <div class="card-caption">
           <h3 class="card-title" title="${uiEsc(item.title)}">${uiEsc(item.title)}</h3>
-          <div class="card-meta"><span class="card-author" title="${uiEsc(item.artist)}">${uiEsc(item.artist || u('unknownArtist'))}</span><span class="card-id">#${uiEsc(item.id)} · ${item.page}/${item.pageCount}</span></div>
+          <div class="card-meta"><span class="card-author" title="${uiEsc(item.artist)}">${uiEsc(item.artist || u('unknownArtist'))}</span><span class="card-id">#${uiEsc(itemDisplayId(item))} · ${item.page}/${item.pageCount}</span></div>
           <div class="card-statusline">
             <span class="card-status ${status.cls}" title="${uiEsc(item.lastError || status.text)}" aria-label="${uiEsc(status.text)}">${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}</span>
             ${historyBadge}
@@ -9943,11 +10327,9 @@ code,
     uiSetAttr(refs.title, 'title', title);
     uiSetText(refs.author, artist || u('unknownArtist'));
     uiSetAttr(refs.author, 'title', artist);
-    uiSetText(refs.cardId, `#${item.id} · ${item.page}/${item.pageCount}`);
+    uiSetText(refs.cardId, `#${itemDisplayId(item)} · ${item.page}/${item.pageCount}`);
 
-    const dims = item.width > 0 && item.height > 0 ? `${item.width} × ${item.height} px` : u('dimsPending');
-    const size = Number(item.originalSize) > 0 ? formatFileSize(item.originalSize) : u('sizePending');
-    const facts = `${dims} · ${size}`;
+    const facts = uiItemFacts(item);
     uiSetText(refs.facts, facts);
     uiSetAttr(refs.facts, 'title', facts);
 
@@ -10574,7 +10956,7 @@ code,
   function uiDefaultAdvancedFilters() {
     return {
       keywordMode: 'all', keywords: '', scopes: ['title', 'artist', 'id', 'tags', 'filename'],
-      types: ['illustration', 'manga', 'ugoira'], contentRatings: [0, 1, 2],
+      types: REVIEW_TYPE_VALUES.slice(), contentRatings: [0, 1, 2],
       minWidth: '', maxWidth: '', minHeight: '', maxHeight: '',
       orientations: ['landscape', 'portrait', 'square'],
       minBookmarks: '', maxBookmarks: '', aiFilter: 'all', startDate: '', endDate: '',
@@ -10715,6 +11097,11 @@ code,
   function uiApplyPreviewMode(mode, item) {
     const title = item ? item.title : '';
     ui.previewDisplayedMode = mode;
+    if (item && item.type === 'novel') {
+      ui.previewMode.innerHTML = `${uiIcon('image')}${uiEsc(u('previewModeNovel'))}`;
+      ui.previewImage.alt = u('previewAltNovel', { title });
+      return;
+    }
     if (mode === 'cached') {
       ui.previewMode.innerHTML = `${uiIcon('image')}${uiEsc(u('previewModeCached'))}`;
       ui.previewImage.alt = u('previewAltOriginal', { title });
@@ -10770,7 +11157,14 @@ code,
     };
   }
 
+  function uiPreviewIsNovel() {
+    if (!ui.previewItemId) return false;
+    const item = uiItemByKey(ui.previewItemId);
+    return Boolean(item && item.type === 'novel');
+  }
+
   function uiPreviewMaxScale() {
+    if (uiPreviewIsNovel()) return 1;
     const img = ui.previewImage;
     if (!img || !img.naturalWidth) return 1;
     const zoom = ui.previewZoom;
@@ -10823,6 +11217,7 @@ code,
 
   function uiTogglePreviewZoom() {
     if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewItemId) return false;
+    if (uiPreviewIsNovel()) return false;
     const img = ui.previewImage;
     const canvas = ui.previewCanvas;
     const zoom = ui.previewZoom;
@@ -10855,6 +11250,7 @@ code,
 
   function uiHandlePreviewWheel(event) {
     if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewItemId) return;
+    if (uiPreviewIsNovel()) { event.preventDefault(); return; }
     const target = event.target;
     if (target instanceof Element && target.closest('.preview-nav')) return;
     if (!event.deltaY) return;
@@ -10889,6 +11285,7 @@ code,
 
   function uiHandlePreviewPointerDown(event) {
     if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewItemId) return;
+    if (uiPreviewIsNovel()) return;
     const target = event.target;
     if (target instanceof Element && target.closest('.preview-nav')) return;
     const zoom = ui.previewZoom;
@@ -10941,8 +11338,25 @@ code,
     const originalUrl = item.url || '';
     const thumbUrl = item.previewUrl || '';
     const sameItem = ui.previewPopulatedKey === itemKey;
+    const isNovel = item.type === 'novel';
     let source = '';
-    if (item.blob) {
+    if (isNovel) {
+      if (ui.previewObjectUrl) uiReleasePreviewBlob();
+      source = thumbUrl || item.thumbnailUrl || originalUrl || '';
+      const sameSource = sameItem && ui.previewDisplayedMode === 'novel' && ui.previewDisplayedSource === source;
+      if (!sameSource) {
+        ui.previewLoadToken += 1;
+        const token = ui.previewLoadToken;
+        uiClearPreviewPreload();
+        uiClearPreviewImageLoad();
+        if (!sameItem || ui.previewDisplayedSource !== source) uiResetPreviewZoom();
+        ui.previewDisplayedSource = source;
+        uiApplyPreviewMode('novel', item);
+        if (source) uiTrackPreviewImageLoad(token, source);
+        else uiSetPreviewLoading(false);
+      }
+      ui.previewPopulatedKey = itemKey;
+    } else if (item.blob) {
       blobCacheTouch(item);
       if (ui.previewBlobRef !== item.blob || !ui.previewObjectUrl) {
         uiReleasePreviewBlob();
@@ -11052,17 +11466,26 @@ code,
     ui.previewTitle.title = item.filename;
     ui.previewTitleMain.textContent = item.title;
     ui.previewTitleMain.title = item.title;
-    ui.previewMeta.textContent = u('previewMeta', { artist: item.artist || u('unknownArtist'), id: item.id, page: item.page, total: item.pageCount });
-    const dims = item.width > 0 && item.height > 0 ? `${item.width} × ${item.height} px` : u('dimsPending');
-    const size = Number(item.originalSize) > 0 ? formatFileSize(item.originalSize) : u('sizePending');
-    const facts = `${dims} · ${size}`;
+    const displayId = itemDisplayId(item);
+    ui.previewMeta.textContent = isNovel
+      ? u('previewMetaNovel', { artist: item.artist || u('unknownArtist'), id: displayId })
+      : u('previewMeta', { artist: item.artist || u('unknownArtist'), id: displayId, page: item.page, total: item.pageCount });
+    const facts = uiItemFacts(item);
     ui.previewFacts.textContent = facts;
     ui.previewFacts.title = facts;
     const status = uiItemStatus(item);
     ui.previewStatus.className = `preview-status${item.status === 'saved' ? ' is-saved' : item.lastError ? ' is-error' : ''}`;
     ui.previewStatus.innerHTML = `${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}<span>${uiEsc(status.text)}</span>`;
-    ui.previewArtwork.href = `https://www.pixiv.net/artworks/${encodeURIComponent(String(item.id ?? ''))}`;
-    ui.previewExternal.href = originalUrl || thumbUrl || '';
+    ui.previewArtwork.href = isNovel
+      ? novelPageUrl(novelIdFromKey(item.id))
+      : `https://www.pixiv.net/artworks/${encodeURIComponent(String(item.id ?? ''))}`;
+    if (isNovel) {
+      ui.previewExternal.hidden = true;
+      ui.previewExternal.href = '';
+    } else {
+      ui.previewExternal.hidden = false;
+      ui.previewExternal.href = originalUrl || thumbUrl || '';
+    }
   }
 
   function uiPreviewIndex(visible) {
@@ -11551,6 +11974,11 @@ code,
     ui.collectInFlight += 1;
     uiRenderMainActions();
     try {
+      const novelId = novelIdFromUrl(location.href);
+      if (novelId) {
+        await readNovelAndEnqueue(novelId);
+        return;
+      }
       const id = artworkIdFromUrl(location.href);
       if (id) await addCurrentArtwork();
       else await addVisibleWorks();
@@ -11561,6 +11989,19 @@ code,
   }
 
   async function uiDownloadCurrentArtwork() {
+    const novelId = novelIdFromUrl(location.href);
+    if (novelId) {
+      const key = novelReviewKey(novelId);
+      if (!state.reviewItems.some((item) => String(item.id) === key)) await readNovelAndEnqueue(novelId);
+      const items = state.reviewItems.filter((item) => String(item.id) === key && (item.status === 'pending' || item.status === 'saved'));
+      if (!items.length) {
+        log(t('logDirectDownloadEmpty', { id: novelId }), 'warning');
+        return;
+      }
+      log(t('logNovelDirectStart', { id: novelId }), 'info');
+      await manualSavePending(items);
+      return;
+    }
     const id = artworkIdFromUrl(location.href);
     if (!id) {
       log(t('logDirectDownloadNoArtwork'), 'warning');
