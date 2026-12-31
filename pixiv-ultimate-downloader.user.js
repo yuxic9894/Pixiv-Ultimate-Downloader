@@ -79,6 +79,7 @@
   const PANEL_SNAP_RESPONSE = 0.35;
   const PANEL_SNAP_MAX_MS = 1400;
   const PANEL_MAX_RELEASE_VELOCITY = 2500;
+  const BATCH_BOOKMARK_GAP_MS = 300;
   function detectLanguage(){const prefs=Array.isArray(navigator.languages)&&navigator.languages.length?navigator.languages:[navigator.language||'en'];for(const raw of prefs){const tag=String(raw||'').replace(/_/g,'-').toLowerCase();if(tag==='ja'||tag.startsWith('ja-'))return 'ja';if(tag==='zh'||tag.startsWith('zh-')){const p=tag.split('-'),script=p.find(x=>x==='hans'||x==='hant'),region=p.find(x=>['cn','sg','tw','hk','mo'].includes(x));if(script==='hant'||['tw','hk','mo'].includes(region))return 'zh-TW';return 'zh-CN';}if(/^[a-z]{2,3}($|-)/.test(tag))return 'en';}return 'en';}
   let LANGUAGE=detectLanguage();
 
@@ -1321,38 +1322,56 @@
     throw new Error(lastStatus ? t('errorCsrfTokenStatus', { status: lastStatus }) : t('errorCsrfToken'));
   }
 
+  function parseBookmarkTags(value) {
+    const seen = new Set();
+    const tags = [];
+    for (const raw of String(value ?? '').split(/[\s,，、]+/)) {
+      const tag = raw.trim();
+      if (!tag || seen.has(tag)) continue;
+      seen.add(tag);
+      tags.push(tag);
+    }
+    return tags;
+  }
+
+  async function sendBookmarkRequest(target, { restrict = state.bookmarkPrivate, tags = [] } = {}) {
+    const novel = isNovelTask(target);
+    const token = await getPixivCsrfToken();
+    if (!token) throw new Error(t('errorCsrfEmpty'));
+    const requestPath = novel ? '/ajax/novels/bookmarks/add' : '/ajax/illusts/bookmarks/add';
+    const requestBody = novel
+      ? { comment: '', novel_id: novelIdFromKey(target.id), restrict: restrict ? 1 : 0, tags }
+      : { comment: '', illust_id: target.id, restrict: restrict ? 1 : 0, tags };
+    const data = await fetchWithAbortTimeout(FETCH_TIMEOUT_MS, async (signal) => {
+      likeHookSuppressDepth += 1;
+      let responsePromise;
+      try {
+        responsePromise = fetch(requestPath, {
+          method: 'POST', credentials: 'same-origin',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json; charset=utf-8', 'x-csrf-token': token },
+          body: JSON.stringify(requestBody),
+          signal,
+        });
+      } finally {
+        likeHookSuppressDepth -= 1;
+      }
+      const response = await responsePromise;
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        throw new Error(t('errorBookmarkHttp', { status: response.status, detail: detail ? t('errorColonDetail', { detail: detail.slice(0, 180) }) : '' }));
+      }
+      return response.json();
+    });
+    if (data.error || data.body?.error) throw new Error(data.message || data.body?.message || t('errorBookmarkRejected'));
+    return data;
+  }
+
   async function bookmarkArtwork(task) {
     if (!state.autoBookmark || task.alreadyBookmarked || state.bookmarked.has(task.id)) return;
     if (state.bookmarkPromises.has(task.id)) return state.bookmarkPromises.get(task.id);
     const novel = isNovelTask(task);
     const promise = (async () => {
-      const token = await getPixivCsrfToken();
-      if (!token) throw new Error(t('errorCsrfEmpty'));
-      const requestPath = novel ? '/ajax/novels/bookmarks/add' : '/ajax/illusts/bookmarks/add';
-      const requestBody = novel
-        ? { comment: '', novel_id: novelIdFromKey(task.id), restrict: state.bookmarkPrivate ? 1 : 0, tags: [] }
-        : { illust_id: task.id, restrict: state.bookmarkPrivate ? 1 : 0, comment: '', tags: [] };
-      const data = await fetchWithAbortTimeout(FETCH_TIMEOUT_MS, async (signal) => {
-        likeHookSuppressDepth += 1;
-        let responsePromise;
-        try {
-          responsePromise = fetch(requestPath, {
-            method: 'POST', credentials: 'same-origin',
-            headers: { Accept: 'application/json', 'Content-Type': 'application/json; charset=utf-8', 'x-csrf-token': token },
-            body: JSON.stringify(requestBody),
-            signal,
-          });
-        } finally {
-          likeHookSuppressDepth -= 1;
-        }
-        const response = await responsePromise;
-        if (!response.ok) {
-          const detail = await response.text().catch(() => '');
-          throw new Error(t('errorBookmarkHttp', { status: response.status, detail: detail ? t('errorColonDetail', { detail: detail.slice(0, 180) }) : '' }));
-        }
-        return response.json();
-      });
-      if (data.error || data.body?.error) throw new Error(data.message || data.body?.message || t('errorBookmarkRejected'));
+      await sendBookmarkRequest(task, { restrict: state.bookmarkPrivate, tags: [] });
       state.bookmarked.add(task.id);
       const privacy = state.bookmarkPrivate ? t('privacyPrivateShort') : t('privacyPublicShort');
       if (novel) log(t('logNovelBookmarked', { id: novelIdFromKey(task.id), privacy }), 'success');
@@ -5064,9 +5083,179 @@ code,
   transform: scale(0.97);
 }
 
+/* Batch bookmark dialog */
+
+.bookmark-overlay {
+  z-index: 36;
+}
+
+.bookmark-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(460px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-window);
+  background: color-mix(in srgb, var(--bg-window) 88%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  color: var(--text);
+  box-shadow: var(--shadow-dialog);
+  outline: none;
+}
+
+.bookmark-header {
+  padding: 16px 20px 0;
+}
+
+.bookmark-header h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 24px;
+  letter-spacing: -0.018em;
+}
+
+.bookmark-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 20px 0;
+}
+
+.bookmark-desc {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.bookmark-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bookmark-label {
+  padding: 0;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 17px;
+}
+
+.bookmark-tags-input {
+  height: 34px;
+  font-size: 12px;
+}
+
+.bookmark-privacy-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bookmark-privacy-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-window);
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 17px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.bookmark-privacy-option:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.bookmark-privacy-option:has(.input-check:checked) {
+  border-color: var(--accent-soft-border);
+  background: var(--accent-soft);
+}
+
+.bookmark-privacy-option:has(.input-check:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.bookmark-privacy-option .input-check {
+  border-radius: 50%;
+}
+
+.bookmark-privacy-option .input-check:checked {
+  background-image: radial-gradient(circle, var(--on-accent) 0 3px, transparent 3.2px);
+}
+
+.bookmark-privacy-option .input-check:focus-visible {
+  outline: none;
+}
+
+.bookmark-privacy-option:has(.input-check:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.bookmark-progress {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bookmark-progress .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+.bookmark-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 16px 20px 18px;
+}
+
+.bookmark-dialog .btn {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease-out;
+}
+
+.bookmark-dialog .btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-contrast: more) {
+  .bookmark-privacy-option {
+    border-color: var(--border-strong);
+  }
+}
+
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .settings-dialog,
-  .id-dialog {
+  .id-dialog,
+  .bookmark-dialog {
     background: var(--bg-window);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -6430,6 +6619,14 @@ code,
   margin-top: 1px;
 }
 
+.manager-footer-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.manager-footer .bookmark-manager,
 .manager-footer .save-manager {
   flex: none;
   min-width: 152px;
@@ -6922,8 +7119,15 @@ code,
     flex-basis: 100%;
   }
 
-  .manager-footer .save-manager {
+  .manager-footer-actions {
     width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .manager-footer .bookmark-manager,
+  .manager-footer .save-manager {
+    flex: 1 1 140px;
+    min-width: 0;
   }
 }
 
@@ -7024,8 +7228,21 @@ code,
   .manager-dialog,
   .preview-dialog,
   .settings-dialog,
-  .id-dialog {
+  .id-dialog,
+  .bookmark-dialog {
     border-radius: 11px;
+  }
+
+  .bookmark-header {
+    padding: 14px 16px 0;
+  }
+
+  .bookmark-body {
+    padding: 8px 16px 0;
+  }
+
+  .bookmark-actions {
+    padding: 14px 16px 16px;
   }
 
   .settings-header {
@@ -7048,6 +7265,7 @@ code,
     padding: 16px 16px 20px;
   }
 
+  .manager-footer .bookmark-manager,
   .manager-footer .save-manager {
     min-width: 0;
   }
@@ -7175,6 +7393,20 @@ code,
       saveSelected: '保存所选图片（{n}）',
       saveTipReady: '保存所有已勾选的记录，包括其他筛选中的已选项',
       saveTipEmpty: '先勾选要保存的图片',
+      bookmarkSelected: '收藏所选 ({n})',
+      bookmarkSelectedTipReady: '将所选作品批量收藏到 Pixiv，可添加标签并选择公开或私密',
+      bookmarkSelectedTipEmpty: '没有可收藏的所选作品',
+      bookmarkDialogTitle: '批量收藏',
+      bookmarkDialogDesc: '将收藏 {n} 个所选作品（已收藏的会跳过）。',
+      bookmarkTagsLabel: '标签（可选）',
+      bookmarkTagsPlaceholder: '例如：tag1, tag2',
+      bookmarkTagsHelp: '用逗号或空格分隔，重复项与空项会自动去除。',
+      bookmarkPrivacyLabel: '收藏可见性',
+      bookmarkPrivateOption: '私密收藏（推荐）',
+      bookmarkPublicOption: '公开收藏',
+      bookmarkConfirm: '收藏',
+      bookmarkProgress: '收藏中 {i}/{n}',
+      logBatchBookmarkSummary: '[批量收藏] 完成：已收藏 {bookmarked}，跳过 {skipped}，失败 {failed}',
       readingItems: '正在读取当前页面已加载的作品…',
       taskQueue: '任务队列',
       phaseIdle: '空闲',
@@ -7621,6 +7853,20 @@ code,
       saveSelected: '儲存所選圖片（{n}）',
       saveTipReady: '儲存所有已勾選的記錄，包括其他篩選中的已選項',
       saveTipEmpty: '先勾選要儲存的圖片',
+      bookmarkSelected: '收藏所選 ({n})',
+      bookmarkSelectedTipReady: '將所選作品批次收藏到 Pixiv，可加入標籤並選擇公開或私密',
+      bookmarkSelectedTipEmpty: '沒有可收藏的所選作品',
+      bookmarkDialogTitle: '批次收藏',
+      bookmarkDialogDesc: '將收藏 {n} 個所選作品（已收藏的會略過）。',
+      bookmarkTagsLabel: '標籤（選填）',
+      bookmarkTagsPlaceholder: '例如：tag1, tag2',
+      bookmarkTagsHelp: '以逗號或空格分隔，重複與空白項目會自動去除。',
+      bookmarkPrivacyLabel: '收藏可見性',
+      bookmarkPrivateOption: '私密收藏（推薦）',
+      bookmarkPublicOption: '公開收藏',
+      bookmarkConfirm: '收藏',
+      bookmarkProgress: '收藏中 {i}/{n}',
+      logBatchBookmarkSummary: '[批次收藏] 完成：已收藏 {bookmarked}，略過 {skipped}，失敗 {failed}',
       readingItems: '正在讀取目前頁面已載入的作品…',
       taskQueue: '任務佇列',
       phaseIdle: '閒置',
@@ -8067,6 +8313,20 @@ code,
       saveSelected: '選択した画像を保存（{n}）',
       saveTipReady: '他のフィルターで選択した項目も含め、チェック済みをすべて保存',
       saveTipEmpty: '先に保存する画像を選択してください',
+      bookmarkSelected: '選択をブックマーク ({n})',
+      bookmarkSelectedTipReady: '選択した作品をまとめて Pixiv にブックマークします。タグの追加や公開・非公開の選択ができます',
+      bookmarkSelectedTipEmpty: 'ブックマークできる選択作品がありません',
+      bookmarkDialogTitle: '一括ブックマーク',
+      bookmarkDialogDesc: '選択した {n} 件の作品をブックマークします（ブックマーク済みはスキップ）。',
+      bookmarkTagsLabel: 'タグ（任意）',
+      bookmarkTagsPlaceholder: '例：tag1, tag2',
+      bookmarkTagsHelp: 'カンマまたは空白で区切ります。重複と空の項目は自動的に除去されます。',
+      bookmarkPrivacyLabel: '公開範囲',
+      bookmarkPrivateOption: '非公開ブックマーク（推奨）',
+      bookmarkPublicOption: '公開ブックマーク',
+      bookmarkConfirm: 'ブックマーク',
+      bookmarkProgress: 'ブックマーク中 {i}/{n}',
+      logBatchBookmarkSummary: '[一括ブックマーク] 完了：ブックマーク {bookmarked}、スキップ {skipped}、失敗 {failed}',
       readingItems: '現在のページに読み込まれた作品を取得中…',
       taskQueue: 'タスクキュー',
       phaseIdle: '待機なし',
@@ -8513,6 +8773,20 @@ code,
       saveSelected: 'Save selected images ({n})',
       saveTipReady: 'Save every selected record, including selections outside the current filter',
       saveTipEmpty: 'Select at least one image to save',
+      bookmarkSelected: 'Bookmark selected ({n})',
+      bookmarkSelectedTipReady: 'Bookmark the selected works on Pixiv with optional tags and public or private visibility',
+      bookmarkSelectedTipEmpty: 'No selected works can be bookmarked',
+      bookmarkDialogTitle: 'Bookmark selected works',
+      bookmarkDialogDesc: 'Bookmark {n} selected works (already-bookmarked works are skipped).',
+      bookmarkTagsLabel: 'Tags (optional)',
+      bookmarkTagsPlaceholder: 'e.g. tag1, tag2',
+      bookmarkTagsHelp: 'Separate tags with commas or spaces; duplicates and empty entries are removed.',
+      bookmarkPrivacyLabel: 'Visibility',
+      bookmarkPrivateOption: 'Private bookmark (recommended)',
+      bookmarkPublicOption: 'Public bookmark',
+      bookmarkConfirm: 'Bookmark',
+      bookmarkProgress: 'Bookmarking {i}/{n}',
+      logBatchBookmarkSummary: '[Batch bookmark] Done: bookmarked {bookmarked}, skipped {skipped}, failed {failed}',
       readingItems: 'Reading works loaded on this page…',
       taskQueue: 'Task queue',
       phaseIdle: 'Idle',
@@ -9037,6 +9311,11 @@ code,
     batchDeleteCount: null,
     saveBtnLabel: null,
     saveManagerBtnLabel: null,
+    bookmarkReturnFocus: null,
+    bookmarkTargets: [],
+    batchBookmarkRunning: false,
+    bookmarkSelectedLabel: null,
+    bookmarkConfirmLabel: null,
     inputTimers: {},
   };
 
@@ -9108,6 +9387,7 @@ code,
     const settingsOpen = Boolean(ui.settingsOverlay && !ui.settingsOverlay.hidden);
     const idOpen = Boolean(ui.idOverlay && !ui.idOverlay.hidden);
     const managerOpen = Boolean(ui.managerOverlay && !ui.managerOverlay.hidden);
+    const bookmarkOpen = Boolean(ui.bookmarkOverlay && !ui.bookmarkOverlay.hidden);
     const previewOpen = Boolean(ui.previewOverlay && !ui.previewOverlay.hidden);
     const confirmOpen = Boolean(ui.confirmOverlay && !ui.confirmOverlay.hidden);
     return {
@@ -9126,6 +9406,11 @@ code,
         scrollTop: ui.gridViewport ? ui.gridViewport.scrollTop : 0,
         scrollLeft: ui.gridViewport ? ui.gridViewport.scrollLeft : 0,
         returnSelector: uiFocusDescriptor(ui.managerReturnFocus),
+      } : null,
+      bookmark: bookmarkOpen ? {
+        tags: ui.bookmarkTagsInput ? ui.bookmarkTagsInput.value : '',
+        restrict: Boolean(ui.bookmarkPrivateRadio && ui.bookmarkPrivateRadio.checked),
+        returnSelector: uiFocusDescriptor(ui.bookmarkReturnFocus),
       } : null,
       preview: previewOpen && ui.previewItemId ? {
         itemKey: ui.previewItemId,
@@ -9202,7 +9487,7 @@ code,
     ui.settingsOpen = false;
     ui.panel.hidden = ui.panelHidden;
     ui.launcher.hidden = !ui.panelHidden;
-    for (const overlay of [ui.settingsOverlay, ui.idOverlay, ui.managerOverlay, ui.previewOverlay, ui.confirmOverlay]) {
+    for (const overlay of [ui.settingsOverlay, ui.idOverlay, ui.bookmarkOverlay, ui.managerOverlay, ui.previewOverlay, ui.confirmOverlay]) {
       if (!overlay) continue;
       overlay.hidden = true;
       overlay.inert = true;
@@ -9234,6 +9519,19 @@ code,
     } else {
       ui.managerReturnFocus = null;
     }
+    if (saved.bookmark) {
+      ui.bookmarkOverlay.hidden = false;
+      ui.bookmarkOverlay.inert = false;
+      ui.bookmarkReturnFocus = uiResolveFocusDescriptor(saved.bookmark.returnSelector);
+      if (ui.bookmarkTagsInput) ui.bookmarkTagsInput.value = saved.bookmark.tags || '';
+      if (ui.bookmarkPrivateRadio) ui.bookmarkPrivateRadio.checked = saved.bookmark.restrict === true;
+      if (ui.bookmarkPublicRadio) ui.bookmarkPublicRadio.checked = saved.bookmark.restrict !== true;
+      uiSyncBookmarkDialogCopy();
+      uiSetBatchBookmarkBusy(ui.batchBookmarkRunning);
+      if (ui.managerOverlay && !ui.managerOverlay.hidden) ui.managerOverlay.inert = true;
+    } else {
+      ui.bookmarkReturnFocus = null;
+    }
     if (saved.preview) {
       ui.previewOverlay.hidden = false;
       ui.previewOverlay.inert = false;
@@ -9257,7 +9555,7 @@ code,
       ui.confirmItems = [];
       ui.confirmReturnFocus = null;
     }
-    uiSetBackgroundInert(Boolean(saved.settings || saved.id || saved.manager || saved.preview || saved.confirm));
+    uiSetBackgroundInert(Boolean(saved.settings || saved.id || saved.manager || saved.bookmark || saved.preview || saved.confirm));
     uiSyncControls();
     uiSyncSettingsTab();
     uiRenderLogHistory();
@@ -9282,6 +9580,7 @@ code,
     else if (saved.preview) uiFocus(ui.previewDialog);
     else if (saved.id) uiFocus(ui.idTextarea);
     else if (saved.settings) uiFocus(ui.settingsDialog);
+    else if (saved.bookmark) uiFocus(ui.bookmarkTagsInput || ui.bookmarkDialog);
     else if (saved.manager) uiFocus(ui.managerDialog);
     applyTheme();
   }
@@ -9588,6 +9887,40 @@ code,
         </section>
       </div>
 
+      <div class="overlay bookmark-overlay" id="ui-bookmark-overlay" hidden>
+        <section class="bookmark-dialog" id="ui-bookmark-dialog" role="dialog" aria-modal="true" aria-labelledby="ui-bookmark-title" aria-describedby="ui-bookmark-desc" tabindex="-1">
+          <header class="bookmark-header">
+            <h2 id="ui-bookmark-title">${uiEsc(u('bookmarkDialogTitle'))}</h2>
+          </header>
+          <div class="bookmark-body">
+            <p class="bookmark-desc" id="ui-bookmark-desc"></p>
+            <div class="bookmark-field">
+              <label class="bookmark-label" for="ui-bookmark-tags">${uiEsc(u('bookmarkTagsLabel'))}</label>
+              <input class="text-input bookmark-tags-input" id="ui-bookmark-tags" type="text" autocomplete="off" spellcheck="false" placeholder="${uiEsc(u('bookmarkTagsPlaceholder'))}" aria-describedby="ui-bookmark-tags-help">
+              <p class="helper" id="ui-bookmark-tags-help">${uiEsc(u('bookmarkTagsHelp'))}</p>
+            </div>
+            <fieldset class="bookmark-field">
+              <legend class="bookmark-label">${uiEsc(u('bookmarkPrivacyLabel'))}</legend>
+              <div class="bookmark-privacy-options">
+                <label class="bookmark-privacy-option">
+                  <input class="input-check" type="radio" name="pud-bookmark-privacy" id="ui-bookmark-private" value="private">
+                  <span>${uiEsc(u('bookmarkPrivateOption'))}</span>
+                </label>
+                <label class="bookmark-privacy-option">
+                  <input class="input-check" type="radio" name="pud-bookmark-privacy" id="ui-bookmark-public" value="public">
+                  <span>${uiEsc(u('bookmarkPublicOption'))}</span>
+                </label>
+              </div>
+            </fieldset>
+            <div class="bookmark-progress" id="ui-bookmark-progress" role="status" aria-live="polite" hidden>${uiIcon('loader', 'is-spinning')}<span id="ui-bookmark-progress-text"></span></div>
+          </div>
+          <footer class="bookmark-actions">
+            <button class="btn btn--secondary btn--md" type="button" data-action="cancel-bookmark-dialog" id="ui-bookmark-cancel-btn">${uiEsc(u('cancel'))}</button>
+            <button class="btn btn--primary btn--md" type="button" data-action="confirm-bookmark-dialog" id="ui-bookmark-confirm-btn">${uiIcon('bookmark')}<span>${uiEsc(u('bookmarkConfirm'))}</span></button>
+          </footer>
+        </section>
+      </div>
+
       <div class="overlay manager-overlay" id="pud-review-modal" hidden>
         <section class="manager-dialog" id="ui-manager-dialog" role="dialog" aria-modal="true" aria-labelledby="ui-manager-title" tabindex="-1">
           <header class="manager-header">
@@ -9721,7 +10054,10 @@ code,
               </div>
               <p class="footer-note">${uiIcon('info')}<span>${uiEsc(u('footerNote'))}</span></p>
             </div>
-            <button class="btn btn--primary save-manager" id="ui-save-manager-btn" type="button" data-action="save">${uiIcon('download')}<span>${uiEsc(u('saveSelected', { n: 0 }))}</span></button>
+            <div class="manager-footer-actions">
+              <button class="btn btn--secondary bookmark-manager" id="ui-bookmark-selected-btn" type="button" data-action="open-bookmark-dialog" aria-haspopup="dialog" aria-controls="ui-bookmark-overlay">${uiIcon('bookmark')}<span>${uiEsc(u('bookmarkSelected', { n: 0 }))}</span></button>
+              <button class="btn btn--primary save-manager" id="ui-save-manager-btn" type="button" data-action="save">${uiIcon('download')}<span>${uiEsc(u('saveSelected', { n: 0 }))}</span></button>
+            </div>
           </footer>
         </section>
       </div>
@@ -9854,6 +10190,17 @@ code,
       totalSelectedCount: get('ui-total-selected-count'),
       hiddenSelectionNote: get('ui-hidden-selection-note'),
       saveManagerBtn: get('ui-save-manager-btn'),
+      bookmarkSelectedBtn: get('ui-bookmark-selected-btn'),
+      bookmarkOverlay: get('ui-bookmark-overlay'),
+      bookmarkDialog: get('ui-bookmark-dialog'),
+      bookmarkDesc: get('ui-bookmark-desc'),
+      bookmarkTagsInput: get('ui-bookmark-tags'),
+      bookmarkPrivateRadio: get('ui-bookmark-private'),
+      bookmarkPublicRadio: get('ui-bookmark-public'),
+      bookmarkProgress: get('ui-bookmark-progress'),
+      bookmarkProgressText: get('ui-bookmark-progress-text'),
+      bookmarkCancel: get('ui-bookmark-cancel-btn'),
+      bookmarkConfirm: get('ui-bookmark-confirm-btn'),
       previewOverlay: get('ui-preview-overlay'),
       previewDialog: get('ui-preview-dialog'),
       previewCanvas: get('ui-preview-canvas'),
@@ -9911,6 +10258,8 @@ code,
     ui.batchDeleteCount = null;
     ui.saveBtnLabel = ui.saveBtn.querySelector('span');
     ui.saveManagerBtnLabel = ui.saveManagerBtn.querySelector('span');
+    ui.bookmarkSelectedLabel = ui.bookmarkSelectedBtn ? ui.bookmarkSelectedBtn.querySelector('span') : null;
+    ui.bookmarkConfirmLabel = ui.bookmarkConfirm ? ui.bookmarkConfirm.querySelector('span') : null;
     Object.assign(state, {
       log: ui.logEntries,
       pickerButton: ui.pickerBtn,
@@ -10208,6 +10557,15 @@ code,
     return state.reviewItems.filter((entry) => (
       entry && entry.selected && (entry.status === 'pending' || entry.status === 'saved')
     ));
+  }
+
+  function isItemBookmarked(item) {
+    if (!item) return false;
+    return Boolean(item.alreadyBookmarked) || state.bookmarked.has(String(item.id));
+  }
+
+  function uiSelectedBookmarkEntries() {
+    return uiSelectedSaveEntries().filter((item) => !isItemBookmarked(item));
   }
 
   function uiSaveSelectedItems() {
@@ -11388,6 +11746,16 @@ code,
     uiSetDisabled(ui.saveManagerBtn, totalSelected === 0);
     const saveManagerTip = totalSelected ? u('saveTipReady') : u('saveTipEmpty');
     if (ui.saveManagerBtn.title !== saveManagerTip) ui.saveManagerBtn.title = saveManagerTip;
+    if (ui.bookmarkSelectedBtn) {
+      const bookmarkable = uiSelectedBookmarkEntries().length;
+      const bookmarkLabel = u('bookmarkSelected', { n: bookmarkable });
+      const bookmarkLabelEl = ui.bookmarkSelectedLabel || (ui.bookmarkSelectedLabel = ui.bookmarkSelectedBtn.querySelector('span'));
+      if (bookmarkLabelEl) uiSetText(bookmarkLabelEl, bookmarkLabel);
+      uiSetDisabled(ui.bookmarkSelectedBtn, bookmarkable === 0 || ui.batchBookmarkRunning);
+      const bookmarkTip = bookmarkable ? u('bookmarkSelectedTipReady') : u('bookmarkSelectedTipEmpty');
+      if (ui.bookmarkSelectedBtn.title !== bookmarkTip) ui.bookmarkSelectedBtn.title = bookmarkTip;
+      uiSetAttr(ui.bookmarkSelectedBtn, 'aria-label', bookmarkLabel);
+    }
 
     uiSyncViewControls(visible);
     uiUpdateFilterMeta();
@@ -11564,6 +11932,125 @@ code,
     ui.managerReturnFocus = null;
     if (restoreFocus) {
       uiFocus(target && target.isConnected ? target : (ui.panelHidden ? ui.launcher : ui.collectBtn));
+    }
+  }
+
+  function uiSyncBookmarkDialogCopy() {
+    if (ui.bookmarkDesc) uiSetText(ui.bookmarkDesc, u('bookmarkDialogDesc', { n: ui.bookmarkTargets.length }));
+    if (ui.bookmarkConfirmLabel) uiSetText(ui.bookmarkConfirmLabel, u('bookmarkConfirm'));
+  }
+
+  function uiSetBatchBookmarkBusy(busy) {
+    const active = Boolean(busy);
+    if (ui.bookmarkDialog) uiSetAttr(ui.bookmarkDialog, 'aria-busy', String(active));
+    if (ui.bookmarkConfirm) uiSetDisabled(ui.bookmarkConfirm, active);
+    if (ui.bookmarkCancel) uiSetDisabled(ui.bookmarkCancel, active);
+    if (ui.bookmarkTagsInput) uiSetDisabled(ui.bookmarkTagsInput, active);
+    if (ui.bookmarkPrivateRadio) uiSetDisabled(ui.bookmarkPrivateRadio, active);
+    if (ui.bookmarkPublicRadio) uiSetDisabled(ui.bookmarkPublicRadio, active);
+    if (!active) {
+      if (ui.bookmarkProgress) ui.bookmarkProgress.hidden = true;
+      if (ui.bookmarkProgressText) uiSetText(ui.bookmarkProgressText, '');
+      if (ui.bookmarkConfirmLabel) uiSetText(ui.bookmarkConfirmLabel, u('bookmarkConfirm'));
+    }
+  }
+
+  function uiOpenBookmarkDialog(opener = null) {
+    if (!ui.bookmarkOverlay || !ui.bookmarkOverlay.hidden) return;
+    if (ui.batchBookmarkRunning) return;
+    const targets = uiSelectedBookmarkEntries();
+    if (!targets.length) return;
+    ui.bookmarkTargets = targets.slice();
+    ui.bookmarkReturnFocus = opener || ui.shadow.activeElement;
+    if (ui.bookmarkTagsInput) ui.bookmarkTagsInput.value = '';
+    if (ui.bookmarkPrivateRadio) ui.bookmarkPrivateRadio.checked = Boolean(state.bookmarkPrivate);
+    if (ui.bookmarkPublicRadio) ui.bookmarkPublicRadio.checked = !state.bookmarkPrivate;
+    uiSyncBookmarkDialogCopy();
+    uiSetBatchBookmarkBusy(false);
+    ui.bookmarkOverlay.hidden = false;
+    ui.bookmarkOverlay.inert = false;
+    if (ui.managerOverlay) ui.managerOverlay.inert = true;
+    uiFocus(ui.bookmarkTagsInput || ui.bookmarkDialog);
+  }
+
+  function uiCloseBookmarkDialog(restoreFocus = true, force = false) {
+    if (!ui.bookmarkOverlay || ui.bookmarkOverlay.hidden) return;
+    if (ui.batchBookmarkRunning && !force) return;
+    ui.bookmarkOverlay.hidden = true;
+    ui.bookmarkOverlay.inert = true;
+    ui.bookmarkTargets = [];
+    if (ui.managerOverlay && !ui.managerOverlay.hidden) ui.managerOverlay.inert = false;
+    const target = ui.bookmarkReturnFocus;
+    ui.bookmarkReturnFocus = null;
+    if (restoreFocus) {
+      if (target && target.isConnected && !target.disabled) uiFocus(target);
+      else uiFocus(ui.managerDialog);
+    }
+  }
+
+  function uiConfirmBatchBookmark() {
+    if (ui.batchBookmarkRunning) return;
+    if (!ui.bookmarkOverlay || ui.bookmarkOverlay.hidden) return;
+    const targets = ui.bookmarkTargets.slice();
+    if (!targets.length) {
+      uiCloseBookmarkDialog(true);
+      return;
+    }
+    const tags = parseBookmarkTags(ui.bookmarkTagsInput ? ui.bookmarkTagsInput.value : '');
+    const restrict = Boolean(ui.bookmarkPrivateRadio && ui.bookmarkPrivateRadio.checked);
+    uiRunBatchBookmark(targets, { tags, restrict });
+  }
+
+  async function uiRunBatchBookmark(targets, options = {}) {
+    if (ui.batchBookmarkRunning) return;
+    const items = Array.isArray(targets) ? targets.filter(Boolean) : [];
+    if (!items.length) return;
+    const tags = Array.isArray(options.tags) ? options.tags.slice() : [];
+    const restrict = Boolean(options.restrict);
+    ui.batchBookmarkRunning = true;
+    uiSetBatchBookmarkBusy(true);
+    let bookmarked = 0;
+    let skipped = 0;
+    let failed = 0;
+    let requests = 0;
+    const total = items.length;
+    const showProgress = (processed) => {
+      if (!ui.bookmarkProgress) return;
+      ui.bookmarkProgress.hidden = false;
+      if (ui.bookmarkProgressText) uiSetText(ui.bookmarkProgressText, u('bookmarkProgress', { i: processed, n: total }));
+    };
+    try {
+      for (let index = 0; index < items.length; index += 1) {
+        const item = items[index];
+        const key = String(item.id);
+        showProgress(index + 1);
+        if (isItemBookmarked(item)) {
+          skipped += 1;
+          continue;
+        }
+        if (requests > 0) await sleep(BATCH_BOOKMARK_GAP_MS);
+        requests += 1;
+        try {
+          await sendBookmarkRequest(item, { restrict, tags });
+          item.alreadyBookmarked = true;
+          item.bookmarkError = null;
+          state.bookmarked.add(key);
+          bookmarked += 1;
+          scheduleReviewPersist();
+        } catch (error) {
+          const reason = error?.message || String(error);
+          failed += 1;
+          item.bookmarkError = reason;
+          scheduleReviewPersist();
+          log(t('logBookmarkFailed', { id: key, reason }), 'error');
+        }
+      }
+    } finally {
+      ui.batchBookmarkRunning = false;
+      log(t('logBatchBookmarkSummary', { bookmarked, skipped, failed }), failed > 0 ? 'warning' : 'success');
+      uiSetBatchBookmarkBusy(false);
+      uiRefreshFromState();
+      uiCloseBookmarkDialog(true);
     }
   }
 
@@ -12980,6 +13467,7 @@ code,
 
   function uiHandleClick(event) {
     if (event.target === ui.managerOverlay) { uiCloseManager(true); return; }
+    if (event.target === ui.bookmarkOverlay) { uiCloseBookmarkDialog(true); return; }
     if (event.target === ui.previewOverlay) { uiClosePreview(true); return; }
     if (event.target === ui.confirmOverlay) { uiCloseConfirm(true); return; }
     if (event.target === ui.settingsOverlay) { uiCloseSettings(true); return; }
@@ -13001,6 +13489,9 @@ code,
       case 'toggle-pause': uiTogglePause(); break;
       case 'open-manager': uiOpenManager(node.dataset.targetId || null, node); break;
       case 'close-manager': uiCloseManager(true); break;
+      case 'open-bookmark-dialog': uiOpenBookmarkDialog(node); break;
+      case 'cancel-bookmark-dialog': uiCloseBookmarkDialog(true); break;
+      case 'confirm-bookmark-dialog': uiConfirmBatchBookmark(); break;
       case 'open-settings': uiOpenSettings('settings', node); break;
       case 'close-settings': uiCloseSettings(true); break;
       case 'set-settings-tab': {
@@ -13261,6 +13752,7 @@ code,
   function uiTopOpenLayer() {
     if (!ui.confirmOverlay.hidden) return ui.confirmOverlay;
     if (!ui.previewOverlay.hidden) return ui.previewOverlay;
+    if (ui.bookmarkOverlay && !ui.bookmarkOverlay.hidden) return ui.bookmarkOverlay;
     if (!ui.settingsOverlay.hidden) return ui.settingsOverlay;
     if (ui.idOverlay && !ui.idOverlay.hidden) return ui.idOverlay;
     if (!ui.managerOverlay.hidden) return ui.managerOverlay;
@@ -13415,6 +13907,7 @@ code,
       event.preventDefault();
       if (top === ui.confirmOverlay) uiCloseConfirm(true);
       else if (top === ui.previewOverlay) uiClosePreview(true);
+      else if (top === ui.bookmarkOverlay) uiCloseBookmarkDialog(true);
       else if (top === ui.settingsOverlay) uiCloseSettings(true);
       else if (top === ui.idOverlay) uiCloseIdDialog(true);
       else if (top === ui.managerOverlay) uiCloseManager(true);
