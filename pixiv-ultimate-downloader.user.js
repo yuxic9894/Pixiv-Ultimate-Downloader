@@ -128,21 +128,138 @@
   const L=source=>EXTRA_TEXT[state.language]?.[source]||source;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let savedSettings = {};
-  try { savedSettings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch { savedSettings = {}; }
+  try {
+    const rawSettings = localStorage.getItem(SETTINGS_KEY);
+    const parsedSettings = rawSettings ? JSON.parse(rawSettings) : {};
+    savedSettings = parsedSettings && typeof parsedSettings === 'object' && !Array.isArray(parsedSettings) ? parsedSettings : {};
+  } catch { savedSettings = {}; }
   if (Number.isInteger(savedSettings.maxConcurrent)) state.maxConcurrent = Math.min(MAX_CONCURRENT_LIMIT, Math.max(1, savedSettings.maxConcurrent));
   else if (!isSafariBrowser()) state.maxConcurrent = 4;
-  if (typeof savedSettings.filenameTemplate === 'string' && savedSettings.filenameTemplate !== '{artist} - {title} - {id}{pageSuffix}') state.filenameTemplate = savedSettings.filenameTemplate;
+  if (typeof savedSettings.filenameTemplate === 'string' && savedSettings.filenameTemplate.trim() && savedSettings.filenameTemplate !== '{artist} - {title} - {id}{pageSuffix}') state.filenameTemplate = savedSettings.filenameTemplate;
   else state.filenameTemplate = '{artist}_{id}_p{page}';
   function persistSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ maxConcurrent: state.maxConcurrent, filenameTemplate: state.filenameTemplate })); } catch { /* storage may be unavailable */ }
   }
+
+  const BLOB_CACHE_MAX_ITEMS = 8;
+  const BLOB_CACHE_MAX_BYTES = 100 * 1024 * 1024;
+  const blobCache = new Map();
+
+  function blobCacheSet(item, blob) {
+    if (!item || !blob) return;
+    blobCache.delete(item);
+    item.blob = blob;
+    blobCache.set(item, blob);
+    blobCacheTrim();
+  }
+
+  function blobCacheTouch(item) {
+    if (!item || !blobCache.has(item)) return;
+    const blob = blobCache.get(item);
+    if (item.blob !== blob) {
+      blobCache.delete(item);
+      return;
+    }
+    blobCache.delete(item);
+    blobCache.set(item, blob);
+  }
+
+  function blobCacheRemove(item) {
+    if (!item) return;
+    blobCache.delete(item);
+    if (item.blob) item.blob = null;
+  }
+
+  function blobCacheTrim() {
+    let totalBytes = 0;
+    for (const blob of blobCache.values()) totalBytes += Number(blob?.size) || 0;
+    while (blobCache.size > BLOB_CACHE_MAX_ITEMS || totalBytes > BLOB_CACHE_MAX_BYTES) {
+      const oldest = blobCache.entries().next().value;
+      if (!oldest) break;
+      const [oldestItem, oldestBlob] = oldest;
+      blobCache.delete(oldestItem);
+      if (oldestItem.blob === oldestBlob) oldestItem.blob = null;
+      totalBytes -= Number(oldestBlob?.size) || 0;
+    }
+  }
+
+  function clearBlobCache() {
+    for (const [item, blob] of blobCache) {
+      if (item.blob === blob) item.blob = null;
+    }
+    blobCache.clear();
+    for (const item of state.reviewItems) item.blob = null;
+    for (const task of state.queue) {
+      if (task.reviewItem) task.reviewItem.blob = null;
+      if (task.blob) task.blob = null;
+    }
+  }
+
+  const FILENAME_MAX_BYTES = 200;
+  const FILENAME_SEGMENT_MAX_BYTES = 60;
+  const utf8Encoder = typeof TextEncoder === 'function' ? new TextEncoder() : null;
+
+  function utf8ByteLength(value) {
+    const text = String(value ?? '');
+    if (!text) return 0;
+    if (utf8Encoder) return utf8Encoder.encode(text).length;
+    let bytes = 0;
+    for (const char of text) {
+      const code = char.codePointAt(0);
+      bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    }
+    return bytes;
+  }
+
+  function truncateUtf8(value, maxBytes) {
+    const text = String(value ?? '');
+    if (!text || maxBytes <= 0) return '';
+    if (utf8ByteLength(text) <= maxBytes) return text;
+    let result = '';
+    let used = 0;
+    for (const char of text) {
+      const size = utf8ByteLength(char);
+      if (used + size > maxBytes) break;
+      result += char;
+      used += size;
+    }
+    return result;
+  }
+
+  function cleanFilenameText(value) {
+    return String(value || '')
+      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function safeName(value, maxBytes = FILENAME_MAX_BYTES) {
+    const cleaned = cleanFilenameText(value);
+    const truncated = truncateUtf8(cleaned, maxBytes).trim();
+    return truncated || 'pixiv';
+  }
+
+  function safeFilenameSegment(value, fallback = '') {
+    const cleaned = cleanFilenameText(value);
+    if (!cleaned) return fallback;
+    return truncateUtf8(cleaned, FILENAME_SEGMENT_MAX_BYTES).trim() || fallback;
+  }
+
   function formatFilename(task, ext) {
-    const values = { artist: task.artist, title: task.title, id: task.id, page: String(task.page), pageCount: String(task.pageCount), pageSuffix: task.pageCount > 1 ? '_p' + String(task.page).padStart(2, '0') : '' };
+    const values = {
+      artist: safeFilenameSegment(task.artist, 'Unknown'),
+      title: safeFilenameSegment(task.title, 'Pixiv'),
+      id: String(task.id ?? ''),
+      page: String(task.page ?? ''),
+      pageCount: String(task.pageCount ?? ''),
+      pageSuffix: task.pageCount > 1 ? '_p' + String(task.page).padStart(2, '0') : '',
+    };
     let base = String(state.filenameTemplate || '{artist}_{id}_p{page}');
     base = base.replace(/\{(artist|title|id|page|pageCount|pageSuffix)\}/g, (_, key) => values[key] ?? '');
     base = base.replace(/\{[^}]+\}/g, '').replace(/\s+/g, ' ').trim();
-    const extension = safeName(ext || task.extension || 'jpg').replace(/^\.+/, '');
-    return safeName(base || task.id) + '.' + extension;
+    const extension = truncateUtf8(safeName(ext || task.extension || 'jpg'), 16).replace(/^\.+/, '') || 'jpg';
+    const baseBudget = Math.max(1, FILENAME_MAX_BYTES - utf8ByteLength(extension) - 1);
+    return safeName(base || task.id, baseBudget) + '.' + extension;
   }
 
   function refreshQueuedFilenames() {
@@ -152,7 +269,7 @@
     for (const item of state.reviewItems) {
       if (item.status === 'pending') item.filename = formatFilename(item, item.extension);
     }
-    renderReviewList();
+    uiUpdatePendingFilenames();
   }
   const t = (key, values = {}) => {
     let value = TEXT[state.language][key] || TEXT.en[key] || key;
@@ -222,12 +339,6 @@
     uiUpdateLogSummary();
   }
 
-  function safeName(value) {
-    return String(value || 'pixiv')
-      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
-      .replace(/\s+/g, ' ').trim().slice(0, 140) || 'pixiv';
-  }
-
   function artworkIdFromUrl(url) {
     try {
       return new URL(url, location.href).pathname.match(/\/artworks\/(\d+)/)?.[1] || null;
@@ -258,7 +369,7 @@
         })();
         const timeoutPromise = new Promise((resolve, reject) => {
           timeoutId = setTimeout(() => {
-            log(label + '请求达到 20 秒超时，正在中止……');
+            log(label + '请求达到 20 秒超时，正在中止……', 'warning');
             controller.abort();
             reject(new Error('请求超时（20 秒，包含响应内容读取）'));
           }, 20000);
@@ -266,7 +377,7 @@
         return await Promise.race([requestPromise, timeoutPromise]);
       } catch (error) {
         lastError = error;
-        log(label + '读取失败：' + (error?.message || String(error)));
+        log(label + '读取失败：' + (error?.message || String(error)), 'error');
         if (attempt < 3) await sleep(attempt * 1000);
       } finally {
         clearTimeout(timeoutId);
@@ -280,8 +391,8 @@
       pixivJson('/ajax/illust/' + encodeURIComponent(id) + '/pages', L("图片分页")),
     ]);
     if (!Array.isArray(pages) || !pages.length) throw new Error(t('noPages', { id }));
-    const title = safeName(detail?.title || 'Pixiv');
-    const artist = safeName(detail?.userName || 'Unknown');
+    const title = String(detail?.title || 'Pixiv');
+    const artist = String(detail?.userName || '');
     const artworkWidth = Number(detail?.width) || 0;
     const artworkHeight = Number(detail?.height) || 0;
     const artworkType = Number(detail?.illustType);
@@ -442,7 +553,7 @@
     uiRenderReviewList();
   }
 
-  function removeReviewItem(item) {
+  function removeReviewItem(item, { deferRender = false, silent = false } = {}) {
     if (!item || item.status === 'queued' || item.status === 'downloading') return;
     const reviewIndex = state.reviewItems.indexOf(item);
     if (reviewIndex < 0) return;
@@ -452,10 +563,10 @@
     const index = state.pendingSave.indexOf(item);
     if (index >= 0) state.pendingSave.splice(index, 1);
     state.reviewItems.splice(reviewIndex, 1);
-    if (item.blob) item.blob = null;
+    blobCacheRemove(item);
     if (item.url && !state.reviewItems.some(other => other.url === item.url) && !state.queue.some(task => task.url === item.url)) state.seen.delete(item.url);
-    log((wasSaved ? '[审核] 已从管理器移除已保存记录（磁盘文件不受影响）：' : '[审核] 已移除待保存记录：') + item.filename);
-    renderSaveQueue();
+    if (!silent) log((wasSaved ? '[审核] 已从管理器移除已保存记录（磁盘文件不受影响）：' : '[审核] 已移除待保存记录：') + item.filename);
+    if (!deferRender) renderSaveQueue();
   }
 
   function readTokenFromDocument(doc) {
@@ -494,6 +605,21 @@
     return csrfMeta || '';
   }
 
+  const FETCH_TIMEOUT_MS = 20000;
+
+  function fetchWithAbortTimeout(timeoutMs, run) {
+    const controller = new AbortController();
+    let timer;
+    const timeoutPromise = new Promise((resolve, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error('请求超时（' + Math.round(timeoutMs / 1000) + ' 秒）'));
+      }, timeoutMs);
+    });
+    return Promise.race([Promise.resolve().then(() => run(controller.signal)), timeoutPromise])
+      .finally(() => clearTimeout(timer));
+  }
+
   async function getPixivCsrfToken() {
     const direct = readTokenFromDocument(document) || window.pixiv?.context?.token || window.globalData?.token || '';
     if (direct) return direct;
@@ -503,19 +629,27 @@
     const candidates = [location.origin + '/', location.href];
     let lastStatus = '';
     for (const url of candidates) {
-      const response = await fetch(url, {
-        credentials: 'include',
-        cache: 'no-store',
-        headers: { Accept: 'text/html,application/xhtml+xml' },
-      });
-      if (!response.ok) {
-        lastStatus = 'HTTP ' + response.status;
-        continue;
+      try {
+        const result = await fetchWithAbortTimeout(FETCH_TIMEOUT_MS, async (signal) => {
+          const response = await fetch(url, {
+            credentials: 'include',
+            cache: 'no-store',
+            headers: { Accept: 'text/html,application/xhtml+xml' },
+            signal,
+          });
+          if (!response.ok) return { status: 'HTTP ' + response.status };
+          const html = await response.text();
+          const doc = new DOMParser().parseFromString(html, 'text/html');
+          return { token: readTokenFromDocument(doc) };
+        });
+        if (result.status) {
+          lastStatus = result.status;
+          continue;
+        }
+        if (result.token) return result.token;
+      } catch (error) {
+        lastStatus = error?.message || String(error);
       }
-      const html = await response.text();
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      const token = readTokenFromDocument(doc);
-      if (token) return token;
     }
     throw new Error('无法从当前页面或 Pixiv 首页读取 CSRF Token' + (lastStatus ? '（' + lastStatus + '）' : '') + '。请确认已登录 Pixiv 后刷新页面。');
   }
@@ -526,29 +660,46 @@
     const promise = (async () => {
       const token = await getPixivCsrfToken();
       if (!token) throw new Error('Pixiv CSRF Token 为空');
-      const response = await fetch('/ajax/illusts/bookmarks/add', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json; charset=utf-8', 'x-csrf-token': token },
-        body: JSON.stringify({ illust_id: task.id, restrict: state.bookmarkPrivate ? 1 : 0, comment: '', tags: [] }),
+      const data = await fetchWithAbortTimeout(FETCH_TIMEOUT_MS, async (signal) => {
+        const response = await fetch('/ajax/illusts/bookmarks/add', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json; charset=utf-8', 'x-csrf-token': token },
+          body: JSON.stringify({ illust_id: task.id, restrict: state.bookmarkPrivate ? 1 : 0, comment: '', tags: [] }),
+          signal,
+        });
+        if (!response.ok) {
+          const detail = await response.text().catch(() => '');
+          throw new Error('收藏请求 HTTP ' + response.status + (detail ? '：' + detail.slice(0, 180) : ''));
+        }
+        return response.json();
       });
-      if (!response.ok) {
-        const detail = await response.text().catch(() => '');
-        throw new Error('收藏请求 HTTP ' + response.status + (detail ? '：' + detail.slice(0, 180) : ''));
-      }
-      const data = await response.json();
       if (data.error || data.body?.error) throw new Error(data.message || data.body?.message || 'Pixiv 拒绝了收藏请求');
       state.bookmarked.add(task.id);
-      log('[收藏] 已自动收藏作品：' + task.id + '（' + (state.bookmarkPrivate ? '私密' : '公开') + '）');
+      log('[收藏] 已自动收藏作品：' + task.id + '（' + (state.bookmarkPrivate ? '私密' : '公开') + '）', 'success');
     })();
     state.bookmarkPromises.set(task.id, promise);
     try { await promise; } finally { state.bookmarkPromises.delete(task.id); }
   }
 
-  function triggerNativeSave(item) {
+  function scheduleBookmark(task) {
+    if (!state.autoBookmark || task.alreadyBookmarked || state.bookmarked.has(task.id)) return;
+    const item = task.reviewItem || (state.reviewItems.includes(task) ? task : null);
+    bookmarkArtwork(task).then(() => {
+      if (item) item.bookmarkError = null;
+      if (ui.panel && (!item || item.status !== 'removed')) uiRenderReviewList();
+    }).catch((error) => {
+      const reason = error?.message || String(error);
+      if (item) item.bookmarkError = reason;
+      log('[收藏失败] 作品 ' + task.id + '：' + reason, 'error');
+      if (ui.panel && (!item || item.status !== 'removed')) uiRenderReviewList();
+    });
+  }
+
+  function triggerNativeSave(item, { deferRender = false } = {}) {
     if (!item?.blob) return false;
+    blobCacheTouch(item);
     let objectUrl;
     try {
-      item.filename = formatFilename(item, item.extension);
       objectUrl = URL.createObjectURL(item.blob);
       const anchor = document.createElement('a');
       anchor.href = objectUrl;
@@ -563,14 +714,14 @@
       item.lastError = null;
       log(wasSaved
         ? '[保存] 该图片之前已触发过保存，本次再次触发：' + item.filename
-        : '[保存] 已触发浏览器保存：' + item.filename);
+        : '[保存] 已触发浏览器保存：' + item.filename, 'success');
       setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
-      renderSaveQueue();
+      if (!deferRender) renderSaveQueue();
       return true;
     } catch (error) {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       item.lastError = '浏览器保存触发失败：' + (error?.message || String(error));
-      log('[保存] 触发失败，图片仍保留在审核列表：' + (error?.message || String(error)));
+      log('[保存] 触发失败，图片仍保留在审核列表：' + (error?.message || String(error)), 'error');
       return false;
     }
   }
@@ -585,7 +736,7 @@
       item.lastError = null;
       if (item.blob) {
         item.bookmarkError = null;
-        if (triggerNativeSave(item)) cached.push(item);
+        if (triggerNativeSave(item, { deferRender: true })) cached.push(item);
         continue;
       }
       item.status = 'queued';
@@ -594,35 +745,30 @@
       state.queue.push({ ...item, reviewItem: item });
       started += 1;
     }
-    renderStatus();
+    let pumped = false;
     if (started) {
       log('[保存] 已启动 ' + started + ' 张图片的原图获取；获取完成后将自动触发浏览器保存。');
-      pump();
+      pumped = pump();
     }
     for (const item of cached) {
-      try { await bookmarkArtwork(item); item.bookmarkError = null; }
-      catch (error) {
-        const reason = error?.message || String(error);
-        item.bookmarkError = reason;
-        log('[收藏失败] 作品 ' + item.id + '：' + reason);
-      }
+      item.bookmarkError = null;
+      scheduleBookmark(item);
     }
-    if (cached.length) renderStatus();
+    if (!pumped) renderStatus();
     if (!started && !cached.length) log('[保存] 没有可启动的图片。');
   }
 
   function saveBlob(blob, filename, task) {
-    if (task.reviewItem) task.reviewItem.blob = blob;
+    const item = task.reviewItem;
+    if (item) blobCacheSet(item, blob);
     if (isSafariBrowser()) {
       return new Promise((resolve) => {
-        const item = task.reviewItem;
         if (!item) {
           resolve(false);
           return;
         }
-        item.blob = blob;
         item.status = 'downloading';
-        resolve(triggerNativeSave(item));
+        resolve(triggerNativeSave(item, { deferRender: true }));
       });
     }
     return new Promise((resolve, reject) => {
@@ -636,8 +782,7 @@
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        state.pendingSave.push({ blob, filename, resolve: () => {} });
-        log('[保存] GM_download 60 秒内没有返回回调；原图已暂存，可重新勾选该图片并再次保存。');
+        log('[保存] GM_download 60 秒内没有返回回调；原图已暂存，可重新勾选该图片并再次保存。', 'warning');
         reject(new Error('GM_download 回调超时（60 秒）；原图已暂存，可重新勾选并再次保存'));
       }, 60000);
       const finish = (callback, value, message) => {
@@ -670,7 +815,6 @@
   }
 
   function download(task) {
-    task.filename = formatFilename(task, task.extension);
     return new Promise((resolve, reject) => {
       const gmXhr = typeof GM_xmlhttpRequest === 'function'
         ? GM_xmlhttpRequest
@@ -801,7 +945,7 @@
 
   async function runTask(task) {
     try {
-      if (task.reviewItem) { task.reviewItem.status = 'downloading'; task.reviewItem.progressLoaded = 0; task.reviewItem.progressTotal = 0; task.reviewItem.lastError = null; renderReviewList(); }
+      if (task.reviewItem) { task.reviewItem.status = 'downloading'; task.reviewItem.progressLoaded = 0; task.reviewItem.progressTotal = 0; task.reviewItem.lastError = null; }
       const saved = await download(task);
       if (saved) {
         state.done += 1;
@@ -810,13 +954,8 @@
           task.reviewItem.selected = false;
           task.reviewItem.lastError = null;
         }
-        log(t('downloaded', { name: task.filename }));
-        try { await bookmarkArtwork(task); if (task.reviewItem) task.reviewItem.bookmarkError = null; }
-        catch (error) {
-          const reason = error?.message || String(error);
-          if (task.reviewItem) task.reviewItem.bookmarkError = reason;
-          log('[收藏失败] 作品 ' + task.id + '：' + reason);
-        }
+        log(t('downloaded', { name: task.filename }), 'success');
+        scheduleBookmark(task);
       } else {
         state.skipped += 1;
         if (task.reviewItem) {
@@ -824,7 +963,7 @@
           task.reviewItem.selected = true;
           if (!task.reviewItem.lastError) task.reviewItem.lastError = '浏览器保存未能触发';
         }
-        log('[审核] 已跳过：' + task.filename);
+        log('[审核] 已跳过：' + task.filename, 'warning');
       }
     } catch (error) {
       state.failed += 1;
@@ -833,38 +972,49 @@
         task.reviewItem.selected = true;
         task.reviewItem.lastError = error?.message || String(error);
       }
-      state.seen.delete(task.url);
-      log(t('failed', { name: task.filename, reason: error.message }));
+      log(t('failed', { name: task.filename, reason: error.message }), 'error');
     }
-    renderStatus();
   }
 
   function pump() {
-    if (state.paused) return;
+    if (state.paused) return false;
     const concurrencyLimit = isSafariBrowser() ? Math.min(2, state.maxConcurrent) : state.maxConcurrent;
+    let started = 0;
     while (!state.paused && state.active < concurrencyLimit && state.queue.length) {
       const task = state.queue.shift();
       state.active += 1;
-      renderStatus();
+      started += 1;
       runTask(task).finally(() => {
         state.active = Math.max(0, state.active - 1);
-        renderStatus();
-        pump();
+        if (!pump()) renderStatus();
       });
     }
+    if (started) renderStatus();
+    return started > 0;
   }
 
   function enqueueReview(tasks) {
     let added = 0, skipped = 0;
     for (const task of tasks) {
-      if (!task?.url || state.seen.has(task.url)) { skipped += 1; continue; }
+      if (!task?.url) { skipped += 1; continue; }
+      const existing = state.reviewItems.find((item) => item.url === task.url);
+      if (existing) {
+        if (existing.status === 'pending') {
+          existing.lastError = null;
+          existing.selected = true;
+        }
+        state.seen.add(task.url);
+        skipped += 1;
+        continue;
+      }
+      if (state.seen.has(task.url)) { skipped += 1; continue; }
       state.seen.add(task.url);
       const item = { ...task, addedAt: Date.now(), previewUrl: task.thumbnailUrl || task.url, blob: null, selected: true, status: 'pending', lastError: null, bookmarkError: null };
       state.pendingSave.push(item);
       state.reviewItems.push(item);
       added += 1;
     }
-    log('已将 ' + added + ' 张图片加入审核清单；仅读取缩略图，尚未请求原图。' + (skipped ? '（跳过重复项 ' + skipped + ' 个）' : ''));
+    log('已将 ' + added + ' 张图片加入审核清单；仅读取缩略图，尚未请求原图。' + (skipped ? '（跳过重复项 ' + skipped + ' 个）' : ''), 'info');
     renderSaveQueue();
   }
 
@@ -880,7 +1030,7 @@
       log('作品 ' + id + ' 信息读取完成，共 ' + tasks.length + ' 页。');
       enqueueReview(tasks);
     } catch (error) {
-      log(t('readFailed', { id, reason: error.message }));
+      log(t('readFailed', { id, reason: error.message }), 'error');
     } finally {
       state.reading.delete(id);
     }
@@ -888,14 +1038,14 @@
 
   async function addCurrentArtwork() {
     const id = artworkIdFromUrl(location.href);
-    if (!id) return log(t('notArtwork'));
+    if (!id) return log(t('notArtwork'), 'warning');
     await readAndEnqueue(id);
   }
 
   async function addVisibleWorks() {
     const ids = collectVisibleArtworkIds();
-    if (!ids.length) return log(t('noWorks'));
-    log(t('scanning', { n: ids.length }));
+    if (!ids.length) return log(t('noWorks'), 'warning');
+    log(t('scanning', { n: ids.length }), 'info');
     for (const id of ids) {
       await readAndEnqueue(id);
       await sleep(180);
@@ -962,9 +1112,10 @@
         log('作品 ' + id + ' 正在获取原图，当前无法从清单取消。');
         return;
       }
-      existing.forEach(removeReviewItem);
+      for (const item of existing) removeReviewItem(item, { deferRender: true, silent: true });
       log('已从下载清单取消作品 ' + id + '（' + existing.length + ' 张图片）。');
       refreshPickerArtwork(id);
+      renderSaveQueue();
       return;
     }
     state.pickerReading.add(id);
@@ -4557,6 +4708,8 @@ code,
     previewResizeBound: false,
     confirmItems: [],
     confirmKind: null,
+    gridKeys: [],
+    inputTimers: {},
   };
 
   const uiById = (id) => ui.shadow.getElementById(id);
@@ -4919,6 +5072,7 @@ code,
     for (const button of ui.tabButtons) {
       ui.tabCounts[button.dataset.value] = button.querySelector('.tab-count');
     }
+    ui.gridKeys = [];
     Object.assign(state, {
       panel: ui.panel,
       log: ui.logEntries,
@@ -5041,6 +5195,17 @@ code,
       ui.previewBlobRef = null;
       setTimeout(() => URL.revokeObjectURL(oldUrl), 30000);
     }
+    for (const timer of Object.values(ui.inputTimers)) clearTimeout(timer);
+    ui.inputTimers = {};
+    ui.previewItemId = null;
+    ui.previewBlobRef = null;
+    ui.previewFilmstripSignature = '';
+    ui.previewFilmstripActive = null;
+    ui.previewReturnFocus = null;
+    ui.managerReturnFocus = null;
+    ui.confirmItems = [];
+    ui.confirmKind = null;
+    ui.confirmReturnFocus = null;
     uiClearPreviewErrorHandler();
     ui.previewLoadToken += 1;
     ui.panel = null;
@@ -5320,6 +5485,7 @@ code,
       item.progressStatusElement = null;
     }
     if (!visible.length) {
+      ui.gridKeys = [];
       const hasItems = state.reviewItems.length > 0;
       grid.innerHTML = `
         <div class="empty-state">
@@ -5386,10 +5552,14 @@ code,
         </article>
       `;
     }).join('');
-    for (const item of visible) {
-      const card = grid.querySelector(`[data-card-id="${item.uiKey}"]`);
+    ui.gridKeys = visible.map((item) => item.uiKey);
+    const cards = grid.children;
+    for (let index = 0; index < visible.length; index += 1) {
+      const item = visible[index];
+      if (item.status !== 'queued' && item.status !== 'downloading') continue;
+      const card = cards[index];
       if (!card) continue;
-      item.progressFillElement = card.querySelector(`[data-progress-fill="${item.uiKey}"]`);
+      item.progressFillElement = card.querySelector('[data-progress-fill]');
       item.progressStatusElement = card.querySelector('.card-status');
       if (item.progressFillElement) {
         const pct = item.progressTotal > 0 ? Math.min(100, (item.progressLoaded || 0) / item.progressTotal * 100) : 0;
@@ -5468,6 +5638,45 @@ code,
 
   function uiItemByKey(key) {
     return state.reviewItems.find((item) => uiItemKey(item) === String(key));
+  }
+
+  function uiUpdatePendingFilenames() {
+    const byKey = new Map();
+    for (const item of state.reviewItems) byKey.set(uiItemKey(item), item);
+    if (ui.grid && ui.gridKeys.length) {
+      const cards = ui.grid.children;
+      for (let index = 0; index < ui.gridKeys.length; index += 1) {
+        const item = byKey.get(ui.gridKeys[index]);
+        if (!item || item.status !== 'pending') continue;
+        const card = cards[index];
+        const label = card && card.querySelector('.card-filename');
+        if (label) {
+          label.textContent = item.filename;
+          label.title = item.filename;
+        }
+      }
+    }
+    if (ui.previewOverlay && !ui.previewOverlay.hidden && ui.previewItemId) {
+      const previewItem = byKey.get(ui.previewItemId);
+      if (previewItem && previewItem.status === 'pending') {
+        ui.previewTitle.textContent = previewItem.filename;
+        ui.previewTitle.title = previewItem.filename;
+      }
+    }
+    if (ui.reviewSection) {
+      for (const button of ui.reviewSection.querySelectorAll('.rail-item[data-target-id]')) {
+        const item = byKey.get(button.dataset.targetId);
+        if (item && item.status === 'pending') button.title = item.filename;
+      }
+    }
+  }
+
+  function uiDebounce(key, delay, callback) {
+    clearTimeout(ui.inputTimers[key]);
+    ui.inputTimers[key] = setTimeout(() => {
+      delete ui.inputTimers[key];
+      callback();
+    }, delay);
   }
 
   function isLocked(item) {
@@ -5581,6 +5790,7 @@ code,
     const thumbUrl = item.previewUrl || '';
     let source;
     if (item.blob) {
+      blobCacheTouch(item);
       if (ui.previewBlobRef !== item.blob || !ui.previewObjectUrl) {
         uiReleasePreviewBlob();
         ui.previewObjectUrl = URL.createObjectURL(item.blob);
@@ -5816,8 +6026,10 @@ code,
     const items = ui.confirmItems.slice();
     const kind = ui.confirmKind;
     uiCloseConfirm(false);
-    for (const item of items) removeReviewItem(item);
+    const singleSaved = items.length === 1 && items[0].status === 'saved';
+    for (const item of items) removeReviewItem(item, { deferRender: true, silent: true });
     if (items.length > 1) log('[审核] 已批量移除 ' + items.length + ' 张图片记录。');
+    else if (items.length === 1) log((singleSaved ? '[审核] 已从管理器移除已保存记录（磁盘文件不受影响）：' : '[审核] 已移除待保存记录：') + items[0].filename);
     uiFocus(ui.managerDialog);
     uiAnnounce(kind === 'batch' ? u('recordsRemoved', { n: items.length }) : u('recordRemoved'));
     renderSaveQueue();
@@ -5838,7 +6050,7 @@ code,
 
   function uiTogglePause() {
     state.paused = !state.paused;
-    log(t(state.paused ? 'pausedLog' : 'resumedLog'));
+    log(t(state.paused ? 'pausedLog' : 'resumedLog'), 'info');
     renderStatus();
     if (!state.paused) pump();
     uiFocus(ui.taskZone.querySelector('[data-action="toggle-pause"]'));
@@ -5942,7 +6154,7 @@ code,
       case 'delete-one': {
         const item = uiItemByKey(node.dataset.id);
         if (item && !isLocked(item)) {
-          removeReviewItem(item);
+          removeReviewItem(item, { deferRender: true });
           uiFocus(ui.managerDialog);
           uiAnnounce(u('recordRemoved'));
           renderSaveQueue();
@@ -6006,7 +6218,7 @@ code,
     if (target.matches('[data-setting="template"]')) {
       state.filenameTemplate = target.value.trim() || DEFAULT_TEMPLATE;
       persistSettings();
-      refreshQueuedFilenames();
+      uiDebounce('template', 150, refreshQueuedFilenames);
       return;
     }
     if (!target.matches('[data-filter]') || target.tagName === 'SELECT') return;
@@ -6018,7 +6230,7 @@ code,
     } else {
       return;
     }
-    uiRenderManager();
+    uiDebounce('filters', 160, uiRenderManager);
   }
 
   function uiTopOpenLayer() {
@@ -6072,13 +6284,14 @@ code,
   }
 
   state.language = LANGUAGE;
+  window.addEventListener('pagehide', clearBlobCache);
 
   boot();
   let lastUrl = location.href;
   setInterval(() => {
     if (location.href !== lastUrl) {
       lastUrl = location.href;
-      log(t('nav', { path: location.pathname }));
+      log(t('nav', { path: location.pathname }), 'info');
     }
     if (!document.getElementById('pud-root') || state.observerBody !== document.body) {
       state.panel = null;
