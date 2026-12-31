@@ -47,6 +47,13 @@
   const HISTORY_STORAGE_VERSION = 1;
   const HISTORY_MAX_ITEMS = 2000;
   const ID_BATCH_MAX = 300;
+  const AUTO_COLLECT_LIMITS = [50, 100, 200, 500];
+  const DEFAULT_AUTO_COLLECT_LIMIT = 200;
+  const AUTO_COLLECT_WAIT_MS = 3000;
+  const AUTO_COLLECT_POLL_MS = 100;
+  const AUTO_COLLECT_STALE_ROUNDS = 2;
+  const AUTO_COLLECT_READ_GAP_MS = 180;
+  const AUTO_COLLECT_LOAD_MORE_TEXTS = ['もっと見る', '加载更多', '載入更多', 'load more'];
   const REVIEW_SORT_VALUES = ['added-desc', 'added-asc', 'artist', 'id', 'page', 'filename'];
   const REVIEW_FILTER_VALUES = ['all', 'pending', 'saved'];
   const REVIEW_VIEW_VALUES = ['flat', 'grouped'];
@@ -61,6 +68,7 @@
     queue: [], active: 0, activeTasks: new Map(), done: 0, failed: 0, skipped: 0, paused: false,
     seen: new Set(), reading: new Set(), reviewItems: [], bookmarkPromises: new Map(), bookmarked: new Set(),
     autoBookmark: true, bookmarkPrivate: true, autoDownloadOnLike: false, skipDownloaded: false,
+    autoCollectLimit: DEFAULT_AUTO_COLLECT_LIMIT,
     downloadHistory: new Map(), sessionSavedIds: new Set(),
     log: null, language: LANGUAGE, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
     reviewFilter: 'all', reviewSort: 'added-desc', reviewView: 'flat',
@@ -70,6 +78,15 @@
     pickerOverlay: null, pickerMarks: new Map(),
     pickerScrollBound: false, pickerOnScroll: null, pickerOnResize: null, pickerMutationObserver: null,
     reviewAdvancedFilters: uiDefaultAdvancedFilters(),
+  };
+
+  const autoCollect = {
+    active: false,
+    runId: 0,
+    found: new Set(),
+    startUrl: '',
+    limit: DEFAULT_AUTO_COLLECT_LIMIT,
+    wake: null,
   };
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -91,6 +108,7 @@
   state.filenameTemplateMulti = savedMultiTemplate || (legacyTemplateIsDefault ? DEFAULT_TEMPLATE_MULTI : legacyTemplate);
   if (typeof savedSettings.autoDownloadOnLike === 'boolean') state.autoDownloadOnLike = savedSettings.autoDownloadOnLike;
   if (typeof savedSettings.skipDownloaded === 'boolean') state.skipDownloaded = savedSettings.skipDownloaded;
+  if (typeof savedSettings.autoCollectLimit === 'number' && AUTO_COLLECT_LIMITS.includes(savedSettings.autoCollectLimit)) state.autoCollectLimit = savedSettings.autoCollectLimit;
   if (REVIEW_FILTER_VALUES.includes(savedSettings.reviewFilter)) state.reviewFilter = savedSettings.reviewFilter;
   if (REVIEW_SORT_VALUES.includes(savedSettings.reviewSort)) state.reviewSort = savedSettings.reviewSort;
   if (REVIEW_VIEW_VALUES.includes(savedSettings.reviewView)) state.reviewView = savedSettings.reviewView;
@@ -104,6 +122,7 @@
         filenameTemplateMulti: state.filenameTemplateMulti,
         autoDownloadOnLike: state.autoDownloadOnLike,
         skipDownloaded: state.skipDownloaded,
+        autoCollectLimit: state.autoCollectLimit,
         reviewFilter: state.reviewFilter,
         reviewSort: state.reviewSort,
         reviewView: state.reviewView,
@@ -3024,6 +3043,59 @@ code,
   transform: scale(0.97);
 }
 
+.auto-collect-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auto-collect-btn {
+  width: 100%;
+  justify-content: flex-start;
+  height: 32px;
+  padding: 0 12px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 550;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease-out;
+}
+
+.auto-collect-btn .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+}
+
+.auto-collect-btn[aria-pressed="true"] .icon {
+  color: var(--accent);
+}
+
+.auto-collect-btn:active {
+  transform: scale(0.97);
+}
+
+.auto-collect-btn .auto-collect-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.auto-collect-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.auto-collect-status .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+}
+
 .save-all {
   width: 100%;
 }
@@ -3614,6 +3686,10 @@ code,
   width: 96px;
   height: 32px;
   font-size: 12px;
+}
+
+.settings-panel #ui-setting-auto-collect-limit {
+  width: 112px;
 }
 
 .settings-panel .setting-field .text-input {
@@ -5821,6 +5897,8 @@ code,
     chevronDown: '<path d="m6 9 6 6 6-6"/>',
     chevronLeft: '<path d="m15 18-6-6 6-6"/>',
     chevronRight: '<path d="m9 18 6-6-6-6"/>',
+    chevronsDown: '<path d="m7 6 5 5 5-5M7 13l5 5 5-5"/>',
+    stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',
     image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
     images: '<path d="M18 22H4a2 2 0 0 1-2-2V6"/><path d="m22 13-1.3-1.3a2.4 2.4 0 0 0-3.4 0L8 21"/><rect x="6" y="2" width="16" height="16" rx="2"/><circle cx="13" cy="8" r="1.5"/>',
@@ -6172,6 +6250,22 @@ code,
       pickerDownloadedBefore: '已下载过',
       skipDownloaded: '跳过已下载过的作品',
       skipDownloadedHelp: '开启后，「保存所选图片」会跳过下载历史中已有的作品；直接下载不受影响。',
+      autoCollect: '自动滚动收集',
+      autoCollectStop: '停止收集',
+      autoCollectStatus: '自动滚动收集：已发现 {n} 个作品',
+      autoCollectActiveShort: '自动收集 {n}',
+      autoCollectLimit: '自动滚动收集上限',
+      autoCollectLimitAria: '自动滚动收集上限（作品数量）',
+      autoCollectLimitOption: '{n} 个作品',
+      autoCollectLimitHelp: '自动滚动收集最多加入的作品数量，达到上限后自动停止。',
+      logAutoCollectStart: '[自动滚动收集] 开始收集当前页面作品（上限 {limit} 个）。',
+      logAutoCollectRound: '[自动滚动收集] 第 {round} 轮：新增 {added} 个，共 {total} 个。',
+      logAutoCollectStopLimit: '[自动滚动收集] 已达到上限 {limit} 个，停止收集。',
+      logAutoCollectStopNoMore: '[自动滚动收集] 没有更多新内容，停止收集（共 {total} 个）。',
+      logAutoCollectStopUser: '[自动滚动收集] 已停止收集（共 {total} 个）。',
+      logAutoCollectStopNavigated: '[自动滚动收集] 页面已切换，停止收集（共 {total} 个）。',
+      logAutoCollectError: '[自动滚动收集] 出错，已停止：{reason}',
+      logAutoCollectLimitSet: '[设置] 自动滚动收集上限已设为 {n} 个。',
       logSkipDownloadedOn: '[设置] 跳过已下载过的作品已开启。',
       logSkipDownloadedOff: '[设置] 跳过已下载过的作品已关闭。',
       logSkipDownloaded: '[保存] 已跳过 {n} 张已下载过的图片。',
@@ -6527,6 +6621,22 @@ code,
       pickerDownloadedBefore: '已下載過',
       skipDownloaded: '略過已下載過的作品',
       skipDownloadedHelp: '開啟後，「儲存所選圖片」會略過下載歷史中已有的作品；直接下載不受影響。',
+      autoCollect: '自動捲動收集',
+      autoCollectStop: '停止收集',
+      autoCollectStatus: '自動捲動收集：已發現 {n} 個作品',
+      autoCollectActiveShort: '自動收集 {n}',
+      autoCollectLimit: '自動捲動收集上限',
+      autoCollectLimitAria: '自動捲動收集上限（作品數量）',
+      autoCollectLimitOption: '{n} 個作品',
+      autoCollectLimitHelp: '自動捲動收集最多加入的作品數量，達到上限後自動停止。',
+      logAutoCollectStart: '[自動捲動收集] 開始收集目前頁面作品（上限 {limit} 個）。',
+      logAutoCollectRound: '[自動捲動收集] 第 {round} 輪：新增 {added} 個，共 {total} 個。',
+      logAutoCollectStopLimit: '[自動捲動收集] 已達到上限 {limit} 個，停止收集。',
+      logAutoCollectStopNoMore: '[自動捲動收集] 沒有更多新內容，停止收集（共 {total} 個）。',
+      logAutoCollectStopUser: '[自動捲動收集] 已停止收集（共 {total} 個）。',
+      logAutoCollectStopNavigated: '[自動捲動收集] 頁面已切換，停止收集（共 {total} 個）。',
+      logAutoCollectError: '[自動捲動收集] 發生錯誤，已停止：{reason}',
+      logAutoCollectLimitSet: '[設定] 自動捲動收集上限已設為 {n} 個。',
       logSkipDownloadedOn: '[設定] 略過已下載過的作品已開啟。',
       logSkipDownloadedOff: '[設定] 略過已下載過的作品已關閉。',
       logSkipDownloaded: '[儲存] 已略過 {n} 張已下載過的圖片。',
@@ -6882,6 +6992,22 @@ code,
       pickerDownloadedBefore: 'ダウンロード済み',
       skipDownloaded: 'ダウンロード済みの作品をスキップ',
       skipDownloadedHelp: '有効にすると、「選択した画像を保存」はダウンロード履歴にある作品をスキップします。直接ダウンロードには適用されません。',
+      autoCollect: '自動スクロール収集',
+      autoCollectStop: '収集を停止',
+      autoCollectStatus: '自動スクロール収集：{n} 件の作品を検出',
+      autoCollectActiveShort: '自動収集 {n}',
+      autoCollectLimit: '自動スクロール収集の上限',
+      autoCollectLimitAria: '自動スクロール収集の上限（作品数）',
+      autoCollectLimitOption: '{n} 件',
+      autoCollectLimitHelp: '自動スクロール収集で追加する作品数の上限です。上限に達すると自動的に停止します。',
+      logAutoCollectStart: '[自動スクロール収集] 現在のページの作品収集を開始します（上限 {limit} 件）。',
+      logAutoCollectRound: '[自動スクロール収集] {round} 回目：新規 {added} 件、合計 {total} 件。',
+      logAutoCollectStopLimit: '[自動スクロール収集] 上限 {limit} 件に達したため停止しました。',
+      logAutoCollectStopNoMore: '[自動スクロール収集] 新しい内容がなくなったため停止しました（合計 {total} 件）。',
+      logAutoCollectStopUser: '[自動スクロール収集] 収集を停止しました（合計 {total} 件）。',
+      logAutoCollectStopNavigated: '[自動スクロール収集] ページが切り替わったため停止しました（合計 {total} 件）。',
+      logAutoCollectError: '[自動スクロール収集] エラーにより停止しました：{reason}',
+      logAutoCollectLimitSet: '[設定] 自動スクロール収集の上限を {n} 件に設定しました。',
       logSkipDownloadedOn: '[設定] 「ダウンロード済みの作品をスキップ」を有効にしました。',
       logSkipDownloadedOff: '[設定] 「ダウンロード済みの作品をスキップ」を無効にしました。',
       logSkipDownloaded: '[保存] ダウンロード済みの画像 {n} 件をスキップしました。',
@@ -7237,6 +7363,22 @@ code,
       pickerDownloadedBefore: 'Downloaded before',
       skipDownloaded: 'Skip previously downloaded artworks',
       skipDownloadedHelp: 'When on, “Save selected” skips artworks already in download history. Direct downloads are not affected.',
+      autoCollect: 'Auto-scroll collect',
+      autoCollectStop: 'Stop collecting',
+      autoCollectStatus: 'Auto-scroll collect: {n} works found',
+      autoCollectActiveShort: 'Auto-collecting {n}',
+      autoCollectLimit: 'Auto-scroll collect limit',
+      autoCollectLimitAria: 'Auto-scroll collect limit (number of works)',
+      autoCollectLimitOption: '{n} works',
+      autoCollectLimitHelp: 'Maximum number of works auto-scroll collect will add. Collecting stops automatically at the limit.',
+      logAutoCollectStart: '[Auto-scroll collect] Started collecting works on this page (limit {limit}).',
+      logAutoCollectRound: '[Auto-scroll collect] Round {round}: {added} new, {total} total.',
+      logAutoCollectStopLimit: '[Auto-scroll collect] Reached the limit of {limit} works; stopped collecting.',
+      logAutoCollectStopNoMore: '[Auto-scroll collect] No more new content; stopped collecting ({total} total).',
+      logAutoCollectStopUser: '[Auto-scroll collect] Stopped collecting ({total} total).',
+      logAutoCollectStopNavigated: '[Auto-scroll collect] Page changed; stopped collecting ({total} total).',
+      logAutoCollectError: '[Auto-scroll collect] Stopped after an error: {reason}',
+      logAutoCollectLimitSet: '[Settings] Auto-scroll collect limit set to {n} works.',
       logSkipDownloadedOn: '[Settings] Skip previously downloaded artworks enabled.',
       logSkipDownloadedOff: '[Settings] Skip previously downloaded artworks disabled.',
       logSkipDownloaded: '[Save] Skipped {n} previously downloaded image(s).',
@@ -7346,6 +7488,7 @@ code,
     previewThumbMap: new Map(),
     previewFilmstripTabStop: null,
     collectBusy: false,
+    autoCollectBusy: false,
     batchDeleteCount: null,
     saveBtnLabel: null,
     saveManagerBtnLabel: null,
@@ -7473,6 +7616,14 @@ code,
               <button class="btn btn--subtle quick-btn" id="ui-direct-btn" type="button" data-action="download-current" title="${uiEsc(u('directDownloadTitleDisabled'))}" aria-label="${uiEsc(u('directDownloadTitleDisabled'))}" disabled>${uiIcon('download')}<span>${uiEsc(u('directDownloadCurrent'))}</span></button>
               <button class="btn btn--subtle quick-btn" id="ui-id-add-btn" type="button" data-action="open-id-dialog" aria-haspopup="dialog" aria-controls="ui-id-overlay">${uiIcon('list')}<span>${uiEsc(u('addByIdList'))}</span></button>
             </div>
+            <div class="auto-collect-group">
+              <button class="btn btn--subtle auto-collect-btn" id="ui-auto-collect-btn" type="button" data-action="toggle-auto-collect" aria-pressed="false">
+                <span id="ui-auto-collect-icon">${uiIcon('chevronsDown')}</span><span class="auto-collect-label">${uiEsc(u('autoCollect'))}</span>
+              </button>
+              <div class="auto-collect-status" id="ui-auto-collect-status" role="status" aria-live="polite" hidden>
+                ${uiIcon('loader', 'is-spinning')}<span id="ui-auto-collect-status-text"></span>
+              </div>
+            </div>
             <div class="mode-bar" id="ui-mode-bar" hidden>
               ${uiIcon('crosshair')}<span>${uiEsc(u('pickerModeOn'))}</span>
             </div>
@@ -7538,6 +7689,15 @@ code,
                 <div class="setting-field">
                   <label class="check-row"><input class="input-check" type="checkbox" id="ui-setting-skip-downloaded" data-setting="skipDownloaded"><span>${uiEsc(u('skipDownloaded'))}</span></label>
                   <p class="helper setting-helper">${uiEsc(u('skipDownloadedHelp'))}</p>
+                </div>
+                <div class="setting-field">
+                  <div class="setting-field-top">
+                    <label for="ui-setting-auto-collect-limit">${uiEsc(u('autoCollectLimit'))}</label>
+                    <select class="select-control" id="ui-setting-auto-collect-limit" data-setting="autoCollectLimit" aria-label="${uiEsc(u('autoCollectLimitAria'))}" aria-describedby="ui-auto-collect-limit-help">
+                      ${AUTO_COLLECT_LIMITS.map((n) => `<option value="${n}">${uiEsc(u('autoCollectLimitOption', { n }))}</option>`).join('')}
+                    </select>
+                  </div>
+                  <p class="helper" id="ui-auto-collect-limit-help">${uiEsc(u('autoCollectLimitHelp'))}</p>
                 </div>
                 <div class="setting-field">
                   <div class="setting-field-top">
@@ -7777,6 +7937,11 @@ code,
       settingsBtn: get('ui-settings-btn'),
       directBtn: get('ui-direct-btn'),
       idAddBtn: get('ui-id-add-btn'),
+      autoCollectBtn: get('ui-auto-collect-btn'),
+      autoCollectIcon: get('ui-auto-collect-icon'),
+      autoCollectLabel: s.querySelector('.auto-collect-label'),
+      autoCollectStatus: get('ui-auto-collect-status'),
+      autoCollectStatusText: get('ui-auto-collect-status-text'),
       settingsOverlay: get('ui-settings-overlay'),
       settingsDialog: get('ui-settings-dialog'),
       settingsPanelSettings: get('ui-settings-panel-settings'),
@@ -7790,6 +7955,7 @@ code,
       concurrencySelect: get('ui-setting-concurrency'),
       concurrencyHelp: get('ui-concurrency-help'),
       skipDownloadedCheck: get('ui-setting-skip-downloaded'),
+      autoCollectLimitSelect: get('ui-setting-auto-collect-limit'),
       historyCount: get('ui-history-count'),
       clearHistoryBtn: get('ui-clear-history-btn'),
       templateSingleInput: get('ui-setting-template-single'),
@@ -7880,6 +8046,7 @@ code,
     ui.previewThumbMap = new Map();
     ui.previewFilmstripTabStop = null;
     ui.collectBusy = false;
+    ui.autoCollectBusy = false;
     ui.batchDeleteCount = null;
     ui.saveBtnLabel = ui.saveBtn.querySelector('span');
     ui.saveManagerBtnLabel = ui.saveManagerBtn.querySelector('span');
@@ -8042,6 +8209,7 @@ code,
     ui.privateBookmarkCheck.checked = state.bookmarkPrivate;
     ui.autoDownloadOnLikeCheck.checked = state.autoDownloadOnLike;
     if (ui.skipDownloadedCheck) ui.skipDownloadedCheck.checked = state.skipDownloaded;
+    if (ui.autoCollectLimitSelect) ui.autoCollectLimitSelect.value = String(state.autoCollectLimit);
     ui.concurrencySelect.value = String(state.maxConcurrent);
     if (ui.concurrencyHelp) ui.concurrencyHelp.textContent = uiConcurrencyHelpText();
     uiSyncHistoryInfo();
@@ -8205,6 +8373,7 @@ code,
     if (!ui.launcher) return;
     const parts = [];
     if (state.pickerActive) parts.push(u('pickerActiveShort'));
+    if (autoCollect.active) parts.push(u('autoCollectActiveShort', { n: autoCollect.found.size }));
     if (state.paused) parts.push(u('pausedShort'));
     else if (state.active > 0) parts.push(u('activeShort', { n: state.active }));
     else if (state.queue.length > 0) parts.push(u('waitingShort', { n: state.queue.length }));
@@ -8213,7 +8382,7 @@ code,
     ui.launcherMeta.textContent = meta;
     ui.launcherMeta.dataset.tone = state.failed > 0
       ? 'danger'
-      : (state.pickerActive || state.active > 0 || state.queue.length > 0) ? 'accent' : '';
+      : (state.pickerActive || autoCollect.active || state.active > 0 || state.queue.length > 0) ? 'accent' : '';
     ui.launcher.setAttribute('aria-label', meta ? u('launcherAria', { meta }) : u('openDownloader'));
   }
 
@@ -8224,6 +8393,22 @@ code,
     const tip = ready ? u('directDownloadTitleReady') : u('directDownloadTitleDisabled');
     if (ui.directBtn.title !== tip) ui.directBtn.title = tip;
     uiSetAttr(ui.directBtn, 'aria-label', ready ? u('directDownloadCurrent') : tip);
+  }
+
+  function uiSyncAutoCollectUI() {
+    if (!ui.autoCollectBtn) return;
+    const active = autoCollect.active;
+    const label = active ? u('autoCollectStop') : u('autoCollect');
+    if (ui.autoCollectLabel) uiSetText(ui.autoCollectLabel, label);
+    if (ui.autoCollectBusy !== active) {
+      ui.autoCollectBusy = active;
+      if (ui.autoCollectIcon) ui.autoCollectIcon.innerHTML = active ? uiIcon('stop') : uiIcon('chevronsDown');
+    }
+    uiSetAttr(ui.autoCollectBtn, 'aria-pressed', String(active));
+    if (ui.autoCollectStatus) {
+      if (ui.autoCollectStatus.hidden === active) ui.autoCollectStatus.hidden = !active;
+      if (active && ui.autoCollectStatusText) uiSetText(ui.autoCollectStatusText, u('autoCollectStatus', { n: autoCollect.found.size }));
+    }
   }
 
   function uiRenderMainActions() {
@@ -8253,6 +8438,7 @@ code,
     if (ui.modeBar.hidden !== !state.pickerActive) ui.modeBar.hidden = !state.pickerActive;
     if (ui.panel.hidden !== ui.panelHidden) ui.panel.hidden = ui.panelHidden;
     if (ui.launcher.hidden !== !ui.panelHidden) ui.launcher.hidden = !ui.panelHidden;
+    uiSyncAutoCollectUI();
     uiRenderLauncher();
   }
 
@@ -10200,6 +10386,193 @@ code,
     uiRenderLogHistory();
   }
 
+  function autoCollectDocumentHeight() {
+    return Math.max(
+      document.documentElement ? document.documentElement.scrollHeight : 0,
+      document.body ? document.body.scrollHeight : 0,
+    );
+  }
+
+  function autoCollectScrollToBottom() {
+    const top = autoCollectDocumentHeight();
+    try {
+      window.scrollTo({ top, left: 0, behavior: 'instant' });
+    } catch {
+      window.scrollTo(0, top);
+    }
+  }
+
+  function autoCollectElementVisible(element) {
+    if (!element || !element.isConnected) return false;
+    if (element.hidden || element.disabled) return false;
+    if (typeof element.getAttribute === 'function' && element.getAttribute('aria-hidden') === 'true') return false;
+    const style = typeof getComputedStyle === 'function' ? getComputedStyle(element) : null;
+    if (style && (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0')) return false;
+    if (typeof element.getClientRects === 'function' && element.getClientRects().length === 0) return false;
+    return true;
+  }
+
+  function autoCollectFindLoadMore(skipSet) {
+    const nodes = document.querySelectorAll('button, a, [role="button"]');
+    for (const node of nodes) {
+      if (skipSet && skipSet.has(node)) continue;
+      if (!autoCollectElementVisible(node)) continue;
+      const text = String(node.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (!text) continue;
+      if (AUTO_COLLECT_LOAD_MORE_TEXTS.some((phrase) => text === phrase || text.includes(phrase))) return node;
+    }
+    return null;
+  }
+
+  function autoCollectHasNewLinks(found) {
+    const ids = collectVisibleArtworkIds();
+    for (const id of ids) {
+      if (!found.has(id)) return true;
+    }
+    return false;
+  }
+
+  function autoCollectWaitForNewContent(runId, startUrl, found, baselineHeight) {
+    return new Promise((resolve) => {
+      let settled = false;
+      let observer = null;
+      let timer = null;
+      let poll = null;
+      const alive = () => autoCollect.active && autoCollect.runId === runId;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        if (observer) observer.disconnect();
+        clearTimeout(timer);
+        clearInterval(poll);
+        if (autoCollect.wake === wake) autoCollect.wake = null;
+        resolve(result);
+      };
+      const check = () => {
+        if (!alive()) { finish('stopped'); return; }
+        if (location.href !== startUrl) { finish('navigated'); return; }
+        if (autoCollectHasNewLinks(found)) { finish('links'); return; }
+        if (autoCollectDocumentHeight() > baselineHeight + 1) { finish('content'); return; }
+      };
+      const wake = () => finish('stopped');
+      autoCollect.wake = wake;
+      try {
+        if (typeof MutationObserver === 'function') {
+          observer = new MutationObserver(check);
+          observer.observe(document.documentElement, { childList: true, subtree: true });
+        }
+      } catch { /* polling still covers DOM and height changes */ }
+      poll = setInterval(check, AUTO_COLLECT_POLL_MS);
+      timer = setTimeout(() => finish('timeout'), AUTO_COLLECT_WAIT_MS);
+      check();
+    });
+  }
+
+  function finishAutoCollect(reason) {
+    if (!autoCollect.active) return;
+    autoCollect.active = false;
+    const total = autoCollect.found.size;
+    if (reason === 'limit') log(t('logAutoCollectStopLimit', { limit: autoCollect.limit }), 'success');
+    else if (reason === 'nomore') log(t('logAutoCollectStopNoMore', { total }), 'info');
+    else if (reason === 'navigated') log(t('logAutoCollectStopNavigated', { total }), 'warning');
+    else if (reason === 'user') log(t('logAutoCollectStopUser', { total }), 'info');
+    const wake = autoCollect.wake;
+    autoCollect.wake = null;
+    if (typeof wake === 'function') wake();
+    uiRenderMainActions();
+  }
+
+  async function runAutoCollect(runId) {
+    const found = autoCollect.found;
+    const startUrl = autoCollect.startUrl;
+    const limit = autoCollect.limit;
+    const clickedLoadMore = new WeakSet();
+    let staleRounds = 0;
+    let round = 0;
+    const alive = () => autoCollect.active && autoCollect.runId === runId;
+    try {
+      while (alive()) {
+        if (location.href !== startUrl) { finishAutoCollect('navigated'); break; }
+        round += 1;
+        const ids = collectVisibleArtworkIds();
+        const newIds = [];
+        for (const id of ids) {
+          if (found.has(id)) continue;
+          if (found.size >= limit) break;
+          found.add(id);
+          newIds.push(id);
+        }
+        if (newIds.length) uiRenderMainActions();
+        for (let index = 0; index < newIds.length; index += 1) {
+          if (!alive()) break;
+          if (location.href !== startUrl) break;
+          await readAndEnqueue(newIds[index]);
+          if (!alive()) break;
+          if (index < newIds.length - 1) await sleep(AUTO_COLLECT_READ_GAP_MS);
+        }
+        if (!alive()) break;
+        if (location.href !== startUrl) { finishAutoCollect('navigated'); break; }
+        log(t('logAutoCollectRound', { round, added: newIds.length, total: found.size }), 'info');
+        uiRenderMainActions();
+        if (found.size >= limit) { finishAutoCollect('limit'); break; }
+        if (newIds.length > 0) staleRounds = 0;
+        else staleRounds += 1;
+        if (staleRounds >= AUTO_COLLECT_STALE_ROUNDS) { finishAutoCollect('nomore'); break; }
+        const baselineHeight = autoCollectDocumentHeight();
+        autoCollectScrollToBottom();
+        let result = await autoCollectWaitForNewContent(runId, startUrl, found, baselineHeight);
+        if (!alive()) break;
+        if (location.href !== startUrl) { finishAutoCollect('navigated'); break; }
+        if (result === 'links') continue;
+        const loadMore = autoCollectFindLoadMore(clickedLoadMore);
+        if (loadMore) {
+          clickedLoadMore.add(loadMore);
+          const beforeClickHeight = autoCollectDocumentHeight();
+          try { loadMore.click(); } catch { /* ignore click errors */ }
+          result = await autoCollectWaitForNewContent(runId, startUrl, found, beforeClickHeight);
+          if (!alive()) break;
+          if (location.href !== startUrl) { finishAutoCollect('navigated'); break; }
+          if (result === 'links' || result === 'content') continue;
+        } else if (result === 'content') {
+          continue;
+        }
+      }
+    } catch (error) {
+      if (autoCollect.active && autoCollect.runId === runId) {
+        log(t('logAutoCollectError', { reason: error?.message || String(error) }), 'error');
+        finishAutoCollect('error');
+      }
+    }
+  }
+
+  function uiStartAutoCollect() {
+    if (autoCollect.active) return true;
+    const ids = collectVisibleArtworkIds();
+    if (!ids.length) {
+      log(t('noWorks'), 'warning');
+      return false;
+    }
+    autoCollect.runId += 1;
+    autoCollect.active = true;
+    autoCollect.found = new Set();
+    autoCollect.startUrl = location.href;
+    autoCollect.limit = state.autoCollectLimit;
+    autoCollect.wake = null;
+    const runId = autoCollect.runId;
+    log(t('logAutoCollectStart', { limit: autoCollect.limit }), 'info');
+    uiRenderMainActions();
+    runAutoCollect(runId);
+    return true;
+  }
+
+  function uiToggleAutoCollect() {
+    if (autoCollect.active) {
+      finishAutoCollect('user');
+      return false;
+    }
+    return uiStartAutoCollect();
+  }
+
   async function uiCollectFromPage() {
     ui.collectInFlight += 1;
     uiRenderMainActions();
@@ -10257,6 +10630,7 @@ code,
       case 'show-panel': uiSetPanelHidden(false); break;
       case 'toggle-picker': setPickerActive(!state.pickerActive); break;
       case 'collect': uiCollectFromPage(); break;
+      case 'toggle-auto-collect': uiToggleAutoCollect(); break;
       case 'download-current': uiDownloadCurrentArtwork(); break;
       case 'open-id-dialog': uiOpenIdDialog(node); break;
       case 'cancel-id-dialog': uiCloseIdDialog(true); break;
@@ -10413,6 +10787,12 @@ code,
       state.skipDownloaded = target.checked;
       persistSettings();
       log(state.skipDownloaded ? u('logSkipDownloadedOn') : u('logSkipDownloadedOff'), 'info');
+    } else if (setting === 'autoCollectLimit') {
+      const next = Number(target.value);
+      state.autoCollectLimit = AUTO_COLLECT_LIMITS.includes(next) ? next : DEFAULT_AUTO_COLLECT_LIMIT;
+      if (ui.autoCollectLimitSelect) ui.autoCollectLimitSelect.value = String(state.autoCollectLimit);
+      persistSettings();
+      log(t('logAutoCollectLimitSet', { n: state.autoCollectLimit }), 'info');
     } else if (setting === 'maxConcurrent') {
       state.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT_LIMIT, Number(target.value) || DEFAULT_CONCURRENT));
       persistSettings();
