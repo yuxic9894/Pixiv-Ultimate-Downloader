@@ -3912,6 +3912,7 @@ code,
       previewAria: '预览 {title}，第 {page} 页，共 {total} 页',
       bookmarkFailed: '收藏失败',
       previewModeCached: '已缓存原图 · 本地预览',
+      previewModeOriginal: '原图 · 在线预览',
       previewModeThumb: '预览图 · 尚未获取原图',
       closePreview: '关闭图片预览',
       openInNewTab: '在新标签页打开当前图像',
@@ -4098,6 +4099,7 @@ code,
       previewAria: '預覽 {title}，第 {page} 頁，共 {total} 頁',
       bookmarkFailed: '收藏失敗',
       previewModeCached: '已快取原圖 · 本機預覽',
+      previewModeOriginal: '原圖 · 線上預覽',
       previewModeThumb: '預覽圖 · 尚未取得原圖',
       closePreview: '關閉圖片預覽',
       openInNewTab: '在新分頁開啟目前影像',
@@ -4284,6 +4286,7 @@ code,
       previewAria: '{title} をプレビュー、{page} / {total} ページ',
       bookmarkFailed: 'ブックマーク失敗',
       previewModeCached: 'キャッシュ済み元画像 · ローカルプレビュー',
+      previewModeOriginal: '元画像 · オンラインプレビュー',
       previewModeThumb: 'プレビュー画像 · 元画像は未取得',
       closePreview: '画像プレビューを閉じる',
       openInNewTab: '現在の画像を新しいタブで開く',
@@ -4470,6 +4473,7 @@ code,
       previewAria: 'Preview {title}, page {page} of {total}',
       bookmarkFailed: 'Bookmark failed',
       previewModeCached: 'Cached original · local preview',
+      previewModeOriginal: 'Original · online preview',
       previewModeThumb: 'Preview image · original not fetched yet',
       closePreview: 'Close image preview',
       openInNewTab: 'Open current image in a new tab',
@@ -4546,6 +4550,8 @@ code,
     previewItemId: null,
     previewObjectUrl: null,
     previewBlobRef: null,
+    previewLoadToken: 0,
+    previewErrorHandler: null,
     previewFilmstripSignature: '',
     previewFilmstripActive: null,
     previewResizeBound: false,
@@ -4806,7 +4812,7 @@ code,
             <div class="preview-copy"><strong id="ui-preview-title-main"></strong><span id="ui-preview-meta"></span></div>
             <div class="preview-actions">
               <span class="preview-status" id="ui-preview-status"></span>
-              <a class="btn btn--secondary btn--sm" id="ui-preview-external" target="_blank" rel="noopener noreferrer">${uiIcon('externalLink')}${uiEsc(u('openInNewTab'))}</a>
+              <a class="btn btn--secondary btn--sm" id="ui-preview-external" target="_blank" rel="noopener">${uiIcon('externalLink')}${uiEsc(u('openInNewTab'))}</a>
             </div>
           </footer>
         </section>
@@ -5035,6 +5041,8 @@ code,
       ui.previewBlobRef = null;
       setTimeout(() => URL.revokeObjectURL(oldUrl), 30000);
     }
+    uiClearPreviewErrorHandler();
+    ui.previewLoadToken += 1;
     ui.panel = null;
     const host = document.createElement('div');
     host.id = 'pud-root';
@@ -5544,8 +5552,33 @@ code,
     setTimeout(() => URL.revokeObjectURL(oldUrl), 30000);
   }
 
+  function uiApplyPreviewMode(mode, item) {
+    const title = item ? item.title : '';
+    if (mode === 'cached') {
+      ui.previewMode.innerHTML = `${uiIcon('image')}${uiEsc(u('previewModeCached'))}`;
+      ui.previewImage.alt = u('previewAltOriginal', { title });
+    } else if (mode === 'original') {
+      ui.previewMode.innerHTML = `${uiIcon('image')}${uiEsc(u('previewModeOriginal'))}`;
+      ui.previewImage.alt = u('previewAltOriginal', { title });
+    } else {
+      ui.previewMode.innerHTML = `${uiIcon('eye')}${uiEsc(u('previewModeThumb'))}`;
+      ui.previewImage.alt = u('previewAltThumb', { title });
+    }
+  }
+
+  function uiClearPreviewErrorHandler() {
+    if (!ui.previewErrorHandler || !ui.previewImage) return;
+    ui.previewImage.removeEventListener('error', ui.previewErrorHandler);
+    ui.previewErrorHandler = null;
+  }
+
   function uiPopulatePreview(item) {
     if (!item) return;
+    ui.previewLoadToken += 1;
+    const token = ui.previewLoadToken;
+    uiClearPreviewErrorHandler();
+    const originalUrl = item.url || '';
+    const thumbUrl = item.previewUrl || '';
     let source;
     if (item.blob) {
       if (ui.previewBlobRef !== item.blob || !ui.previewObjectUrl) {
@@ -5554,13 +5587,27 @@ code,
         ui.previewBlobRef = item.blob;
       }
       source = ui.previewObjectUrl;
-      ui.previewMode.innerHTML = `${uiIcon('image')}${uiEsc(u('previewModeCached'))}`;
-      ui.previewImage.alt = u('previewAltOriginal', { title: item.title });
+      uiApplyPreviewMode('cached', item);
     } else {
       if (ui.previewObjectUrl) uiReleasePreviewBlob();
-      source = item.previewUrl || item.url;
-      ui.previewMode.innerHTML = `${uiIcon('eye')}${uiEsc(u('previewModeThumb'))}`;
-      ui.previewImage.alt = u('previewAltThumb', { title: item.title });
+      if (originalUrl) {
+        source = originalUrl;
+        uiApplyPreviewMode('original', item);
+        if (thumbUrl && thumbUrl !== originalUrl) {
+          const handleError = () => {
+            if (ui.previewLoadToken !== token) return;
+            if (ui.previewImage.getAttribute('src') !== originalUrl) return;
+            ui.previewErrorHandler = null;
+            uiApplyPreviewMode('thumb', item);
+            if (ui.previewImage.getAttribute('src') !== thumbUrl) ui.previewImage.src = thumbUrl;
+          };
+          ui.previewErrorHandler = handleError;
+          ui.previewImage.addEventListener('error', handleError, { once: true });
+        }
+      } else {
+        source = thumbUrl;
+        uiApplyPreviewMode('thumb', item);
+      }
     }
     if (ui.previewImage.getAttribute('src') !== source) ui.previewImage.src = source;
     ui.previewTitle.textContent = item.filename;
@@ -5571,7 +5618,7 @@ code,
     const status = uiItemStatus(item);
     ui.previewStatus.className = `preview-status${item.status === 'saved' ? ' is-saved' : item.lastError ? ' is-error' : ''}`;
     ui.previewStatus.innerHTML = `${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}<span>${uiEsc(status.text)}</span>`;
-    ui.previewExternal.href = source;
+    ui.previewExternal.href = originalUrl || thumbUrl || '';
   }
 
   function uiPreviewIndex(visible) {
@@ -5713,6 +5760,8 @@ code,
     if (ui.previewFilmstripTrack) ui.previewFilmstripTrack.replaceChildren();
     ui.managerOverlay.inert = false;
     if (ui.previewObjectUrl) uiReleasePreviewBlob();
+    uiClearPreviewErrorHandler();
+    ui.previewLoadToken += 1;
     const target = ui.previewReturnFocus;
     ui.previewReturnFocus = null;
     if (restoreFocus) {
