@@ -3666,6 +3666,45 @@ code,
   white-space: nowrap;
 }
 
+.manager-legend {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  padding: 5px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-window);
+  color: var(--text-2);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.legend-item .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.9;
+}
+
+.legend-item.is-saved {
+  color: var(--success);
+}
+
+.legend-item.is-active {
+  color: var(--accent);
+}
+
+.legend-item.is-error {
+  color: var(--danger);
+}
+
 .manager-content {
   display: grid;
   flex: 1 1 auto;
@@ -4590,11 +4629,18 @@ code,
   white-space: nowrap;
 }
 
+.preview-copy .preview-facts {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
 .preview-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .preview-actions a {
@@ -4769,6 +4815,12 @@ code,
     padding-right: 12px;
   }
 
+  .manager-legend {
+    gap: 3px 10px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
   .grid-viewport {
     padding: 12px;
   }
@@ -4795,6 +4847,12 @@ code,
   .sort-control {
     flex: 1;
     min-width: 0;
+  }
+
+  .manager-legend {
+    gap: 2px 8px;
+    padding-left: 11px;
+    padding-right: 11px;
   }
 
   .sort-control .select-control {
@@ -5052,6 +5110,12 @@ code,
       pausedShort: '已暂停',
       launcherAria: 'Pixiv 下载器，{meta}',
       tabListAria: '按保存状态筛选',
+      legendAria: '卡片状态图例',
+      legendPending: '待保存',
+      legendQueued: '等待获取',
+      legendDownloading: '获取中',
+      legendSaved: '已保存',
+      legendError: '失败',
       managerTitle: '图片管理器',
       itemsCount: '共 {n} 项',
       tabAll: '全部',
@@ -5160,6 +5224,7 @@ code,
       previewModeThumb: '预览图 · 尚未获取原图',
       closePreview: '关闭图片预览',
       openInNewTab: '在新标签页打开当前图像',
+      openArtworkPage: '打开 Pixiv 作品页',
       previewPrev: '上一张',
       previewNext: '下一张',
       previewFilmstripAria: '图片导航',
@@ -5355,6 +5420,12 @@ code,
       pausedShort: '已暫停',
       launcherAria: 'Pixiv 下載器，{meta}',
       tabListAria: '依儲存狀態篩選',
+      legendAria: '卡片狀態圖例',
+      legendPending: '待儲存',
+      legendQueued: '等待取得',
+      legendDownloading: '取得中',
+      legendSaved: '已儲存',
+      legendError: '失敗',
       managerTitle: '圖片管理器',
       itemsCount: '共 {n} 項',
       tabAll: '全部',
@@ -5463,6 +5534,7 @@ code,
       previewModeThumb: '預覽圖 · 尚未取得原圖',
       closePreview: '關閉圖片預覽',
       openInNewTab: '在新分頁開啟目前影像',
+      openArtworkPage: '開啟 Pixiv 作品頁',
       previewPrev: '上一張',
       previewNext: '下一張',
       previewFilmstripAria: '圖片導覽',
@@ -5658,6 +5730,12 @@ code,
       pausedShort: '一時停止中',
       launcherAria: 'Pixiv ダウンローダー、{meta}',
       tabListAria: '保存状態で絞り込む',
+      legendAria: 'カードの状態凡例',
+      legendPending: '保存待ち',
+      legendQueued: '取得待ち',
+      legendDownloading: '取得中',
+      legendSaved: '保存済み',
+      legendError: '失敗',
       managerTitle: '画像マネージャー',
       itemsCount: '全 {n} 件',
       tabAll: 'すべて',
@@ -5766,6 +5844,7 @@ code,
       previewModeThumb: 'プレビュー画像 · 元画像は未取得',
       closePreview: '画像プレビューを閉じる',
       openInNewTab: '現在の画像を新しいタブで開く',
+      openArtworkPage: 'Pixiv 作品ページを開く',
       previewPrev: '前の画像',
       previewNext: '次の画像',
       previewFilmstripAria: '画像ナビゲーション',
@@ -5961,6 +6040,12 @@ code,
       pausedShort: 'Paused',
       launcherAria: 'Pixiv Downloader, {meta}',
       tabListAria: 'Filter by save status',
+      legendAria: 'Card status legend',
+      legendPending: 'To save',
+      legendQueued: 'Queued',
+      legendDownloading: 'Fetching',
+      legendSaved: 'Saved',
+      legendError: 'Failed',
       managerTitle: 'Image manager',
       itemsCount: '{n} items',
       tabAll: 'All',
@@ -6069,6 +6154,7 @@ code,
       previewModeThumb: 'Preview image · original not fetched yet',
       closePreview: 'Close image preview',
       openInNewTab: 'Open current image in a new tab',
+      openArtworkPage: 'Open Pixiv artwork page',
       previewPrev: 'Previous image',
       previewNext: 'Next image',
       previewFilmstripAria: 'Image navigation',
@@ -6489,6 +6575,14 @@ code,
 
           <div class="filter-summary" id="ui-filter-summary" hidden>${uiIcon('funnel')}<span id="ui-filter-summary-text"></span></div>
 
+          <div class="manager-legend" id="ui-manager-legend" role="list" aria-label="${uiEsc(u('legendAria'))}">
+            <span class="legend-item" role="listitem">${uiIcon('circle')}<span>${uiEsc(u('legendPending'))}</span></span>
+            <span class="legend-item is-active" role="listitem">${uiIcon('clock')}<span>${uiEsc(u('legendQueued'))}</span></span>
+            <span class="legend-item is-active" role="listitem">${uiIcon('loader')}<span>${uiEsc(u('legendDownloading'))}</span></span>
+            <span class="legend-item is-saved" role="listitem">${uiIcon('circleCheck')}<span>${uiEsc(u('legendSaved'))}</span></span>
+            <span class="legend-item is-error" role="listitem">${uiIcon('circleAlert')}<span>${uiEsc(u('legendError'))}</span></span>
+          </div>
+
           <div class="manager-content" id="ui-manager-content">
             <div class="grid-viewport" id="ui-grid-viewport" role="region" aria-label="${uiEsc(u('reviewList'))}" tabindex="0">
               <div class="thumb-grid" id="ui-thumb-grid"></div>
@@ -6580,9 +6674,10 @@ code,
             <div class="preview-filmstrip-track" id="ui-preview-filmstrip-track"></div>
           </div>
           <footer class="preview-footer">
-            <div class="preview-copy"><strong id="ui-preview-title-main"></strong><span id="ui-preview-meta"></span></div>
+            <div class="preview-copy"><strong id="ui-preview-title-main"></strong><span id="ui-preview-meta"></span><span class="preview-facts" id="ui-preview-facts"></span></div>
             <div class="preview-actions">
               <span class="preview-status" id="ui-preview-status"></span>
+              <a class="btn btn--secondary btn--sm" id="ui-preview-artwork" target="_blank" rel="noopener">${uiIcon('externalLink')}${uiEsc(u('openArtworkPage'))}</a>
               <a class="btn btn--secondary btn--sm" id="ui-preview-external" target="_blank" rel="noopener">${uiIcon('externalLink')}${uiEsc(u('openInNewTab'))}</a>
             </div>
           </footer>
@@ -6676,7 +6771,9 @@ code,
       previewFilmstripTrack: get('ui-preview-filmstrip-track'),
       previewTitleMain: get('ui-preview-title-main'),
       previewMeta: get('ui-preview-meta'),
+      previewFacts: get('ui-preview-facts'),
       previewStatus: get('ui-preview-status'),
+      previewArtwork: get('ui-preview-artwork'),
       previewExternal: get('ui-preview-external'),
       confirmOverlay: get('ui-confirm-overlay'),
       confirmDialog: get('ui-confirm-dialog'),
@@ -8163,9 +8260,15 @@ code,
     ui.previewTitleMain.textContent = item.title;
     ui.previewTitleMain.title = item.title;
     ui.previewMeta.textContent = u('previewMeta', { artist: item.artist || u('unknownArtist'), id: item.id, page: item.page, total: item.pageCount });
+    const dims = item.width > 0 && item.height > 0 ? `${item.width} × ${item.height} px` : u('dimsPending');
+    const size = Number(item.originalSize) > 0 ? formatFileSize(item.originalSize) : u('sizePending');
+    const facts = `${dims} · ${size}`;
+    ui.previewFacts.textContent = facts;
+    ui.previewFacts.title = facts;
     const status = uiItemStatus(item);
     ui.previewStatus.className = `preview-status${item.status === 'saved' ? ' is-saved' : item.lastError ? ' is-error' : ''}`;
     ui.previewStatus.innerHTML = `${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}<span>${uiEsc(status.text)}</span>`;
+    ui.previewArtwork.href = `https://www.pixiv.net/artworks/${encodeURIComponent(String(item.id ?? ''))}`;
     ui.previewExternal.href = originalUrl || thumbUrl || '';
   }
 
