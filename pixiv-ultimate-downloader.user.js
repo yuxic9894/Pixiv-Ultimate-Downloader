@@ -3204,13 +3204,22 @@ code,
   white-space: nowrap;
 }
 
+.preview-counter {
+  flex: none;
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .preview-canvas {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   flex: 1;
   min-height: 0;
-  padding: 18px;
+  padding: 18px 60px;
   overflow: hidden;
   background: var(--bg-inset);
 }
@@ -3222,6 +3231,107 @@ code,
   object-fit: contain;
   border-radius: 4px;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.2);
+}
+
+.preview-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-window);
+  color: var(--text);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+.preview-nav--prev {
+  left: 12px;
+}
+
+.preview-nav--next {
+  right: 12px;
+}
+
+.preview-nav .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.preview-nav:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.preview-nav:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+.preview-nav:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.preview-nav:focus-visible,
+.preview-thumb:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.preview-filmstrip {
+  flex: none;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-window);
+}
+
+.preview-filmstrip-track {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.preview-thumb {
+  display: block;
+  flex: none;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--bg-inset);
+  opacity: 0.66;
+  cursor: pointer;
+  transition: opacity 140ms ease, border-color 140ms ease;
+}
+
+.preview-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.preview-thumb:hover {
+  opacity: 1;
+}
+
+.preview-thumb.is-current {
+  border-color: var(--accent);
+  opacity: 1;
 }
 
 .preview-footer {
@@ -3507,6 +3617,11 @@ code,
     padding-top: 7px;
     padding-bottom: 8px;
   }
+
+  .preview-thumb {
+    width: 48px;
+    height: 48px;
+  }
 }
 
 @media (max-width: 480px) {
@@ -3533,6 +3648,43 @@ code,
 
   .manager-footer .save-manager {
     min-width: 0;
+  }
+
+  .preview-canvas {
+    padding: 12px 46px;
+  }
+
+  .preview-nav {
+    width: 34px;
+    height: 34px;
+  }
+
+  .preview-nav--prev {
+    left: 6px;
+  }
+
+  .preview-nav--next {
+    right: 6px;
+  }
+
+  .preview-nav .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .preview-filmstrip {
+    padding: 6px 8px;
+  }
+
+  .preview-filmstrip-track {
+    gap: 5px;
+    padding: 3px;
+  }
+
+  .preview-thumb {
+    width: 48px;
+    height: 48px;
+    border-radius: 6px;
   }
 }
 
@@ -3577,6 +3729,7 @@ code,
     sliders: '<path d="M21 4h-7M10 4H3m18 8h-9M8 12H3m18 8h-5m-4 0H3"/><path d="M14 2v4m-6 6v4m8 6v4"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/>',
     chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    chevronLeft: '<path d="m15 18-6-6 6-6"/>',
     chevronRight: '<path d="m9 18 6-6-6-6"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',
     image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
@@ -3762,6 +3915,12 @@ code,
       previewModeThumb: '预览图 · 尚未获取原图',
       closePreview: '关闭图片预览',
       openInNewTab: '在新标签页打开当前图像',
+      previewPrev: '上一张',
+      previewNext: '下一张',
+      previewFilmstripAria: '图片导航',
+      previewThumbAria: '查看第 {index} 张：{title}',
+      previewCounter: '{index} / {total}',
+      previewCounterAria: '第 {index} 张，共 {total} 张',
       previewMeta: '{artist} · #{id} · 第 {page} 页，共 {total} 页',
       previewAltOriginal: '{title} 的原图',
       previewAltThumb: '{title} 的预览图',
@@ -3942,6 +4101,12 @@ code,
       previewModeThumb: '預覽圖 · 尚未取得原圖',
       closePreview: '關閉圖片預覽',
       openInNewTab: '在新分頁開啟目前影像',
+      previewPrev: '上一張',
+      previewNext: '下一張',
+      previewFilmstripAria: '圖片導覽',
+      previewThumbAria: '檢視第 {index} 張：{title}',
+      previewCounter: '{index} / {total}',
+      previewCounterAria: '第 {index} 張，共 {total} 張',
       previewMeta: '{artist} · #{id} · 第 {page} 頁，共 {total} 頁',
       previewAltOriginal: '{title} 的原圖',
       previewAltThumb: '{title} 的預覽圖',
@@ -4122,6 +4287,12 @@ code,
       previewModeThumb: 'プレビュー画像 · 元画像は未取得',
       closePreview: '画像プレビューを閉じる',
       openInNewTab: '現在の画像を新しいタブで開く',
+      previewPrev: '前の画像',
+      previewNext: '次の画像',
+      previewFilmstripAria: '画像ナビゲーション',
+      previewThumbAria: '{index} 枚目を表示：{title}',
+      previewCounter: '{index} / {total}',
+      previewCounterAria: '{index} / {total} 枚',
       previewMeta: '{artist} · #{id} · {page} / {total} ページ',
       previewAltOriginal: '{title} の元画像',
       previewAltThumb: '{title} のプレビュー画像',
@@ -4302,6 +4473,12 @@ code,
       previewModeThumb: 'Preview image · original not fetched yet',
       closePreview: 'Close image preview',
       openInNewTab: 'Open current image in a new tab',
+      previewPrev: 'Previous image',
+      previewNext: 'Next image',
+      previewFilmstripAria: 'Image navigation',
+      previewThumbAria: 'View image {index}: {title}',
+      previewCounter: '{index} / {total}',
+      previewCounterAria: 'Image {index} of {total}',
       previewMeta: '{artist} · #{id} · page {page} of {total}',
       previewAltOriginal: 'Original image for {title}',
       previewAltThumb: 'Preview image for {title}',
@@ -4369,6 +4546,9 @@ code,
     previewItemId: null,
     previewObjectUrl: null,
     previewBlobRef: null,
+    previewFilmstripSignature: '',
+    previewFilmstripActive: null,
+    previewResizeBound: false,
     confirmItems: [],
     confirmKind: null,
   };
@@ -4611,9 +4791,17 @@ code,
           <header class="preview-header">
             <span class="preview-kicker" id="ui-preview-mode"></span>
             <span class="preview-title" id="ui-preview-title"></span>
+            <span class="preview-counter" id="ui-preview-counter" aria-live="polite"></span>
             <button class="icon-button" type="button" data-action="close-preview" aria-label="${uiEsc(u('closePreview'))}" title="${uiEsc(u('closePreview'))}">${uiIcon('x')}</button>
           </header>
-          <div class="preview-canvas"><img id="ui-preview-image" alt=""></div>
+          <div class="preview-canvas">
+            <button class="preview-nav preview-nav--prev" id="ui-preview-prev" type="button" data-action="preview-prev" aria-label="${uiEsc(u('previewPrev'))}" title="${uiEsc(u('previewPrev'))}">${uiIcon('chevronLeft')}</button>
+            <img id="ui-preview-image" alt="">
+            <button class="preview-nav preview-nav--next" id="ui-preview-next" type="button" data-action="preview-next" aria-label="${uiEsc(u('previewNext'))}" title="${uiEsc(u('previewNext'))}">${uiIcon('chevronRight')}</button>
+          </div>
+          <div class="preview-filmstrip" id="ui-preview-filmstrip" role="group" aria-label="${uiEsc(u('previewFilmstripAria'))}">
+            <div class="preview-filmstrip-track" id="ui-preview-filmstrip-track"></div>
+          </div>
           <footer class="preview-footer">
             <div class="preview-copy"><strong id="ui-preview-title-main"></strong><span id="ui-preview-meta"></span></div>
             <div class="preview-actions">
@@ -4701,6 +4889,11 @@ code,
       previewMode: get('ui-preview-mode'),
       previewTitle: get('ui-preview-title'),
       previewImage: get('ui-preview-image'),
+      previewCounter: get('ui-preview-counter'),
+      previewPrev: get('ui-preview-prev'),
+      previewNext: get('ui-preview-next'),
+      previewFilmstrip: get('ui-preview-filmstrip'),
+      previewFilmstripTrack: get('ui-preview-filmstrip-track'),
       previewTitleMain: get('ui-preview-title-main'),
       previewMeta: get('ui-preview-meta'),
       previewStatus: get('ui-preview-status'),
@@ -4861,6 +5054,14 @@ code,
     shadow.addEventListener('change', uiHandleChange);
     shadow.addEventListener('input', uiHandleInput);
     shadow.addEventListener('keydown', uiHandleKeydown);
+    if (!ui.previewResizeBound) {
+      ui.previewResizeBound = true;
+      window.addEventListener('resize', () => {
+        if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewFilmstripTrack) return;
+        const active = ui.previewFilmstripTrack.querySelector('[aria-current="true"]');
+        if (active) uiScrollPreviewThumb(active);
+      });
+    }
 
     ui.panel.hidden = ui.panelHidden;
     ui.launcher.hidden = !ui.panelHidden;
@@ -5374,6 +5575,112 @@ code,
     ui.previewExternal.href = source;
   }
 
+  function uiPreviewIndex(visible) {
+    return visible.findIndex((item) => uiItemKey(item) === ui.previewItemId);
+  }
+
+  function uiScrollPreviewThumb(button) {
+    const track = ui.previewFilmstripTrack;
+    if (!button || !track) return;
+    const trackRect = track.getBoundingClientRect();
+    const buttonRect = button.getBoundingClientRect();
+    const center = (buttonRect.left - trackRect.left) + track.scrollLeft + buttonRect.width / 2;
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    const left = Math.max(0, Math.min(maxScroll, center - track.clientWidth / 2));
+    const reduceMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (typeof track.scrollTo === 'function' && !reduceMotion) {
+      track.scrollTo({ left, behavior: 'smooth' });
+    } else {
+      track.scrollLeft = left;
+    }
+  }
+
+  function uiSyncPreviewFilmstrip() {
+    const track = ui.previewFilmstripTrack;
+    if (!track) return;
+    let activeButton = null;
+    for (const button of track.querySelectorAll('.preview-thumb')) {
+      const current = button.dataset.id === ui.previewItemId;
+      button.classList.toggle('is-current', current);
+      if (current) {
+        button.setAttribute('aria-current', 'true');
+        activeButton = button;
+      } else {
+        button.removeAttribute('aria-current');
+      }
+    }
+    if (activeButton && activeButton !== ui.previewFilmstripActive) {
+      uiScrollPreviewThumb(activeButton);
+    }
+    ui.previewFilmstripActive = activeButton;
+  }
+
+  function uiRenderPreviewFilmstrip(visible) {
+    const track = ui.previewFilmstripTrack;
+    if (!track) return;
+    const signature = visible.map((item) => uiItemKey(item)).join('|');
+    let hadFocus = false;
+    if (ui.previewFilmstripSignature !== signature) {
+      hadFocus = Boolean(ui.previewFilmstrip && ui.previewFilmstrip.contains(ui.shadow.activeElement));
+      ui.previewFilmstripSignature = signature;
+      ui.previewFilmstripActive = null;
+      track.innerHTML = visible.map((item, index) => `
+        <button class="preview-thumb" type="button" data-action="preview-jump" data-id="${uiEsc(uiItemKey(item))}" aria-label="${uiEsc(u('previewThumbAria', { index: index + 1, title: item.title }))}" title="${uiEsc(item.title)}">
+          <img src="${uiEsc(item.previewUrl || item.url)}" alt="" loading="lazy" decoding="async">
+        </button>
+      `).join('');
+    }
+    if (ui.previewFilmstrip) ui.previewFilmstrip.hidden = visible.length === 0;
+    uiSyncPreviewFilmstrip();
+    if (hadFocus) {
+      const replacement = track.querySelector('[aria-current="true"]') || track.querySelector('.preview-thumb');
+      uiFocus(replacement || ui.previewDialog);
+    }
+  }
+
+  function uiUpdatePreviewNav(visible = getFilteredReviewItems()) {
+    if (!ui.previewPrev || !ui.previewNext) return;
+    const total = visible.length;
+    const index = uiPreviewIndex(visible);
+    const navigable = total > 1;
+    ui.previewPrev.disabled = !navigable;
+    ui.previewNext.disabled = !navigable;
+    if (ui.previewCounter) {
+      ui.previewCounter.hidden = index < 0;
+      if (index >= 0) {
+        const current = index + 1;
+        ui.previewCounter.textContent = u('previewCounter', { index: current, total });
+        ui.previewCounter.setAttribute('aria-label', u('previewCounterAria', { index: current, total }));
+      }
+    }
+    uiRenderPreviewFilmstrip(visible);
+  }
+
+  function uiSelectPreviewItem(item, options = {}) {
+    if (!item) return;
+    const previousActive = ui.shadow.activeElement;
+    const focusWasThumb = Boolean(previousActive && previousActive.classList && previousActive.classList.contains('preview-thumb'));
+    ui.previewItemId = uiItemKey(item);
+    uiPopulatePreview(item);
+    uiUpdatePreviewNav();
+    if (options.focusThumb || focusWasThumb) {
+      const active = ui.previewFilmstripTrack && ui.previewFilmstripTrack.querySelector('[aria-current="true"]');
+      if (active) uiFocus(active);
+    }
+  }
+
+  function uiStepPreview(delta) {
+    if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewItemId) return;
+    const visible = getFilteredReviewItems();
+    if (!visible.length) return;
+    const current = uiPreviewIndex(visible);
+    const next = current < 0
+      ? (delta > 0 ? 0 : visible.length - 1)
+      : (current + delta + visible.length) % visible.length;
+    if (next === current) return;
+    uiSelectPreviewItem(visible[next]);
+  }
+
   function uiOpenPreview(id, opener = null) {
     const item = uiItemByKey(id);
     if (!item) return;
@@ -5382,6 +5689,7 @@ code,
     uiPopulatePreview(item);
     ui.previewOverlay.hidden = false;
     ui.managerOverlay.inert = true;
+    uiUpdatePreviewNav();
     uiFocus(ui.previewDialog);
   }
 
@@ -5393,19 +5701,28 @@ code,
       return;
     }
     uiPopulatePreview(item);
+    uiUpdatePreviewNav();
   }
 
   function uiClosePreview(restoreFocus = true) {
     if (!ui.previewOverlay || ui.previewOverlay.hidden) return;
+    const itemId = ui.previewItemId;
     ui.previewOverlay.hidden = true;
     ui.previewItemId = null;
+    ui.previewFilmstripSignature = '';
+    ui.previewFilmstripActive = null;
+    if (ui.previewFilmstripTrack) ui.previewFilmstripTrack.replaceChildren();
     ui.managerOverlay.inert = false;
     if (ui.previewObjectUrl) uiReleasePreviewBlob();
     const target = ui.previewReturnFocus;
     ui.previewReturnFocus = null;
     if (restoreFocus) {
-      if (target && target.isConnected) uiFocus(target);
-      else uiFocus(ui.managerDialog);
+      if (target && target.isConnected) {
+        uiFocus(target);
+      } else {
+        const cardButton = itemId ? ui.shadow.querySelector(`[data-card-id="${itemId}"] .media-button`) : null;
+        uiFocus(cardButton || ui.managerDialog);
+      }
     }
   }
 
@@ -5563,6 +5880,13 @@ code,
         break;
       case 'reset-advanced': uiResetAdvancedFilters(); break;
       case 'open-preview': uiOpenPreview(node.dataset.id, node); break;
+      case 'preview-prev': uiStepPreview(-1); break;
+      case 'preview-next': uiStepPreview(1); break;
+      case 'preview-jump': {
+        const item = uiItemByKey(node.dataset.id);
+        if (item) uiSelectPreviewItem(item, { focusThumb: true });
+        break;
+      }
       case 'delete-one': {
         const item = uiItemByKey(node.dataset.id);
         if (item && !isLocked(item)) uiOpenDeleteConfirm([item], 'single', node);
@@ -5656,6 +5980,18 @@ code,
       else if (top === ui.previewOverlay) uiClosePreview(true);
       else if (top === ui.managerOverlay) uiCloseManager(true);
       return;
+    }
+    if (top === ui.previewOverlay && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        uiStepPreview(-1);
+        return;
+      }
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        uiStepPreview(1);
+        return;
+      }
     }
     if (event.key !== 'Tab') return;
     const focusable = uiFocusable(top);
