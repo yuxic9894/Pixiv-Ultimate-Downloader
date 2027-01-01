@@ -36,7 +36,7 @@ A generic `zh` preference defaults to Simplified Chinese. No manual language swi
 - 图片管理器支持缩略图预览、勾选保留、删除记录、大图查看、全部 / 未保存 / 已保存筛选。
 - 支持排序、全选、反选、清空选择、批量删除和分类数量统计。删除记录不会删除已保存到磁盘的文件。
 - 高级筛选支持关键词 AND / OR / NOT、标题 / 作者 / 作品 ID / 标签 / 文件名检索、作品类型、宽高范围及图片方向。
-- 点击「保存所选图片」后才并发获取所选原图并触发浏览器保存。Safari 并发上限为 2；其他浏览器默认 4，可设置 1–12。
+- 点击「保存所选」后才并发获取所选原图并触发浏览器保存。Safari 并发上限为 2；其他浏览器默认 4，可设置 1–12。
 - 保存触发后自动收藏作品，默认使用私密收藏；多页作品只收藏一次，已收藏作品跳过。
 - 文件命名模板支持 `{artist}`、`{title}`、`{id}`、`{page}`、`{pageCount}`、`{pageSuffix}`。
 - 显示原图尺寸、文件大小和获取进度；支持暂停 / 继续、可折叠日志。隐藏面板不会停止任务。
@@ -47,7 +47,7 @@ A generic `zh` preference defaults to Simplified Chinese. No manual language swi
 - 圖片管理器支援縮圖預覽、勾選保留、刪除記錄、大圖檢視、全部 / 未儲存 / 已儲存篩選。
 - 支援排序、全選、反選、清空選取、批次刪除和分類數量統計。刪除記錄不會刪除已儲存至磁碟的檔案。
 - 進階篩選支援關鍵字 AND / OR / NOT、標題 / 作者 / 作品 ID / 標籤 / 檔案名稱搜尋、作品類型、寬高範圍及圖片方向。
-- 點擊「儲存所選圖片」後才會並發取得所選原圖並觸發瀏覽器儲存。Safari 並發上限為 2；其他瀏覽器預設 4，可設定 1–12。
+- 點擊「儲存所選」後才會並發取得所選原圖並觸發瀏覽器儲存。Safari 並發上限為 2；其他瀏覽器預設 4，可設定 1–12。
 - 觸發儲存後自動收藏作品，預設使用私人收藏；多頁作品只收藏一次，已收藏作品會略過。
 - 檔案命名範本支援 `{artist}`、`{title}`、`{id}`、`{page}`、`{pageCount}`、`{pageSuffix}`。
 - 顯示原圖尺寸、檔案大小和取得進度；支援暫停 / 繼續、可收合日誌。隱藏面板不會停止工作。
@@ -58,7 +58,7 @@ A generic `zh` preference defaults to Simplified Chinese. No manual language swi
 - 画像管理画面ではサムネイル確認、選択、記録削除、拡大表示、すべて / 未保存 / 保存済みの絞り込みができます。
 - 並べ替え、すべて選択、選択反転、選択解除、一括削除、件数表示に対応します。記録を削除しても保存済みファイルは削除されません。
 - 詳細フィルターはキーワード AND / OR / NOT、タイトル / 作者 / 作品ID / タグ / ファイル名、作品タイプ、幅・高さ、画像の向きに対応します。
-- 「選択した画像を保存」を押した後にのみ原画像を並行取得し、ブラウザー保存を開始します。Safariは最大2並列、その他は初期値4で1～12に設定できます。
+- 「選択した作品を保存」を押した後にのみ原画像を並行取得し、ブラウザー保存を開始します。Safariは最大2並列、その他は初期値4で1～12に設定できます。
 - 保存開始後に作品を自動ブックマークします。初期設定は非公開で、複数ページ作品は1回だけ登録し、登録済み作品はスキップします。
 - ファイル名テンプレートは `{artist}`、`{title}`、`{id}`、`{page}`、`{pageCount}`、`{pageSuffix}` に対応します。
 - 元画像の寸法、容量、取得進捗を表示し、一時停止 / 再開、ログの折りたたみに対応します。パネルを隠してもタスクは継続します。
@@ -69,7 +69,7 @@ A generic `zh` preference defaults to Simplified Chinese. No manual language swi
 - The image manager provides thumbnail review, selection, record removal, full-size viewing, and All / Pending / Saved filters.
 - Supports sorting, select all, invert selection, clear selection, bulk deletion, and category counts. Removing a record does not delete a file already saved to disk.
 - Advanced filters support AND / OR / NOT keywords, searchable fields, artwork type, width/height ranges, and image orientation.
-- Original images are fetched concurrently only after clicking **Save selected images**. Safari concurrency is capped at 2; other browsers default to 4 and can be configured from 1 to 12.
+- Original images are fetched concurrently only after clicking **Save selected**. Safari concurrency is capped at 2; other browsers default to 4 and can be configured from 1 to 12.
 - Automatic bookmarking after a save trigger is enabled by default and uses private bookmarks. Multi-page works are bookmarked once; already-bookmarked works are skipped.
 - Filename templates support `{artist}`, `{title}`, `{id}`, `{page}`, `{pageCount}`, and `{pageSuffix}`.
 - Shows original dimensions, file size, and transfer progress; supports pause / resume and collapsible logs. Hiding the panel does not stop tasks.
@@ -86,7 +86,7 @@ https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv
 
 ## Usage / 使用方法
 
-On artwork pages, the collection button adds the current work. On search/profile pages, it collects artwork links already present in the page DOM. Scroll to load more results before collecting; automatic scrolling and pagination are not implemented. Review thumbnails, select the images to keep, then click **Save selected images**. Pause stops new tasks from starting; active requests may finish.
+On artwork pages, the collection button adds the current work. On search/profile pages, it collects artwork links already present in the page DOM. Scroll to load more results before collecting; automatic scrolling and pagination are not implemented. Review thumbnails, select the images to keep, then click **Save selected**. Pause stops new tasks from starting; active requests may finish.
 
 ## Filename template / 文件命名模板
 
