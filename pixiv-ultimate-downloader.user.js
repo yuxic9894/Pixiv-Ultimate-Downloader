@@ -3739,6 +3739,11 @@
   display: none !important;
 }
 
+.pud-layer {
+  pointer-events: none;
+  touch-action: none;
+}
+
 button,
 input,
 select,
@@ -4192,6 +4197,7 @@ code,
   overflow-y: auto;
   padding: 12px 16px 10px;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
 }
@@ -4604,6 +4610,8 @@ code,
   margin-top: 6px;
   padding: 1px 1px 4px;
   overflow-x: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
 }
@@ -4937,6 +4945,7 @@ code,
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
 }
@@ -5387,6 +5396,8 @@ code,
 .log-body {
   max-height: 156px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
   background: var(--bg-inset);
@@ -5865,6 +5876,7 @@ code,
   overflow-y: auto;
   padding: 14px 16px 16px;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
@@ -6587,6 +6599,7 @@ code,
   overflow-y: auto;
   padding: 2px 14px 12px;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
 }
@@ -7034,6 +7047,7 @@ code,
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior: contain;
+  touch-action: pan-x;
   scrollbar-width: thin;
 }
 
@@ -9518,6 +9532,7 @@ code,
   const ui = {
     host: null,
     shadow: null,
+    layer: null,
     panel: null,
     launcher: null,
     logHistory: [],
@@ -9716,6 +9731,61 @@ code,
     ui.confirmAssurance.textContent = u('confirmAssurance');
   }
 
+  function uiLayerScrollableAncestor(target, event) {
+    const layer = ui.layer;
+    let node = target instanceof Element ? target : null;
+    const dxRaw = event.deltaX || 0;
+    const dyRaw = event.deltaY || 0;
+    const shift = Boolean(event.shiftKey);
+    while (node && node !== layer) {
+      const style = getComputedStyle(node);
+      const oy = style.overflowY;
+      const ox = style.overflowX;
+      const canY = (oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight + 1;
+      const canX = (ox === 'auto' || ox === 'scroll') && node.scrollWidth > node.clientWidth + 1;
+      if (canY || canX) {
+        const mode = event.deltaMode;
+        const dy = dyRaw * (mode === 1 ? 16 : mode === 2 ? (node.clientHeight || 600) : 1);
+        const dx = dxRaw * (mode === 1 ? 16 : mode === 2 ? (node.clientWidth || 600) : 1);
+        const horizontal = canX && (!canY || Math.abs(dx) > Math.abs(dy) || (shift && dx === 0 && dy !== 0));
+        if (horizontal) {
+          const amount = dx !== 0 ? dx : (shift ? dy : 0);
+          if (!amount) return { scrollable: true, can: false };
+          return { scrollable: true, can: amount > 0 ? node.scrollLeft + node.clientWidth < node.scrollWidth - 1 : node.scrollLeft > 1 };
+        }
+        if (!canY) return { scrollable: true, can: false };
+        if (!dy) return { scrollable: true, can: false };
+        return { scrollable: true, can: dy > 0 ? node.scrollTop + node.clientHeight < node.scrollHeight - 1 : node.scrollTop > 1 };
+      }
+      node = node.parentElement;
+    }
+    return { scrollable: false, can: false };
+  }
+
+  function uiHandleLayerWheel(event) {
+    if (event.defaultPrevented) return;
+    if (!event.deltaX && !event.deltaY) return;
+    const hit = uiLayerScrollableAncestor(event.target, event);
+    if (hit.scrollable && hit.can) return;
+    if (event.cancelable) event.preventDefault();
+  }
+
+  function uiBindLayerListeners() {
+    const layer = ui.layer;
+    if (!layer) return;
+    layer.addEventListener('click', uiHandleDragClickCapture, true);
+    layer.addEventListener('click', uiHandleClick);
+    layer.addEventListener('change', uiHandleChange);
+    layer.addEventListener('input', uiHandleInput);
+    layer.addEventListener('keydown', uiHandleKeydown);
+    layer.addEventListener('pointerover', uiHoverZoomHandlePointerOver);
+    layer.addEventListener('pointerout', uiHoverZoomHandlePointerOut);
+    layer.addEventListener('pointerdown', uiHoverZoomHandlePointerDown, true);
+    layer.addEventListener('pointercancel', uiHoverZoomHandlePointerDown, true);
+    layer.addEventListener('scroll', uiHoverZoomHandleScroll, true);
+    layer.addEventListener('wheel', uiHandleLayerWheel, { passive: false });
+  }
+
   function uiBindPreviewCanvas() {
     if (!ui.previewCanvas) return;
     ui.previewCanvas.addEventListener('wheel', uiHandlePreviewWheel, { passive: false });
@@ -9752,6 +9822,7 @@ code,
     uiBindPanelDrag();
     uiApplyPanelCorner();
     uiResetPanelInlineStyles();
+    uiBindLayerListeners();
     uiBindPreviewCanvas();
     ui.settingsTab = saved.settings ? saved.settings.tab : 'settings';
     ui.settingsOpen = false;
@@ -9919,6 +9990,7 @@ code,
       ['landscape', u('orientationLandscape')], ['portrait', u('orientationPortrait')], ['square', u('orientationSquare')],
     ]);
     return `
+      <div class="pud-layer" id="pud-layer">
       <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">${uiSprite()}</svg>
 
       <section class="floating-panel" id="pud-panel" aria-label="Pixiv Ultimate Downloader">
@@ -10406,12 +10478,14 @@ code,
         <div class="hover-zoom-media"><img id="ui-hover-zoom-img" alt="" draggable="false" decoding="async"></div>
         <div class="hover-zoom-caption" id="ui-hover-zoom-caption"></div>
       </div>
+      </div>
     `;
   }
   function uiBindRefs() {
     const s = ui.shadow;
     const get = (id) => s.getElementById(id);
     Object.assign(ui, {
+      layer: get('pud-layer'),
       panel: get('pud-panel'),
       collectBtn: get('ui-collect-btn'),
       collectIcon: get('ui-collect-icon'),
@@ -10828,16 +10902,7 @@ code,
     uiApplyPanelCorner();
     uiResetPanelInlineStyles();
 
-    shadow.addEventListener('click', uiHandleDragClickCapture, true);
-    shadow.addEventListener('click', uiHandleClick);
-    shadow.addEventListener('change', uiHandleChange);
-    shadow.addEventListener('input', uiHandleInput);
-    shadow.addEventListener('keydown', uiHandleKeydown);
-    shadow.addEventListener('pointerover', uiHoverZoomHandlePointerOver);
-    shadow.addEventListener('pointerout', uiHoverZoomHandlePointerOut);
-    shadow.addEventListener('pointerdown', uiHoverZoomHandlePointerDown, true);
-    shadow.addEventListener('pointercancel', uiHoverZoomHandlePointerDown, true);
-    shadow.addEventListener('scroll', uiHoverZoomHandleScroll, true);
+    uiBindLayerListeners();
     if (ui.gridViewport) ui.gridViewport.addEventListener('scroll', uiHoverZoomHandleScroll, { passive: true });
     if (!ui.hoverZoomGlobalBound) {
       ui.hoverZoomGlobalBound = true;
@@ -12610,11 +12675,11 @@ code,
 
   function uiHandlePreviewWheel(event) {
     if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewItemId) return;
-    if (uiPreviewIsNovel()) { event.preventDefault(); return; }
+    if (uiPreviewIsNovel()) { if (event.cancelable) event.preventDefault(); return; }
     const target = event.target;
     if (target instanceof Element && target.closest('.preview-nav')) return;
     if (!event.deltaY) return;
-    event.preventDefault();
+    if (event.cancelable) event.preventDefault();
     const img = ui.previewImage;
     if (!img) return;
     const maxScale = uiPreviewMaxScale();
@@ -12651,7 +12716,7 @@ code,
     const zoom = ui.previewZoom;
     if (zoom.scale <= 1 || ui.previewZoomDrag) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    event.preventDefault();
+    if (event.cancelable) event.preventDefault();
     ui.previewZoomDrag = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -12674,7 +12739,7 @@ code,
       uiEndPreviewDrag(event);
       return;
     }
-    event.preventDefault();
+    if (event.cancelable) event.preventDefault();
     zoom.x = drag.originX + (event.clientX - drag.startX);
     zoom.y = drag.originY + (event.clientY - drag.startY);
     uiClampPreviewPan(drag.geometry);
@@ -13689,13 +13754,13 @@ code,
 
   function uiHandleDragClickCapture(event) {
     if (ui.panelDrag) {
-      event.preventDefault();
+      if (event.cancelable) event.preventDefault();
       event.stopPropagation();
       return;
     }
     if (ui.panelDragClickSuppressUntil && performance.now() < ui.panelDragClickSuppressUntil) {
       ui.panelDragClickSuppressUntil = 0;
-      event.preventDefault();
+      if (event.cancelable) event.preventDefault();
       event.stopPropagation();
     }
   }
