@@ -61,6 +61,13 @@
   const UGOIRA_GIF_MAX_COLORS = 256;
   const DOWNLOAD_SIZE_VALUES = ['original', 'regular'];
   const DEFAULT_DOWNLOAD_SIZE = 'original';
+  const HOVER_ZOOM_DELAY_MS = 350;
+  const HOVER_ZOOM_MEDIA_QUERY = '(hover: hover) and (pointer: fine)';
+  const HOVER_ZOOM_PREFERRED_WIDTH = 400;
+  const HOVER_ZOOM_MIN_WIDTH = 360;
+  const HOVER_ZOOM_MAX_WIDTH = 420;
+  const HOVER_ZOOM_MARGIN = 12;
+  const HOVER_ZOOM_GAP = 12;
   const REVIEW_SORT_VALUES = ['added-desc', 'added-asc', 'artist', 'id', 'page', 'filename'];
   const REVIEW_FILTER_VALUES = ['all', 'pending', 'saved'];
   const REVIEW_VIEW_VALUES = ['flat', 'grouped'];
@@ -95,7 +102,7 @@
     downloadSize: DEFAULT_DOWNLOAD_SIZE,
     downloadHistory: new Map(), sessionSavedIds: new Set(),
     log: null, language: LANGUAGE, languageSetting: DEFAULT_LANGUAGE, theme: DEFAULT_THEME, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
-    panelCorner: DEFAULT_PANEL_CORNER, hotkeyEnabled: true,
+    panelCorner: DEFAULT_PANEL_CORNER, hotkeyEnabled: true, hoverZoomEnabled: true,
     reviewFilter: 'all', reviewSort: 'added-desc', reviewView: 'flat',
     pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null,
     pickerTypeCache: new Map(), pickerTypePending: new Set(),
@@ -135,6 +142,7 @@
   if (typeof savedSettings.autoDownloadOnLike === 'boolean') state.autoDownloadOnLike = savedSettings.autoDownloadOnLike;
   if (typeof savedSettings.skipDownloaded === 'boolean') state.skipDownloaded = savedSettings.skipDownloaded;
   if (typeof savedSettings.autoResumeDownloads === 'boolean') state.autoResumeDownloads = savedSettings.autoResumeDownloads;
+  if (typeof savedSettings.hoverZoomEnabled === 'boolean') state.hoverZoomEnabled = savedSettings.hoverZoomEnabled;
   if (typeof savedSettings.autoCollectLimit === 'number' && AUTO_COLLECT_LIMITS.includes(savedSettings.autoCollectLimit)) state.autoCollectLimit = savedSettings.autoCollectLimit;
   if (UGOIRA_MODES.includes(savedSettings.ugoiraMode)) state.ugoiraMode = savedSettings.ugoiraMode;
   if (typeof savedSettings.ugoiraGifMaxSize === 'number' && UGOIRA_GIF_MAX_SIZES.includes(savedSettings.ugoiraGifMaxSize)) state.ugoiraGifMaxSize = savedSettings.ugoiraGifMaxSize;
@@ -152,6 +160,7 @@
   const savedHotkeyInvalid = savedSettings.hotkeyEnabled !== undefined && typeof savedSettings.hotkeyEnabled !== 'boolean';
   const savedDownloadSizeInvalid = savedSettings.downloadSize !== undefined && !DOWNLOAD_SIZE_VALUES.includes(savedSettings.downloadSize);
   const savedAutoResumeDownloadsInvalid = savedSettings.autoResumeDownloads !== undefined && typeof savedSettings.autoResumeDownloads !== 'boolean';
+  const savedHoverZoomInvalid = savedSettings.hoverZoomEnabled !== undefined && typeof savedSettings.hoverZoomEnabled !== 'boolean';
   state.panelCorner = PANEL_CORNER_VALUES.includes(savedSettings.panelCorner) ? savedSettings.panelCorner : DEFAULT_PANEL_CORNER;
   state.hotkeyEnabled = typeof savedSettings.hotkeyEnabled === 'boolean' ? savedSettings.hotkeyEnabled : true;
   function persistSettings() {
@@ -177,10 +186,11 @@
         language: state.languageSetting,
         panelCorner: state.panelCorner,
         hotkeyEnabled: state.hotkeyEnabled,
+        hoverZoomEnabled: state.hoverZoomEnabled,
       }));
     } catch { /* storage may be unavailable */ }
   }
-  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid || savedPanelCornerInvalid || savedHotkeyInvalid || savedDownloadSizeInvalid || savedAutoResumeDownloadsInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
+  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid || savedPanelCornerInvalid || savedHotkeyInvalid || savedDownloadSizeInvalid || savedAutoResumeDownloadsInvalid || savedHoverZoomInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
 
   let themeMediaBound = false;
   function systemPrefersDark() {
@@ -3603,6 +3613,9 @@
   --focus: #0a66d8;
   --shadow-window: 0 16px 40px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
   --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.22), 0 2px 10px rgba(0, 0, 0, 0.1);
+  --hover-zoom-bg: rgba(255, 255, 255, 0.82);
+  --hover-zoom-border: rgba(255, 255, 255, 0.6);
+  --hover-zoom-shadow: 0 18px 44px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
   --scroll-thumb: #b9b9c2;
   font-family: var(--font-sans);
   font-size: 13px;
@@ -3648,6 +3661,9 @@
     --focus: #6baeff;
     --shadow-window: 0 18px 46px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
     --shadow-dialog: 0 28px 72px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.32);
+    --hover-zoom-bg: rgba(28, 28, 30, 0.82);
+    --hover-zoom-border: rgba(255, 255, 255, 0.12);
+    --hover-zoom-shadow: 0 22px 54px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
     --scroll-thumb: #505057;
   }
 }
@@ -3686,6 +3702,9 @@
   --focus: #6baeff;
   --shadow-window: 0 18px 46px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
   --shadow-dialog: 0 28px 72px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.32);
+  --hover-zoom-bg: rgba(28, 28, 30, 0.82);
+  --hover-zoom-border: rgba(255, 255, 255, 0.12);
+  --hover-zoom-shadow: 0 22px 54px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
   --scroll-thumb: #505057;
 }
 
@@ -6051,6 +6070,87 @@ code,
   box-shadow: 0 0 0 1px var(--accent);
 }
 
+.hover-zoom {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  border: 1px solid var(--hover-zoom-border);
+  border-radius: 14px;
+  background: var(--hover-zoom-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: var(--hover-zoom-shadow);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px) scale(0.98);
+  transform-origin: var(--hover-zoom-origin, left center);
+  transition: opacity 160ms ease-out, transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.hover-zoom.is-open {
+  opacity: 1;
+  transform: none;
+}
+
+.hover-zoom-media {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  background: var(--thumb-bg);
+}
+
+.hover-zoom-media img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: min(72vh, 560px);
+  object-fit: contain;
+}
+
+.hover-zoom-caption {
+  flex: none;
+  padding: 8px 12px 9px;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 16px;
+  letter-spacing: 0.005em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hover-zoom-caption:empty {
+  display: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .hover-zoom {
+    background: var(--bg-window);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .hover-zoom {
+    border-color: var(--border-strong);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hover-zoom {
+    transform: none !important;
+    transition: opacity 140ms ease;
+  }
+}
+
 .media-stage {
   position: relative;
   flex: none;
@@ -7528,6 +7628,9 @@ code,
       hotkeyToggle: '快捷键显示/隐藏面板',
       hotkeyHelp: '按 {key} 显示或隐藏下载器面板；输入文字或弹窗打开时不会触发。',
       hotkeyAria: '启用快捷键显示/隐藏面板',
+      hoverZoomEnabled: '悬停放大缩略图',
+      hoverZoomEnabledAria: '悬停放大缩略图（鼠标停留在图片浏览卡片上时显示放大预览）',
+      hoverZoomEnabledHelp: '在支持鼠标悬停的设备上，鼠标停留在图片浏览卡片约 0.35 秒后显示浮动大图预览；仅对图片浏览（平铺或分组）生效，不影响点击、选择与预览按钮。',
       autoBookmark: '保存成功后自动收藏作品',
       privateBookmark: '使用私密收藏（推荐）',
       bookmarkHelp: '私密设置仅在自动收藏开启时生效；自动收藏偏好为本次页面会话状态。',
@@ -8001,6 +8104,9 @@ code,
       hotkeyToggle: '快捷鍵顯示/隱藏面板',
       hotkeyHelp: '按 {key} 顯示或隱藏下載器面板；輸入文字或彈窗開啟時不會觸發。',
       hotkeyAria: '啟用快捷鍵顯示/隱藏面板',
+      hoverZoomEnabled: '懸停放大縮圖',
+      hoverZoomEnabledAria: '懸停放大縮圖（滑鼠停留在圖片瀏覽卡片上時顯示放大預覽）',
+      hoverZoomEnabledHelp: '在支援滑鼠懸停的裝置上，滑鼠停留在圖片瀏覽卡片約 0.35 秒後顯示浮動大圖預覽；僅對圖片瀏覽（平鋪或分組）生效，不影響點擊、選取與預覽按鈕。',
       autoBookmark: '儲存成功後自動收藏作品',
       privateBookmark: '使用私密收藏（推薦）',
       bookmarkHelp: '私密設定僅在自動收藏開啟時生效；自動收藏偏好為本次頁面工作階段狀態。',
@@ -8474,6 +8580,9 @@ code,
       hotkeyToggle: 'ショートカットでパネルを表示/非表示',
       hotkeyHelp: '{key} でダウンローダーパネルの表示を切り替えます。文字入力中やダイアログ表示中は無効です。',
       hotkeyAria: 'パネル表示を切り替えるショートカットを有効にする',
+      hoverZoomEnabled: 'ホバーでサムネイルを拡大',
+      hoverZoomEnabledAria: 'ホバーでサムネイルを拡大（画像ブラウザーのカードにマウスを合わせると拡大プレビューを表示）',
+      hoverZoomEnabledHelp: 'マウスホバー対応デバイスで、画像ブラウザーのカードに約 0.35 秒マウスを合わせると拡大プレビューを表示します。画像ブラウザー（フラット／グループ表示）のみが対象で、クリック・選択・プレビューボタンには影響しません。',
       autoBookmark: '保存成功後に作品を自動ブックマーク',
       privateBookmark: '非公開でブックマーク（推奨）',
       bookmarkHelp: '非公開設定は自動ブックマークが有効な場合のみ適用されます。自動ブックマークの設定はこのページを開いている間だけ保持されます。',
@@ -8947,6 +9056,9 @@ code,
       hotkeyToggle: 'Shortcut to show/hide panel',
       hotkeyHelp: 'Press {key} to show or hide the downloader panel. Ignored while typing or when a dialog is open.',
       hotkeyAria: 'Enable shortcut to show or hide the panel',
+      hoverZoomEnabled: 'Enlarge thumbnails on hover',
+      hoverZoomEnabledAria: 'Enlarge thumbnails on hover (show an enlarged preview when hovering an image browser card)',
+      hoverZoomEnabledHelp: 'On devices that support mouse hover, resting the pointer on an image browser card for about 0.35 seconds shows a floating enlarged preview. Applies only to the image browser (flat or grouped) and does not affect clicking, selecting, or the preview button.',
       autoBookmark: 'Automatically bookmark after a successful save',
       privateBookmark: 'Use private bookmarks (recommended)',
       bookmarkHelp: 'The private option applies only when auto-bookmark is on. Auto-bookmark and privacy preferences last for this page session.',
@@ -9419,6 +9531,14 @@ code,
     previewFilmstripSignature: '',
     previewFilmstripActive: null,
     previewResizeBound: false,
+    hoverZoomCard: null,
+    hoverZoomActiveCard: null,
+    hoverZoomTimer: null,
+    hoverZoomVisible: false,
+    hoverZoomCandidates: [],
+    hoverZoomCandidateIndex: 0,
+    hoverZoomToken: 0,
+    hoverZoomGlobalBound: false,
     confirmItems: [],
     confirmKind: null,
     gridKeys: [],
@@ -9589,6 +9709,7 @@ code,
 
   function uiRebuildForLanguage() {
     if (!ui.shadow || !ui.panel) return;
+    uiHoverZoomHide();
     if (ui.panelDrag) uiCancelPanelDrag();
     uiCancelPanelSnap(false);
     uiResetPanelInlineStyles();
@@ -9880,6 +10001,16 @@ code,
                     </label>
                   </div>
                   <p class="helper" id="ui-hotkey-help">${uiEsc(u('hotkeyHelp', { key: hotkeyDisplayKey() }))}</p>
+                </div>
+                <div class="setting-field">
+                  <div class="setting-field-top">
+                    <label for="ui-setting-hover-zoom">${uiEsc(u('hoverZoomEnabled'))}</label>
+                    <label class="switch">
+                      <input class="switch-input" type="checkbox" role="switch" id="ui-setting-hover-zoom" data-setting="hoverZoomEnabled" aria-label="${uiEsc(u('hoverZoomEnabledAria'))}" aria-describedby="ui-hover-zoom-help">
+                      <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                    </label>
+                  </div>
+                  <p class="helper" id="ui-hover-zoom-help">${uiEsc(u('hoverZoomEnabledHelp'))}</p>
                 </div>
               </section>
               <section class="settings-group">
@@ -10251,6 +10382,10 @@ code,
       </div>
 
       <div class="sr-only" id="ui-announcer" role="status" aria-live="polite"></div>
+      <div class="hover-zoom" id="ui-hover-zoom" aria-hidden="true" hidden>
+        <div class="hover-zoom-media"><img id="ui-hover-zoom-img" alt="" draggable="false" decoding="async"></div>
+        <div class="hover-zoom-caption" id="ui-hover-zoom-caption"></div>
+      </div>
     `;
   }
   function uiBindRefs() {
@@ -10283,6 +10418,10 @@ code,
       themeSelect: get('ui-setting-theme'),
       languageSelect: get('ui-setting-language'),
       hotkeyToggle: get('ui-setting-hotkey'),
+      hoverZoomEnabledToggle: get('ui-setting-hover-zoom'),
+      hoverZoom: get('ui-hover-zoom'),
+      hoverZoomImg: get('ui-hover-zoom-img'),
+      hoverZoomCaption: get('ui-hover-zoom-caption'),
       panelHeader: s.querySelector('.panel-header'),
       logTabCount: get('ui-settings-log-count'),
       autoBookmarkCheck: get('ui-setting-auto'),
@@ -10386,6 +10525,14 @@ code,
     for (const button of ui.tabButtons) {
       ui.tabCounts[button.dataset.value] = button.querySelector('.tab-count');
     }
+    if (ui.hoverZoomTimer) clearTimeout(ui.hoverZoomTimer);
+    ui.hoverZoomTimer = null;
+    ui.hoverZoomCard = null;
+    ui.hoverZoomActiveCard = null;
+    ui.hoverZoomVisible = false;
+    ui.hoverZoomCandidates = [];
+    ui.hoverZoomCandidateIndex = 0;
+    ui.hoverZoomToken += 1;
     ui.gridKeys = [];
     ui.gridCards = new Map();
     ui.gridGroups = new Map();
@@ -10432,6 +10579,7 @@ code,
 
   function uiOpenSettings(tab = 'settings', opener = null) {
     if (!ui.settingsOverlay || !ui.settingsOverlay.hidden) return;
+    uiHoverZoomHide();
     ui.settingsOpen = true;
     ui.settingsReturnFocus = opener || ui.shadow.activeElement;
     ui.settingsTab = tab === 'log' ? 'log' : 'settings';
@@ -10457,6 +10605,7 @@ code,
 
   function uiOpenIdDialog(opener = null) {
     if (!ui.idOverlay || !ui.idOverlay.hidden) return;
+    uiHoverZoomHide();
     ui.idReturnFocus = opener || ui.shadow.activeElement;
     ui.idOverlay.hidden = false;
     ui.idOverlay.inert = false;
@@ -10566,6 +10715,7 @@ code,
     if (ui.themeSelect) ui.themeSelect.value = THEME_VALUES.includes(state.theme) ? state.theme : DEFAULT_THEME;
     if (ui.languageSelect) ui.languageSelect.value = LANGUAGE_VALUES.includes(state.languageSetting) ? state.languageSetting : DEFAULT_LANGUAGE;
     if (ui.hotkeyToggle) ui.hotkeyToggle.checked = state.hotkeyEnabled !== false;
+    if (ui.hoverZoomEnabledToggle) ui.hoverZoomEnabledToggle.checked = state.hoverZoomEnabled !== false;
     ui.autoBookmarkCheck.checked = state.autoBookmark;
     ui.privateBookmarkCheck.checked = state.bookmarkPrivate;
     ui.autoDownloadOnLikeCheck.checked = state.autoDownloadOnLike;
@@ -10615,6 +10765,7 @@ code,
     }
     for (const timer of Object.values(ui.inputTimers)) clearTimeout(timer);
     ui.inputTimers = {};
+    uiHoverZoomHide();
     ui.previewItemId = null;
     ui.previewPopulatedKey = null;
     ui.previewDisplayedSource = '';
@@ -10661,6 +10812,18 @@ code,
     shadow.addEventListener('change', uiHandleChange);
     shadow.addEventListener('input', uiHandleInput);
     shadow.addEventListener('keydown', uiHandleKeydown);
+    shadow.addEventListener('pointerover', uiHoverZoomHandlePointerOver);
+    shadow.addEventListener('pointerout', uiHoverZoomHandlePointerOut);
+    shadow.addEventListener('pointerdown', uiHoverZoomHandlePointerDown, true);
+    shadow.addEventListener('pointercancel', uiHoverZoomHandlePointerDown, true);
+    shadow.addEventListener('scroll', uiHoverZoomHandleScroll, true);
+    if (ui.gridViewport) ui.gridViewport.addEventListener('scroll', uiHoverZoomHandleScroll, { passive: true });
+    if (!ui.hoverZoomGlobalBound) {
+      ui.hoverZoomGlobalBound = true;
+      window.addEventListener('pointerdown', uiHoverZoomHandlePointerDown, true);
+      window.addEventListener('scroll', uiHoverZoomHandleScroll, true);
+      window.addEventListener('resize', uiHoverZoomHandleResize, { passive: true });
+    }
     uiBindPreviewCanvas();
     if (!ui.previewResizeBound) {
       ui.previewResizeBound = true;
@@ -11917,6 +12080,7 @@ code,
       const visible = getFilteredReviewItems();
       uiRenderManagerChrome(visible);
       uiRenderManagerGrid(visible);
+      uiHoverZoomRevalidate();
       uiRefreshPreviewIfOpen();
     });
   }
@@ -12070,6 +12234,7 @@ code,
   }
 
   function uiCloseManager(restoreFocus = true) {
+    uiHoverZoomHide();
     if (!ui.managerOverlay.hidden) {
       ui.managerOverlay.hidden = true;
       ui.managerOverlay.inert = true;
@@ -12105,6 +12270,7 @@ code,
   function uiOpenBookmarkDialog(opener = null) {
     if (!ui.bookmarkOverlay || !ui.bookmarkOverlay.hidden) return;
     if (ui.batchBookmarkRunning) return;
+    uiHoverZoomHide();
     const targets = uiSelectedBookmarkEntries();
     if (!targets.length) return;
     ui.bookmarkTargets = targets.slice();
@@ -12776,6 +12942,7 @@ code,
   }
 
   function uiOpenPreview(id, opener = null) {
+    uiHoverZoomHide();
     const item = uiItemByKey(id);
     if (!item) return;
     ui.previewItemId = item.uiKey;
@@ -12833,9 +13000,234 @@ code,
     }
   }
 
+  function uiHoverZoomSupported() {
+    try {
+      return typeof window.matchMedia === 'function' && window.matchMedia(HOVER_ZOOM_MEDIA_QUERY).matches;
+    } catch {
+      return false;
+    }
+  }
+
+  function uiHoverZoomContextReady() {
+    if (!ui.managerOverlay || ui.managerOverlay.hidden || ui.managerOverlay.inert) return false;
+    for (const overlay of [ui.previewOverlay, ui.confirmOverlay, ui.settingsOverlay, ui.bookmarkOverlay, ui.idOverlay]) {
+      if (overlay && !overlay.hidden) return false;
+    }
+    return true;
+  }
+
+  function uiHoverZoomSources(item) {
+    if (!item) return [];
+    const pick = (value) => (typeof value === 'string' && value.trim() ? value.trim() : '');
+    if (item.type === 'novel') {
+      return [pick(item.thumbnailUrl), pick(item.previewUrl)].filter(Boolean);
+    }
+    return [pick(item.regularUrl), pick(item.previewUrl), pick(item.thumbnailUrl)].filter(Boolean);
+  }
+
+  function uiHoverZoomCancelTimer() {
+    if (ui.hoverZoomTimer) {
+      clearTimeout(ui.hoverZoomTimer);
+      ui.hoverZoomTimer = null;
+    }
+  }
+
+  function uiHoverZoomHide() {
+    uiHoverZoomCancelTimer();
+    ui.hoverZoomCard = null;
+    ui.hoverZoomActiveCard = null;
+    ui.hoverZoomCandidates = [];
+    ui.hoverZoomCandidateIndex = 0;
+    ui.hoverZoomToken += 1;
+    if (ui.hoverZoomImg) {
+      ui.hoverZoomImg.onload = null;
+      ui.hoverZoomImg.onerror = null;
+      if (ui.hoverZoomImg.getAttribute('src')) ui.hoverZoomImg.removeAttribute('src');
+    }
+    if (ui.hoverZoom) {
+      ui.hoverZoom.classList.remove('is-open');
+      ui.hoverZoom.hidden = true;
+      ui.hoverZoom.setAttribute('aria-hidden', 'true');
+    }
+    ui.hoverZoomVisible = false;
+  }
+
+  function uiHoverZoomCardAt(target) {
+    if (!(target instanceof Element)) return null;
+    const card = target.closest('.art-card[data-card-id]');
+    if (!card || !ui.grid || !ui.grid.contains(card)) return null;
+    return card;
+  }
+
+  function uiHoverZoomPosition() {
+    const el = ui.hoverZoom;
+    const card = ui.hoverZoomActiveCard;
+    if (!el || !card || !card.isConnected) return;
+    const vw = Math.max(0, window.innerWidth || document.documentElement.clientWidth || 0);
+    const vh = Math.max(0, window.innerHeight || document.documentElement.clientHeight || 0);
+    const margin = HOVER_ZOOM_MARGIN;
+    const gap = HOVER_ZOOM_GAP;
+    const rect = card.getBoundingClientRect();
+    const maxAvailable = Math.max(0, vw - margin * 2);
+    const preferred = Math.min(HOVER_ZOOM_MAX_WIDTH, Math.max(HOVER_ZOOM_MIN_WIDTH, HOVER_ZOOM_PREFERRED_WIDTH));
+    let width = Math.min(preferred, maxAvailable);
+    const rightSpace = vw - margin - (rect.right + gap);
+    const leftSpace = rect.left - gap - margin;
+    let left = margin;
+    let side = 'right';
+    let origin = 'left center';
+    if (rightSpace >= width) {
+      left = rect.right + gap;
+      side = 'right';
+      origin = 'left center';
+    } else if (leftSpace >= width) {
+      left = rect.left - gap - width;
+      side = 'left';
+      origin = 'right center';
+    } else {
+      const preferRight = rightSpace >= leftSpace;
+      const sideSpace = preferRight ? rightSpace : leftSpace;
+      if (sideSpace >= 220) {
+        width = Math.min(width, sideSpace);
+        left = preferRight ? rect.right + gap : rect.left - gap - width;
+        side = preferRight ? 'right' : 'left';
+        origin = preferRight ? 'left center' : 'right center';
+      } else {
+        width = Math.min(width, maxAvailable);
+        left = Math.max(margin, Math.min(Math.max(margin, vw - margin - width), rect.left + (rect.width - width) / 2));
+        side = 'overlay';
+        origin = 'center center';
+      }
+    }
+    el.style.width = `${Math.round(width)}px`;
+    el.style.setProperty('--hover-zoom-origin', origin);
+    el.dataset.side = side;
+    const height = el.offsetHeight;
+    let top = rect.top + (rect.height - height) / 2;
+    if (side === 'overlay') {
+      const below = rect.bottom + gap;
+      const above = rect.top - gap - height;
+      if (below + height <= vh - margin) top = below;
+      else if (above >= margin) top = above;
+    }
+    const maxTop = Math.max(margin, vh - margin - height);
+    top = Math.max(margin, Math.min(maxTop, top));
+    left = Math.max(margin, Math.min(Math.max(margin, vw - margin - width), left));
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
+  }
+
+  function uiHoverZoomLoadCandidate() {
+    const img = ui.hoverZoomImg;
+    if (!img) return;
+    const src = ui.hoverZoomCandidates[ui.hoverZoomCandidateIndex];
+    if (!src) {
+      uiHoverZoomHide();
+      return;
+    }
+    const token = ++ui.hoverZoomToken;
+    img.onload = () => {
+      if (token !== ui.hoverZoomToken || !ui.hoverZoomVisible) return;
+      uiHoverZoomPosition();
+    };
+    img.onerror = () => {
+      if (token !== ui.hoverZoomToken || !ui.hoverZoomVisible) return;
+      ui.hoverZoomCandidateIndex += 1;
+      if (ui.hoverZoomCandidateIndex < ui.hoverZoomCandidates.length) {
+        uiHoverZoomLoadCandidate();
+      } else {
+        uiHoverZoomHide();
+      }
+    };
+    img.src = src;
+    if (img.complete && img.naturalWidth > 0) uiHoverZoomPosition();
+  }
+
+  function uiHoverZoomShow(card) {
+    if (!ui.hoverZoom || !ui.hoverZoomImg) return;
+    if (!uiHoverZoomContextReady() || !state.hoverZoomEnabled) return;
+    const item = card && (card.__pudItem || uiItemByKey(card.dataset.cardId));
+    if (!item) return;
+    const sources = uiHoverZoomSources(item);
+    if (!sources.length) return;
+    ui.hoverZoomActiveCard = card;
+    ui.hoverZoomCandidates = sources;
+    ui.hoverZoomCandidateIndex = 0;
+    const title = item.title || '';
+    const artist = item.artist || u('unknownArtist');
+    const caption = `${title} · ${artist}`;
+    if (ui.hoverZoomCaption) {
+      ui.hoverZoomCaption.textContent = caption;
+      ui.hoverZoomCaption.title = caption;
+    }
+    ui.hoverZoom.classList.remove('is-open');
+    ui.hoverZoom.hidden = false;
+    ui.hoverZoom.setAttribute('aria-hidden', 'true');
+    ui.hoverZoomVisible = true;
+    uiHoverZoomLoadCandidate();
+    uiHoverZoomPosition();
+    void ui.hoverZoom.offsetWidth;
+    ui.hoverZoom.classList.add('is-open');
+  }
+
+  function uiHoverZoomHandlePointerOver(event) {
+    if (event.pointerType && event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
+    if (!uiHoverZoomSupported()) {
+      if (ui.hoverZoomTimer || ui.hoverZoomVisible || ui.hoverZoomCard) uiHoverZoomHide();
+      return;
+    }
+    if (!state.hoverZoomEnabled || !uiHoverZoomContextReady()) return;
+    const card = uiHoverZoomCardAt(event.target);
+    if (!card || ui.hoverZoomCard === card) return;
+    uiHoverZoomHide();
+    ui.hoverZoomCard = card;
+    ui.hoverZoomTimer = setTimeout(() => {
+      ui.hoverZoomTimer = null;
+      if (ui.hoverZoomCard !== card) return;
+      if (!state.hoverZoomEnabled || !uiHoverZoomSupported()) { uiHoverZoomHide(); return; }
+      if (!card.isConnected || !ui.grid || !ui.grid.contains(card)) { uiHoverZoomHide(); return; }
+      if (!uiHoverZoomContextReady()) { uiHoverZoomHide(); return; }
+      uiHoverZoomShow(card);
+    }, HOVER_ZOOM_DELAY_MS);
+  }
+
+  function uiHoverZoomHandlePointerOut(event) {
+    const card = uiHoverZoomCardAt(event.target);
+    if (!card) return;
+    const related = event.relatedTarget;
+    if (related && card.contains(related)) return;
+    if (ui.hoverZoomCard === card || ui.hoverZoomActiveCard === card) uiHoverZoomHide();
+  }
+
+  function uiHoverZoomHandlePointerDown() {
+    if (ui.hoverZoomTimer || ui.hoverZoomVisible || ui.hoverZoomCard) uiHoverZoomHide();
+  }
+
+  function uiHoverZoomHandleScroll() {
+    if (ui.hoverZoomTimer || ui.hoverZoomVisible || ui.hoverZoomCard) uiHoverZoomHide();
+  }
+
+  function uiHoverZoomHandleResize() {
+    if (ui.hoverZoomTimer || ui.hoverZoomVisible || ui.hoverZoomCard) {
+      if (!state.hoverZoomEnabled || !uiHoverZoomSupported() || !uiHoverZoomContextReady()) { uiHoverZoomHide(); return; }
+      const card = ui.hoverZoomActiveCard || ui.hoverZoomCard;
+      if (!card || !card.isConnected || !ui.grid || !ui.grid.contains(card)) { uiHoverZoomHide(); return; }
+      if (ui.hoverZoomVisible) uiHoverZoomPosition();
+    }
+  }
+
+  function uiHoverZoomRevalidate() {
+    if (!ui.hoverZoomCard && !ui.hoverZoomVisible && !ui.hoverZoomTimer) return;
+    const active = ui.hoverZoomActiveCard;
+    const hovered = ui.hoverZoomCard;
+    if (active && (!active.isConnected || !ui.grid || !ui.grid.contains(active))) { uiHoverZoomHide(); return; }
+    if (hovered && (!hovered.isConnected || !ui.grid || !ui.grid.contains(hovered))) uiHoverZoomHide();
+  }
+
   function uiOpenDeleteConfirm(items, kind, opener = null) {
     const removable = items.filter((item) => item && !isLocked(item));
     if (!removable.length) return;
+    uiHoverZoomHide();
     ui.confirmItems = removable;
     ui.confirmKind = kind;
     ui.confirmReturnFocus = opener || ui.shadow.activeElement;
@@ -12848,6 +13240,7 @@ code,
 
   function uiOpenHistoryClearConfirm(opener = null) {
     if (!state.downloadHistory.size) return;
+    uiHoverZoomHide();
     ui.confirmItems = [];
     ui.confirmKind = 'history';
     ui.confirmReturnFocus = opener || ui.shadow.activeElement;
@@ -13872,6 +14265,11 @@ code,
       state.hotkeyEnabled = target.checked === true;
       if (ui.hotkeyToggle) ui.hotkeyToggle.checked = state.hotkeyEnabled;
       persistSettings();
+    } else if (setting === 'hoverZoomEnabled') {
+      state.hoverZoomEnabled = target.checked === true;
+      if (ui.hoverZoomEnabledToggle) ui.hoverZoomEnabledToggle.checked = state.hoverZoomEnabled;
+      persistSettings();
+      if (!state.hoverZoomEnabled) uiHoverZoomHide();
     }
   }
 
@@ -14064,6 +14462,11 @@ code,
     const top = uiTopOpenLayer();
     if (!top) return;
     if (event.key === 'Escape') {
+      if (ui.hoverZoomVisible) {
+        event.preventDefault();
+        uiHoverZoomHide();
+        return;
+      }
       event.preventDefault();
       if (top === ui.confirmOverlay) uiCloseConfirm(true);
       else if (top === ui.previewOverlay) uiClosePreview(true);
