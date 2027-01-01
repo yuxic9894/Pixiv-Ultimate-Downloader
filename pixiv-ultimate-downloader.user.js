@@ -49,7 +49,7 @@
   const ID_BATCH_MAX = 300;
   const AUTO_COLLECT_LIMITS = [50, 100, 200, 500];
   const DEFAULT_AUTO_COLLECT_LIMIT = 200;
-  const AUTO_COLLECT_WAIT_MS = 3000;
+  const AUTO_COLLECT_WAIT_MS = 4500;
   const AUTO_COLLECT_POLL_MS = 100;
   const AUTO_COLLECT_STALE_ROUNDS = 2;
   const AUTO_COLLECT_READ_GAP_MS = 180;
@@ -895,6 +895,10 @@
     }
   }
 
+  function isWorkDetailPage(url = location.href) {
+    return Boolean(artworkIdFromUrl(url) || novelIdFromUrl(url));
+  }
+
   function isNovelTask(task) {
     return Boolean(task) && (task.type === 'novel' || String(task.id ?? '').startsWith('novel:'));
   }
@@ -913,6 +917,17 @@
     const id = String(entry.id ?? '');
     if (entry.type === 'novel' || id.startsWith('novel:')) return id;
     return String(entry.url || '');
+  }
+
+  function artworkSeenInList(id) {
+    const target = String(id ?? '');
+    if (!target) return false;
+    const matches = (entry) => entry
+      && entry.type !== 'novel'
+      && !String(entry.id ?? '').startsWith('novel:')
+      && String(entry.id ?? '') === target
+      && state.seen.has(reviewSeenKey(entry));
+    return state.reviewItems.some(matches) || state.queue.some(matches);
   }
 
   function novelWordCount(item) {
@@ -2630,6 +2645,10 @@
 
   async function readAndEnqueue(id, options = {}) {
     const report = options && typeof options === 'object' ? options.report : null;
+    if (artworkSeenInList(id)) {
+      if (report) report.outcome = 'duplicate';
+      return [];
+    }
     if (state.reading.has(id)) {
       log(t('logReadDuplicate', { id }), 'info');
       if (report) report.outcome = 'duplicate';
@@ -2686,7 +2705,8 @@
     const ids = collectVisibleArtworkIds();
     if (!ids.length) return log(t('noWorks'), 'warning');
     log(t('scanning', { n: ids.length }), 'info');
-    for (const id of ids) {
+    const pending = ids.filter((id) => !artworkSeenInList(id));
+    for (const id of pending) {
       await readAndEnqueue(id);
       await sleep(180);
     }
@@ -9922,7 +9942,7 @@ code,
               <button class="btn btn--subtle quick-btn" id="ui-direct-btn" type="button" data-action="download-current" title="${uiEsc(u('directDownloadTitleDisabled'))}" aria-label="${uiEsc(u('directDownloadTitleDisabled'))}" disabled>${uiIcon('download')}<span>${uiEsc(u('directDownloadCurrent'))}</span></button>
               <button class="btn btn--subtle quick-btn" id="ui-id-add-btn" type="button" data-action="open-id-dialog" aria-haspopup="dialog" aria-controls="ui-id-overlay">${uiIcon('list')}<span>${uiEsc(u('addByIdList'))}</span></button>
             </div>
-            <div class="auto-collect-group">
+            <div class="auto-collect-group" id="ui-auto-collect-group">
               <button class="btn btn--subtle auto-collect-btn" id="ui-auto-collect-btn" type="button" data-action="toggle-auto-collect" aria-pressed="false">
                 <span id="ui-auto-collect-icon">${uiIcon('chevronsDown')}</span><span class="auto-collect-label">${uiEsc(u('autoCollect'))}</span>
               </button>
@@ -10404,6 +10424,7 @@ code,
       settingsBtn: get('ui-settings-btn'),
       directBtn: get('ui-direct-btn'),
       idAddBtn: get('ui-id-add-btn'),
+      autoCollectGroup: get('ui-auto-collect-group'),
       autoCollectBtn: get('ui-auto-collect-btn'),
       autoCollectIcon: get('ui-auto-collect-icon'),
       autoCollectLabel: s.querySelector('.auto-collect-label'),
@@ -10925,6 +10946,12 @@ code,
     ui.launcher.setAttribute('aria-label', meta ? u('launcherAria', { meta }) : u('openDownloader'));
   }
 
+  function uiSyncAutoCollectAvailability() {
+    const hidden = isWorkDetailPage();
+    if (ui.autoCollectGroup && ui.autoCollectGroup.hidden !== hidden) ui.autoCollectGroup.hidden = hidden;
+    if (ui.autoCollectBtn && ui.autoCollectBtn.hidden !== hidden) ui.autoCollectBtn.hidden = hidden;
+  }
+
   function uiSyncDirectButton() {
     if (!ui.directBtn) return;
     const novelId = novelIdFromUrl(location.href);
@@ -10933,10 +10960,12 @@ code,
     const tip = ready ? u(novelId ? 'directDownloadTitleReadyNovel' : 'directDownloadTitleReady') : u('directDownloadTitleDisabled');
     if (ui.directBtn.title !== tip) ui.directBtn.title = tip;
     uiSetAttr(ui.directBtn, 'aria-label', ready ? u('directDownloadCurrent') : tip);
+    uiSyncAutoCollectAvailability();
   }
 
   function uiSyncAutoCollectUI() {
     if (!ui.autoCollectBtn) return;
+    uiSyncAutoCollectAvailability();
     const active = autoCollect.active;
     const label = active ? u('autoCollectStop') : u('autoCollect');
     if (ui.autoCollectLabel) uiSetText(ui.autoCollectLabel, label);
@@ -13783,11 +13812,32 @@ code,
     return true;
   }
 
+  function autoCollectLoadMoreAllowed(node) {
+    if (!node) return false;
+    const tag = String(node.tagName || '').toUpperCase();
+    const role = typeof node.getAttribute === 'function' ? node.getAttribute('role') : '';
+    if (tag === 'A') {
+      const rawHref = typeof node.getAttribute === 'function' ? node.getAttribute('href') : null;
+      if (rawHref == null) return true;
+      const href = String(rawHref).trim();
+      if (!href || href.startsWith('#') || /^javascript:/i.test(href)) return true;
+      try {
+        const target = new URL(href, location.href);
+        const current = new URL(location.href);
+        return target.origin === current.origin && target.pathname === current.pathname && target.search === current.search;
+      } catch {
+        return false;
+      }
+    }
+    return tag === 'BUTTON' || role === 'button';
+  }
+
   function autoCollectFindLoadMore(skipSet) {
     const nodes = document.querySelectorAll('button, a, [role="button"]');
     for (const node of nodes) {
       if (skipSet && skipSet.has(node)) continue;
       if (!autoCollectElementVisible(node)) continue;
+      if (!autoCollectLoadMoreAllowed(node)) continue;
       const text = String(node.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
       if (!text) continue;
       if (AUTO_COLLECT_LOAD_MORE_TEXTS.some((phrase) => text === phrase || text.includes(phrase))) return node;
@@ -13874,12 +13924,13 @@ code,
           newIds.push(id);
         }
         if (newIds.length) uiRenderMainActions();
-        for (let index = 0; index < newIds.length; index += 1) {
+        const pendingIds = newIds.filter((id) => !artworkSeenInList(id));
+        for (let index = 0; index < pendingIds.length; index += 1) {
           if (!alive()) break;
           if (location.href !== startUrl) break;
-          await readAndEnqueue(newIds[index]);
+          await readAndEnqueue(pendingIds[index]);
           if (!alive()) break;
-          if (index < newIds.length - 1) await sleep(AUTO_COLLECT_READ_GAP_MS);
+          if (index < pendingIds.length - 1) await sleep(AUTO_COLLECT_READ_GAP_MS);
         }
         if (!alive()) break;
         if (location.href !== startUrl) { finishAutoCollect('navigated'); break; }
@@ -13918,6 +13969,7 @@ code,
 
   function uiStartAutoCollect() {
     if (autoCollect.active) return true;
+    if (isWorkDetailPage()) return false;
     const ids = collectVisibleArtworkIds();
     if (!ids.length) {
       log(t('noWorks'), 'warning');
