@@ -9736,26 +9736,24 @@ code,
     let node = target instanceof Element ? target : null;
     const dxRaw = event.deltaX || 0;
     const dyRaw = event.deltaY || 0;
-    const shift = Boolean(event.shiftKey);
+    const horizontal = Math.abs(dxRaw) > Math.abs(dyRaw) || (event.shiftKey && dxRaw === 0 && dyRaw !== 0);
+    const mode = event.deltaMode;
     while (node && node !== layer) {
       const style = getComputedStyle(node);
-      const oy = style.overflowY;
-      const ox = style.overflowX;
-      const canY = (oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight + 1;
-      const canX = (ox === 'auto' || ox === 'scroll') && node.scrollWidth > node.clientWidth + 1;
-      if (canY || canX) {
-        const mode = event.deltaMode;
-        const dy = dyRaw * (mode === 1 ? 16 : mode === 2 ? (node.clientHeight || 600) : 1);
-        const dx = dxRaw * (mode === 1 ? 16 : mode === 2 ? (node.clientWidth || 600) : 1);
-        const horizontal = canX && (!canY || Math.abs(dx) > Math.abs(dy) || (shift && dx === 0 && dy !== 0));
-        if (horizontal) {
-          const amount = dx !== 0 ? dx : (shift ? dy : 0);
+      if (horizontal) {
+        const ox = style.overflowX;
+        if ((ox === 'auto' || ox === 'scroll') && node.scrollWidth > node.clientWidth + 1) {
+          const amount = (dxRaw !== 0 ? dxRaw : (event.shiftKey ? dyRaw : 0)) * (mode === 1 ? 16 : mode === 2 ? (node.clientWidth || 600) : 1);
           if (!amount) return { scrollable: true, can: false };
           return { scrollable: true, can: amount > 0 ? node.scrollLeft + node.clientWidth < node.scrollWidth - 1 : node.scrollLeft > 1 };
         }
-        if (!canY) return { scrollable: true, can: false };
-        if (!dy) return { scrollable: true, can: false };
-        return { scrollable: true, can: dy > 0 ? node.scrollTop + node.clientHeight < node.scrollHeight - 1 : node.scrollTop > 1 };
+      } else {
+        const oy = style.overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight + 1) {
+          const amount = dyRaw * (mode === 1 ? 16 : mode === 2 ? (node.clientHeight || 600) : 1);
+          if (!amount) return { scrollable: true, can: false };
+          return { scrollable: true, can: amount > 0 ? node.scrollTop + node.clientHeight < node.scrollHeight - 1 : node.scrollTop > 1 };
+        }
       }
       node = node.parentElement;
     }
