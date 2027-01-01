@@ -83,6 +83,22 @@
   const THEME_MEDIA_QUERY = '(prefers-color-scheme: dark)';
   const PANEL_CORNER_VALUES = ['tl', 'tr', 'bl', 'br'];
   const DEFAULT_PANEL_CORNER = 'br';
+  const DEFAULT_PICKER_HOTKEY = 'Alt+KeyQ';
+  const PANEL_HOTKEY = 'Alt+KeyP';
+  const PICKER_HOTKEY_MODIFIER_ORDER = ['Alt', 'Ctrl', 'Meta', 'Shift'];
+  const PICKER_HOTKEY_MODIFIER_CODES = new Set([
+    'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight',
+    'CapsLock', 'NumLock', 'ScrollLock', 'AltGraph', 'Fn',
+  ]);
+  const PICKER_HOTKEY_FUNCTION_RE = /^F([1-9]|1[0-2])$/;
+  const PICKER_HOTKEY_NAMED_CODES = new Set([
+    'Space', 'Enter', 'Tab', 'Backspace', 'Delete', 'Insert', 'Home', 'End', 'PageUp', 'PageDown',
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash', 'Semicolon', 'Quote', 'Backquote', 'Comma', 'Period', 'Slash',
+    'IntlBackslash', 'IntlRo', 'IntlYen',
+    'NumpadAdd', 'NumpadSubtract', 'NumpadMultiply', 'NumpadDivide', 'NumpadDecimal', 'NumpadEnter', 'NumpadEqual',
+    'PrintScreen', 'Pause', 'ContextMenu',
+  ]);
   const PANEL_EDGE_MARGIN = 16;
   const PANEL_NARROW_MAX_WIDTH = 480;
   const PANEL_SNAP_RESPONSE = 0.35;
@@ -102,7 +118,7 @@
     downloadSize: DEFAULT_DOWNLOAD_SIZE,
     downloadHistory: new Map(), sessionSavedIds: new Set(),
     log: null, language: LANGUAGE, languageSetting: DEFAULT_LANGUAGE, theme: DEFAULT_THEME, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
-    panelCorner: DEFAULT_PANEL_CORNER, hotkeyEnabled: true, hoverZoomEnabled: true,
+    panelCorner: DEFAULT_PANEL_CORNER, hotkeyEnabled: true, pickerHotkey: DEFAULT_PICKER_HOTKEY, hoverZoomEnabled: true,
     reviewFilter: 'all', reviewSort: 'added-desc', reviewView: 'flat',
     pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null,
     pickerTypeCache: new Map(), pickerTypePending: new Set(),
@@ -158,11 +174,14 @@
   if (state.languageSetting !== 'auto') LANGUAGE = state.languageSetting;
   const savedPanelCornerInvalid = savedSettings.panelCorner !== undefined && !PANEL_CORNER_VALUES.includes(savedSettings.panelCorner);
   const savedHotkeyInvalid = savedSettings.hotkeyEnabled !== undefined && typeof savedSettings.hotkeyEnabled !== 'boolean';
+  const savedPickerHotkey = normalizePickerHotkey(savedSettings.pickerHotkey);
+  const savedPickerHotkeyInvalid = savedSettings.pickerHotkey !== undefined && (savedPickerHotkey === null || savedSettings.pickerHotkey !== savedPickerHotkey);
   const savedDownloadSizeInvalid = savedSettings.downloadSize !== undefined && !DOWNLOAD_SIZE_VALUES.includes(savedSettings.downloadSize);
   const savedAutoResumeDownloadsInvalid = savedSettings.autoResumeDownloads !== undefined && typeof savedSettings.autoResumeDownloads !== 'boolean';
   const savedHoverZoomInvalid = savedSettings.hoverZoomEnabled !== undefined && typeof savedSettings.hoverZoomEnabled !== 'boolean';
   state.panelCorner = PANEL_CORNER_VALUES.includes(savedSettings.panelCorner) ? savedSettings.panelCorner : DEFAULT_PANEL_CORNER;
   state.hotkeyEnabled = typeof savedSettings.hotkeyEnabled === 'boolean' ? savedSettings.hotkeyEnabled : true;
+  state.pickerHotkey = savedPickerHotkey || DEFAULT_PICKER_HOTKEY;
   function persistSettings() {
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({
@@ -186,11 +205,12 @@
         language: state.languageSetting,
         panelCorner: state.panelCorner,
         hotkeyEnabled: state.hotkeyEnabled,
+        pickerHotkey: state.pickerHotkey,
         hoverZoomEnabled: state.hoverZoomEnabled,
       }));
     } catch { /* storage may be unavailable */ }
   }
-  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid || savedPanelCornerInvalid || savedHotkeyInvalid || savedDownloadSizeInvalid || savedAutoResumeDownloadsInvalid || savedHoverZoomInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
+  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid || savedPanelCornerInvalid || savedHotkeyInvalid || savedPickerHotkeyInvalid || savedDownloadSizeInvalid || savedAutoResumeDownloadsInvalid || savedHoverZoomInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
 
   let themeMediaBound = false;
   function systemPrefersDark() {
@@ -3572,6 +3592,7 @@
   function boot() {
     bindThemeMedia();
     uiBindPanelHotkey();
+    uiBindPickerHotkey();
     uiBindPanelViewport();
     if (!ui.pickerInstalled) {
       installArtworkPicker();
@@ -4862,6 +4883,46 @@ code,
   width: 82px;
   height: 28px;
   font-size: 11.5px;
+}
+
+.setting-field--hotkey .setting-field-top {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.hotkey-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.hotkey-recorder {
+  min-width: 96px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hotkey-recorder.is-recording {
+  border-color: var(--accent-soft-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.hotkey-error {
+  color: var(--danger);
+}
+
+@media (prefers-contrast: more) {
+  .hotkey-recorder.is-recording {
+    border-color: var(--accent);
+  }
+  .hotkey-error {
+    color: var(--text);
+    font-weight: 600;
+  }
 }
 
 .setting-field .text-input {
@@ -7662,6 +7723,15 @@ code,
       hotkeyToggle: '快捷键显示/隐藏面板',
       hotkeyHelp: '按 {key} 显示或隐藏下载器面板；输入文字或弹窗打开时不会触发。',
       hotkeyAria: '启用快捷键显示/隐藏面板',
+      pickerHotkeyLabel: '拾取器快捷键',
+      pickerHotkeyAria: '拾取器快捷键，当前 {key}；按下以录制新快捷键',
+      pickerHotkeyHelp: '按 {key} 开启或关闭鼠标拾取器；输入文字或弹窗打开时不会触发。点击按钮可录制新快捷键。',
+      pickerHotkeyRecord: '请按下快捷键…',
+      pickerHotkeyRecordingAria: '正在录制拾取器快捷键，请按下新的组合键；按 Esc 取消',
+      pickerHotkeyReset: '恢复默认',
+      pickerHotkeyResetAria: '将拾取器快捷键恢复为默认 {key}',
+      pickerHotkeyErrorModifier: '需要至少一个修饰键（Ctrl、Alt、Meta、Shift）加一个普通键，或使用 F1–F12 功能键。',
+      pickerHotkeyErrorConflict: '与面板快捷键 {key} 冲突，请换一个组合。',
       hoverZoomEnabled: '悬停放大缩略图',
       hoverZoomEnabledAria: '悬停放大缩略图（鼠标停留在图片浏览卡片上时显示放大预览）',
       hoverZoomEnabledHelp: '在支持鼠标悬停的设备上，鼠标停留在图片浏览卡片约 0.35 秒后显示浮动大图预览；仅对图片浏览（平铺或分组）生效，不影响点击、选择与预览按钮。',
@@ -8138,6 +8208,15 @@ code,
       hotkeyToggle: '快捷鍵顯示/隱藏面板',
       hotkeyHelp: '按 {key} 顯示或隱藏下載器面板；輸入文字或彈窗開啟時不會觸發。',
       hotkeyAria: '啟用快捷鍵顯示/隱藏面板',
+      pickerHotkeyLabel: '拾取器快捷鍵',
+      pickerHotkeyAria: '拾取器快捷鍵，目前 {key}；按下以錄製新快捷鍵',
+      pickerHotkeyHelp: '按 {key} 開啟或關閉滑鼠拾取器；輸入文字或彈窗開啟時不會觸發。點擊按鈕可錄製新快捷鍵。',
+      pickerHotkeyRecord: '請按下快捷鍵…',
+      pickerHotkeyRecordingAria: '正在錄製拾取器快捷鍵，請按下新的組合鍵；按 Esc 取消',
+      pickerHotkeyReset: '恢復預設',
+      pickerHotkeyResetAria: '將拾取器快捷鍵恢復為預設 {key}',
+      pickerHotkeyErrorModifier: '需要至少一個修飾鍵（Ctrl、Alt、Meta、Shift）加一個普通鍵，或使用 F1–F12 功能鍵。',
+      pickerHotkeyErrorConflict: '與面板快捷鍵 {key} 衝突，請換一個組合。',
       hoverZoomEnabled: '懸停放大縮圖',
       hoverZoomEnabledAria: '懸停放大縮圖（滑鼠停留在圖片瀏覽卡片上時顯示放大預覽）',
       hoverZoomEnabledHelp: '在支援滑鼠懸停的裝置上，滑鼠停留在圖片瀏覽卡片約 0.35 秒後顯示浮動大圖預覽；僅對圖片瀏覽（平鋪或分組）生效，不影響點擊、選取與預覽按鈕。',
@@ -8614,6 +8693,15 @@ code,
       hotkeyToggle: 'ショートカットでパネルを表示/非表示',
       hotkeyHelp: '{key} でダウンローダーパネルの表示を切り替えます。文字入力中やダイアログ表示中は無効です。',
       hotkeyAria: 'パネル表示を切り替えるショートカットを有効にする',
+      pickerHotkeyLabel: 'ピッカーのショートカット',
+      pickerHotkeyAria: 'ピッカーのショートカット（現在 {key}）。押して新しいショートカットを記録します',
+      pickerHotkeyHelp: '{key} でマウスピッカーをオン／オフします。文字入力中やダイアログ表示中は無効です。ボタンを押すと新しいショートカットを記録できます。',
+      pickerHotkeyRecord: 'ショートカットを押してください…',
+      pickerHotkeyRecordingAria: 'ピッカーのショートカットを記録中です。新しいキーの組み合わせを押してください。Esc でキャンセルします',
+      pickerHotkeyReset: 'デフォルトに戻す',
+      pickerHotkeyResetAria: 'ピッカーのショートカットをデフォルトの {key} に戻す',
+      pickerHotkeyErrorModifier: '修飾キー（Ctrl、Alt、Meta、Shift）のいずれかと通常キーの組み合わせ、または F1〜F12 のファンクションキーが必要です。',
+      pickerHotkeyErrorConflict: 'パネルのショートカット {key} と競合します。別の組み合わせを選んでください。',
       hoverZoomEnabled: 'ホバーでサムネイルを拡大',
       hoverZoomEnabledAria: 'ホバーでサムネイルを拡大（画像ブラウザーのカードにマウスを合わせると拡大プレビューを表示）',
       hoverZoomEnabledHelp: 'マウスホバー対応デバイスで、画像ブラウザーのカードに約 0.35 秒マウスを合わせると拡大プレビューを表示します。画像ブラウザー（フラット／グループ表示）のみが対象で、クリック・選択・プレビューボタンには影響しません。',
@@ -9090,6 +9178,15 @@ code,
       hotkeyToggle: 'Shortcut to show/hide panel',
       hotkeyHelp: 'Press {key} to show or hide the downloader panel. Ignored while typing or when a dialog is open.',
       hotkeyAria: 'Enable shortcut to show or hide the panel',
+      pickerHotkeyLabel: 'Picker shortcut',
+      pickerHotkeyAria: 'Picker shortcut, currently {key}. Press to record a new shortcut',
+      pickerHotkeyHelp: 'Press {key} to turn the mouse picker on or off. Ignored while typing or when a dialog is open. Click the button to record a new shortcut.',
+      pickerHotkeyRecord: 'Press a shortcut…',
+      pickerHotkeyRecordingAria: 'Recording the picker shortcut. Press a new key combination; press Esc to cancel',
+      pickerHotkeyReset: 'Reset to default',
+      pickerHotkeyResetAria: 'Reset the picker shortcut to the default {key}',
+      pickerHotkeyErrorModifier: 'Use at least one modifier (Ctrl, Alt, Meta, or Shift) with another key, or a function key from F1 to F12.',
+      pickerHotkeyErrorConflict: 'Conflicts with the panel shortcut {key}. Choose a different combination.',
       hoverZoomEnabled: 'Enlarge thumbnails on hover',
       hoverZoomEnabledAria: 'Enlarge thumbnails on hover (show an enlarged preview when hovering an image browser card)',
       hoverZoomEnabledHelp: 'On devices that support mouse hover, resting the pointer on an image browser card for about 0.35 seconds shows a floating enlarged preview. Applies only to the image browser (flat or grouped) and does not affect clicking, selecting, or the preview button.',
@@ -9574,6 +9671,8 @@ code,
     hoverZoomCandidateIndex: 0,
     hoverZoomToken: 0,
     hoverZoomGlobalBound: false,
+    pickerHotkeyRecording: false,
+    pickerHotkeyChordUsed: false,
     confirmItems: [],
     confirmKind: null,
     gridKeys: [],
@@ -9798,6 +9897,7 @@ code,
   function uiRebuildForLanguage() {
     if (!ui.shadow || !ui.panel) return;
     uiHoverZoomHide();
+    uiResetPickerHotkeyRecording();
     if (ui.panelDrag) uiCancelPanelDrag();
     uiCancelPanelSnap(false);
     uiResetPanelInlineStyles();
@@ -10091,6 +10191,17 @@ code,
                     </label>
                   </div>
                   <p class="helper" id="ui-hotkey-help">${uiEsc(u('hotkeyHelp', { key: hotkeyDisplayKey() }))}</p>
+                </div>
+                <div class="setting-field setting-field--hotkey">
+                  <div class="setting-field-top">
+                    <label for="ui-setting-picker-hotkey">${uiEsc(u('pickerHotkeyLabel'))}</label>
+                    <div class="hotkey-control">
+                      <button class="btn btn--subtle hotkey-recorder" id="ui-setting-picker-hotkey" type="button" data-action="record-picker-hotkey" aria-label="${uiEsc(u('pickerHotkeyAria', { key: pickerHotkeyDisplay() }))}" aria-describedby="ui-picker-hotkey-help ui-picker-hotkey-error">${uiEsc(pickerHotkeyDisplay())}</button>
+                      <button class="btn btn--ghost hotkey-reset" id="ui-setting-picker-hotkey-reset" type="button" data-action="reset-picker-hotkey" aria-label="${uiEsc(u('pickerHotkeyResetAria', { key: pickerHotkeyDisplay(DEFAULT_PICKER_HOTKEY) }))}">${uiEsc(u('pickerHotkeyReset'))}</button>
+                    </div>
+                  </div>
+                  <p class="helper" id="ui-picker-hotkey-help">${uiEsc(u('pickerHotkeyHelp', { key: pickerHotkeyDisplay() }))}</p>
+                  <p class="helper hotkey-error" id="ui-picker-hotkey-error" role="alert" hidden></p>
                 </div>
                 <div class="setting-field">
                   <div class="setting-field-top">
@@ -10511,6 +10622,10 @@ code,
       themeSelect: get('ui-setting-theme'),
       languageSelect: get('ui-setting-language'),
       hotkeyToggle: get('ui-setting-hotkey'),
+      pickerHotkeyBtn: get('ui-setting-picker-hotkey'),
+      pickerHotkeyReset: get('ui-setting-picker-hotkey-reset'),
+      pickerHotkeyHelp: get('ui-picker-hotkey-help'),
+      pickerHotkeyError: get('ui-picker-hotkey-error'),
       hoverZoomEnabledToggle: get('ui-setting-hover-zoom'),
       hoverZoom: get('ui-hover-zoom'),
       hoverZoomImg: get('ui-hover-zoom-img'),
@@ -10615,6 +10730,7 @@ code,
       filterChecks: uiAll('[data-filter-group]'),
       tabCounts: {},
     });
+    if (ui.pickerHotkeyBtn) ui.pickerHotkeyBtn.addEventListener('blur', uiHandlePickerHotkeyButtonBlur);
     for (const button of ui.tabButtons) {
       ui.tabCounts[button.dataset.value] = button.querySelector('.tab-count');
     }
@@ -10687,6 +10803,7 @@ code,
 
   function uiCloseSettings(restoreFocus = true) {
     if (!ui.settingsOverlay || ui.settingsOverlay.hidden) return;
+    uiCancelPickerHotkeyRecording();
     ui.settingsOpen = false;
     ui.settingsOverlay.hidden = true;
     ui.settingsOverlay.inert = true;
@@ -10808,6 +10925,7 @@ code,
     if (ui.themeSelect) ui.themeSelect.value = THEME_VALUES.includes(state.theme) ? state.theme : DEFAULT_THEME;
     if (ui.languageSelect) ui.languageSelect.value = LANGUAGE_VALUES.includes(state.languageSetting) ? state.languageSetting : DEFAULT_LANGUAGE;
     if (ui.hotkeyToggle) ui.hotkeyToggle.checked = state.hotkeyEnabled !== false;
+    uiSyncPickerHotkeyControl();
     if (ui.hoverZoomEnabledToggle) ui.hoverZoomEnabledToggle.checked = state.hoverZoomEnabled !== false;
     ui.autoBookmarkCheck.checked = state.autoBookmark;
     ui.privateBookmarkCheck.checked = state.bookmarkPrivate;
@@ -10859,6 +10977,7 @@ code,
     for (const timer of Object.values(ui.inputTimers)) clearTimeout(timer);
     ui.inputTimers = {};
     uiHoverZoomHide();
+    uiResetPickerHotkeyRecording();
     ui.previewItemId = null;
     ui.previewPopulatedKey = null;
     ui.previewDisplayedSource = '';
@@ -13434,6 +13553,90 @@ code,
     return hotkeyPlatformIsMac() ? '⌥P' : 'Alt+P';
   }
 
+  function pickerHotkeyCodeAllowed(code) {
+    if (typeof code !== 'string' || !code) return false;
+    if (PICKER_HOTKEY_MODIFIER_CODES.has(code)) return false;
+    if (/^Key[A-Z]$/.test(code)) return true;
+    if (/^Digit[0-9]$/.test(code)) return true;
+    if (/^Numpad[0-9]$/.test(code)) return true;
+    if (PICKER_HOTKEY_FUNCTION_RE.test(code)) return true;
+    return PICKER_HOTKEY_NAMED_CODES.has(code);
+  }
+
+  function pickerHotkeyCanonical(modifiers, code) {
+    const mods = PICKER_HOTKEY_MODIFIER_ORDER.filter((name) => modifiers.includes(name));
+    return [...mods, code].join('+');
+  }
+
+  function normalizePickerHotkey(value) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > 80) return null;
+    const parts = trimmed.split('+');
+    if (parts.length > PICKER_HOTKEY_MODIFIER_ORDER.length + 1) return null;
+    const code = parts[parts.length - 1];
+    const mods = parts.slice(0, -1);
+    if (!pickerHotkeyCodeAllowed(code)) return null;
+    if (mods.some((name) => !PICKER_HOTKEY_MODIFIER_ORDER.includes(name))) return null;
+    if (new Set(mods).size !== mods.length) return null;
+    if (!PICKER_HOTKEY_FUNCTION_RE.test(code) && mods.length === 0) return null;
+    const canonical = pickerHotkeyCanonical(mods, code);
+    if (canonical === PANEL_HOTKEY) return null;
+    return canonical;
+  }
+
+  function pickerHotkeyFromKeyboardEvent(event) {
+    const code = typeof event.code === 'string' ? event.code : '';
+    if (!pickerHotkeyCodeAllowed(code)) return null;
+    const mods = [];
+    if (event.altKey) mods.push('Alt');
+    if (event.ctrlKey) mods.push('Ctrl');
+    if (event.metaKey) mods.push('Meta');
+    if (event.shiftKey) mods.push('Shift');
+    if (!PICKER_HOTKEY_FUNCTION_RE.test(code) && mods.length === 0) return null;
+    return [...mods, code].join('+');
+  }
+
+  function pickerHotkeyKeyLabel(code, mac) {
+    if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    if (/^Numpad[0-9]$/.test(code)) return 'Num' + code.slice(6);
+    if (PICKER_HOTKEY_FUNCTION_RE.test(code)) return code;
+    const macLabels = {
+      Space: 'Space', Enter: '↩', Backspace: '⌫', Delete: '⌦', Tab: '⇥',
+      ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+      Minus: '−', Equal: '=', Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`',
+      BracketLeft: '[', BracketRight: ']',
+    };
+    const labels = {
+      Space: 'Space', Enter: 'Enter', Backspace: 'Backspace', Delete: 'Delete', Tab: 'Tab',
+      ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
+      Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown',
+      Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`',
+      BracketLeft: '[', BracketRight: ']',
+      IntlBackslash: '\\', IntlRo: '\\', IntlYen: '¥',
+      NumpadAdd: 'Num+', NumpadSubtract: 'Num-', NumpadMultiply: 'Num*', NumpadDivide: 'Num/', NumpadDecimal: 'Num.', NumpadEnter: 'NumEnter', NumpadEqual: 'Num=',
+      PrintScreen: 'PrtSc', Pause: 'Pause', ContextMenu: 'Menu',
+    };
+    if (mac && macLabels[code]) return macLabels[code];
+    return labels[code] || code;
+  }
+
+  function pickerHotkeyDisplay(canonical = state.pickerHotkey) {
+    const normalized = normalizePickerHotkey(canonical) || DEFAULT_PICKER_HOTKEY;
+    const parts = normalized.split('+');
+    const code = parts[parts.length - 1];
+    const mods = parts.slice(0, -1);
+    const mac = hotkeyPlatformIsMac();
+    const keyLabel = pickerHotkeyKeyLabel(code, mac);
+    if (mac) {
+      const symbols = { Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Meta: '⌘' };
+      const macOrder = ['Ctrl', 'Alt', 'Shift', 'Meta'];
+      return macOrder.filter((name) => mods.includes(name)).map((name) => symbols[name]).join('') + keyLabel;
+    }
+    return [...mods, keyLabel].join('+');
+  }
+
   function uiViewportSize() {
     const root = document.documentElement;
     const width = Math.max(0, Number(root && root.clientWidth) || window.innerWidth || 0);
@@ -13813,6 +14016,7 @@ code,
   }
 
   function uiHandleHotkeyKeydown(event) {
+    if (ui.pickerHotkeyRecording) return;
     if (state.hotkeyEnabled === false) return;
     if (event.code !== 'KeyP' || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.repeat) return;
@@ -13834,6 +14038,186 @@ code,
     panelHotkeyBound = true;
     window.addEventListener('keydown', uiHandleHotkeyKeydown, true);
     document.addEventListener('keydown', uiHandleHotkeyKeydown, true);
+  }
+
+  function uiSyncPickerHotkeyControl() {
+    if (!ui.pickerHotkeyBtn) return;
+    const recording = Boolean(ui.pickerHotkeyRecording);
+    const display = pickerHotkeyDisplay(state.pickerHotkey);
+    const label = recording ? u('pickerHotkeyRecord') : display;
+    if (ui.pickerHotkeyBtn.textContent !== label) ui.pickerHotkeyBtn.textContent = label;
+    ui.pickerHotkeyBtn.classList.toggle('is-recording', recording);
+    ui.pickerHotkeyBtn.dataset.recording = recording ? 'true' : 'false';
+    uiSetAttr(ui.pickerHotkeyBtn, 'aria-label', recording ? u('pickerHotkeyRecordingAria') : u('pickerHotkeyAria', { key: display }));
+    if (ui.pickerHotkeyHelp) uiSetText(ui.pickerHotkeyHelp, u('pickerHotkeyHelp', { key: display }));
+    if (ui.pickerHotkeyReset) uiSetAttr(ui.pickerHotkeyReset, 'aria-label', u('pickerHotkeyResetAria', { key: pickerHotkeyDisplay(DEFAULT_PICKER_HOTKEY) }));
+    if (ui.pickerHotkeyError && !ui.pickerHotkeyError.hidden) {
+      uiShowPickerHotkeyError(ui.pickerHotkeyError.dataset.kind || 'modifier');
+    }
+  }
+
+  function uiClearPickerHotkeyError() {
+    if (!ui.pickerHotkeyError) return;
+    ui.pickerHotkeyError.hidden = true;
+    ui.pickerHotkeyError.textContent = '';
+    delete ui.pickerHotkeyError.dataset.kind;
+  }
+
+  function uiShowPickerHotkeyError(kind) {
+    if (!ui.pickerHotkeyError) return;
+    const normalized = kind === 'conflict' ? 'conflict' : 'modifier';
+    const message = normalized === 'conflict'
+      ? u('pickerHotkeyErrorConflict', { key: hotkeyDisplayKey() })
+      : u('pickerHotkeyErrorModifier');
+    ui.pickerHotkeyError.dataset.kind = normalized;
+    if (ui.pickerHotkeyError.textContent !== message) ui.pickerHotkeyError.textContent = message;
+    ui.pickerHotkeyError.hidden = false;
+  }
+
+  function uiStartPickerHotkeyRecording() {
+    if (!ui.pickerHotkeyBtn) return;
+    ui.pickerHotkeyRecording = true;
+    ui.pickerHotkeyChordUsed = false;
+    uiClearPickerHotkeyError();
+    uiSyncPickerHotkeyControl();
+    uiFocus(ui.pickerHotkeyBtn);
+  }
+
+  function uiCancelPickerHotkeyRecording({ restoreFocus = false } = {}) {
+    if (!ui.pickerHotkeyRecording) return;
+    ui.pickerHotkeyRecording = false;
+    ui.pickerHotkeyChordUsed = false;
+    uiClearPickerHotkeyError();
+    uiSyncPickerHotkeyControl();
+    if (restoreFocus && ui.pickerHotkeyBtn && ui.pickerHotkeyBtn.isConnected) uiFocus(ui.pickerHotkeyBtn);
+  }
+
+  function uiResetPickerHotkeyRecording() {
+    ui.pickerHotkeyRecording = false;
+    ui.pickerHotkeyChordUsed = false;
+    if (ui.pickerHotkeyError) {
+      ui.pickerHotkeyError.hidden = true;
+      ui.pickerHotkeyError.textContent = '';
+      delete ui.pickerHotkeyError.dataset.kind;
+    }
+  }
+
+  function uiTogglePickerHotkeyRecording() {
+    if (ui.pickerHotkeyRecording) uiCancelPickerHotkeyRecording({ restoreFocus: true });
+    else uiStartPickerHotkeyRecording();
+  }
+
+  function uiApplyPickerHotkey(canonical) {
+    const next = normalizePickerHotkey(canonical) || DEFAULT_PICKER_HOTKEY;
+    state.pickerHotkey = next;
+    ui.pickerHotkeyRecording = false;
+    ui.pickerHotkeyChordUsed = false;
+    uiClearPickerHotkeyError();
+    persistSettings();
+    uiSyncPickerHotkeyControl();
+    if (ui.pickerHotkeyBtn && ui.pickerHotkeyBtn.isConnected) uiFocus(ui.pickerHotkeyBtn);
+  }
+
+  function uiResetPickerHotkey() {
+    if (ui.pickerHotkeyRecording) uiCancelPickerHotkeyRecording();
+    state.pickerHotkey = DEFAULT_PICKER_HOTKEY;
+    uiClearPickerHotkeyError();
+    persistSettings();
+    uiSyncPickerHotkeyControl();
+  }
+
+  function uiHandlePickerHotkeyKeydown(event) {
+    if (ui.pickerHotkeyRecording) return;
+    if (event.repeat) return;
+    const canonical = pickerHotkeyFromKeyboardEvent(event);
+    if (!canonical || canonical !== state.pickerHotkey) return;
+    if (!ui.panel || !ui.confirmOverlay) return;
+    if (uiTopOpenLayer()) return;
+    if (uiIsEditableTarget(deepActiveElement())) return;
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    for (const node of path) {
+      if (node && typeof Element !== 'undefined' && node instanceof Element && uiIsEditableTarget(node)) return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+    setPickerActive(!state.pickerActive);
+  }
+
+  function uiHandlePickerHotkeyRecordKeydown(event) {
+    if (!ui.pickerHotkeyRecording) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+    if (event.repeat) return;
+    const code = typeof event.code === 'string' ? event.code : '';
+    if (code === 'Escape' || event.key === 'Escape') {
+      uiCancelPickerHotkeyRecording({ restoreFocus: true });
+      return;
+    }
+    if (PICKER_HOTKEY_MODIFIER_CODES.has(code)) return;
+    ui.pickerHotkeyChordUsed = true;
+    const candidate = pickerHotkeyFromKeyboardEvent(event);
+    if (!candidate) {
+      uiShowPickerHotkeyError('modifier');
+      return;
+    }
+    if (candidate === PANEL_HOTKEY) {
+      uiShowPickerHotkeyError('conflict');
+      return;
+    }
+    uiApplyPickerHotkey(candidate);
+  }
+
+  function uiHandlePickerHotkeyRecordKeyup(event) {
+    if (!ui.pickerHotkeyRecording) return;
+    const code = typeof event.code === 'string' ? event.code : '';
+    const anyHeld = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+    if (!PICKER_HOTKEY_MODIFIER_CODES.has(code)) {
+      if (!anyHeld) ui.pickerHotkeyChordUsed = false;
+      return;
+    }
+    if (anyHeld) return;
+    const chordUsed = ui.pickerHotkeyChordUsed;
+    ui.pickerHotkeyChordUsed = false;
+    if (!chordUsed) uiShowPickerHotkeyError('modifier');
+  }
+
+  function uiHandlePickerHotkeyDismiss(event) {
+    if (!ui.pickerHotkeyRecording) return;
+    const btn = ui.pickerHotkeyBtn;
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    if (btn && (event.target === btn || path.includes(btn))) return;
+    uiCancelPickerHotkeyRecording();
+  }
+
+  function uiHandlePickerHotkeyFocusOut(event) {
+    if (!ui.pickerHotkeyRecording) return;
+    if (event.relatedTarget && event.relatedTarget === ui.pickerHotkeyBtn) return;
+    uiCancelPickerHotkeyRecording();
+  }
+
+  function uiHandlePickerHotkeyButtonBlur() {
+    if (ui.pickerHotkeyRecording) uiCancelPickerHotkeyRecording();
+  }
+
+  function uiHandlePickerHotkeyWindowBlur() {
+    if (ui.pickerHotkeyRecording) uiCancelPickerHotkeyRecording();
+  }
+
+  let pickerHotkeyBound = false;
+  function uiBindPickerHotkey() {
+    if (pickerHotkeyBound) return;
+    pickerHotkeyBound = true;
+    window.addEventListener('keydown', uiHandlePickerHotkeyKeydown, true);
+    document.addEventListener('keydown', uiHandlePickerHotkeyKeydown, true);
+    window.addEventListener('keydown', uiHandlePickerHotkeyRecordKeydown, true);
+    document.addEventListener('keydown', uiHandlePickerHotkeyRecordKeydown, true);
+    window.addEventListener('keyup', uiHandlePickerHotkeyRecordKeyup, true);
+    document.addEventListener('pointerdown', uiHandlePickerHotkeyDismiss, true);
+    document.addEventListener('click', uiHandlePickerHotkeyDismiss, true);
+    document.addEventListener('focusout', uiHandlePickerHotkeyFocusOut, true);
+    window.addEventListener('blur', uiHandlePickerHotkeyWindowBlur);
   }
 
   let panelViewportBound = false;
@@ -14121,6 +14505,11 @@ code,
   }
 
   function uiHandleClick(event) {
+    if (ui.pickerHotkeyRecording) {
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+      const onRecorder = Boolean(ui.pickerHotkeyBtn && (event.target === ui.pickerHotkeyBtn || path.includes(ui.pickerHotkeyBtn)));
+      if (!onRecorder) uiCancelPickerHotkeyRecording();
+    }
     if (event.target === ui.managerOverlay) { uiCloseManager(true); return; }
     if (event.target === ui.bookmarkOverlay) { uiCloseBookmarkDialog(true); return; }
     if (event.target === ui.previewOverlay) { uiClosePreview(true); return; }
@@ -14134,6 +14523,8 @@ code,
       case 'hide-panel': uiSetPanelHidden(true); break;
       case 'show-panel': uiSetPanelHidden(false); break;
       case 'toggle-picker': setPickerActive(!state.pickerActive); break;
+      case 'record-picker-hotkey': uiTogglePickerHotkeyRecording(); break;
+      case 'reset-picker-hotkey': uiResetPickerHotkey(); break;
       case 'collect': uiCollectFromPage(); break;
       case 'toggle-auto-collect': uiToggleAutoCollect(); break;
       case 'download-current': uiDownloadCurrentArtwork(); break;
