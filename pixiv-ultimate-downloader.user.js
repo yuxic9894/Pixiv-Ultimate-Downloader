@@ -7,15 +7,15 @@
 // @namespace    https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @homepageURL  https://github.com/yuxic9894/Pixiv-Ultimate-Downloader
 // @supportURL   https://github.com/yuxic9894/Pixiv-Ultimate-Downloader/issues
-// @version      0.9.29
+// @version      0.9.30
 // @icon         https://www.pixiv.net/favicon.ico
 // @updateURL    https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/yuxic9894/Pixiv-Ultimate-Downloader/main/pixiv-ultimate-downloader.user.js
 // @description         Multilingual Pixiv batch downloader, primarily designed for Safari + Tampermonkey.
-// @description:zh-CN   主要面向 Safari + Tampermonkey 的 Pixiv 多语言批量原图下载器，支持可视化审核、高级筛选、并发下载和自动收藏。
-// @description:zh-TW   主要面向 Safari + Tampermonkey 的 Pixiv 多語言批量原圖下載器，支援視覺化審核、進階篩選、並發下載和自動收藏。
+// @description:zh-CN   主要面向 Safari + Tampermonkey 的 Pixiv 多语言批量原图下载器，支持可视化下载清单、高级筛选、并发下载和自动收藏。
+// @description:zh-TW   主要面向 Safari + Tampermonkey 的 Pixiv 多語言批量原圖下載器，支援視覺化下載清單、進階篩選、並發下載和自動收藏。
 // @description:ja      Safari + Tampermonkey を主な対象とした Pixiv 多言語一括画像ダウンローダー。画像のプレビュー、高度なフィルター、並列ダウンロード、自動ブックマークに対応。
-// @description:en      A multilingual Pixiv batch downloader primarily designed for Safari + Tampermonkey, featuring visual review, advanced filters, concurrent downloads, and automatic bookmarking.
+// @description:en      A multilingual Pixiv batch downloader primarily designed for Safari + Tampermonkey, featuring a visual download list, advanced filters, concurrent downloads, and automatic bookmarking.
 // @compatible   safari
 // @author       yuxic9894
 // @match        https://www.pixiv.net/*
@@ -31,7 +31,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '0.9.29';  
+  const VERSION = '0.9.30';  
   const PREFIX = '[Pixiv Ultimate Downloader]';
   const DEFAULT_CONCURRENT = 2;
   const MAX_CONCURRENT_LIMIT = 12;
@@ -118,7 +118,10 @@
     downloadSize: DEFAULT_DOWNLOAD_SIZE,
     downloadHistory: new Map(), sessionSavedIds: new Set(),
     log: null, language: LANGUAGE, languageSetting: DEFAULT_LANGUAGE, theme: DEFAULT_THEME, observer: null, maxConcurrent: DEFAULT_CONCURRENT,
-    panelCorner: DEFAULT_PANEL_CORNER, hotkeyEnabled: true, pickerHotkey: DEFAULT_PICKER_HOTKEY, hoverZoomEnabled: true,
+    panelCorner: DEFAULT_PANEL_CORNER, hotkeyEnabled: true, pickerHotkey: DEFAULT_PICKER_HOTKEY, hoverZoomEnabled: true, thumbActionsEnabled: true,
+    thumbActionOverlay: null, thumbActionItems: new Map(), thumbActionHoverTarget: null, thumbActionOpening: new Set(),
+    thumbActionRefreshTimer: null, thumbActionScrollBound: false, thumbActionOnScroll: null, thumbActionOnResize: null,
+    thumbActionMutationObserver: null,
     reviewFilter: 'all', reviewSort: 'added-desc', reviewView: 'flat',
     pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null,
     pickerTypeCache: new Map(), pickerTypePending: new Set(),
@@ -160,6 +163,7 @@
   if (typeof savedSettings.skipDownloaded === 'boolean') state.skipDownloaded = savedSettings.skipDownloaded;
   if (typeof savedSettings.autoResumeDownloads === 'boolean') state.autoResumeDownloads = savedSettings.autoResumeDownloads;
   if (typeof savedSettings.hoverZoomEnabled === 'boolean') state.hoverZoomEnabled = savedSettings.hoverZoomEnabled;
+  if (typeof savedSettings.thumbActionsEnabled === 'boolean') state.thumbActionsEnabled = savedSettings.thumbActionsEnabled;
   if (typeof savedSettings.autoCollectLimit === 'number' && AUTO_COLLECT_LIMITS.includes(savedSettings.autoCollectLimit)) state.autoCollectLimit = savedSettings.autoCollectLimit;
   if (UGOIRA_MODES.includes(savedSettings.ugoiraMode)) state.ugoiraMode = savedSettings.ugoiraMode;
   if (typeof savedSettings.ugoiraGifMaxSize === 'number' && UGOIRA_GIF_MAX_SIZES.includes(savedSettings.ugoiraGifMaxSize)) state.ugoiraGifMaxSize = savedSettings.ugoiraGifMaxSize;
@@ -180,6 +184,7 @@
   const savedDownloadSizeInvalid = savedSettings.downloadSize !== undefined && !DOWNLOAD_SIZE_VALUES.includes(savedSettings.downloadSize);
   const savedAutoResumeDownloadsInvalid = savedSettings.autoResumeDownloads !== undefined && typeof savedSettings.autoResumeDownloads !== 'boolean';
   const savedHoverZoomInvalid = savedSettings.hoverZoomEnabled !== undefined && typeof savedSettings.hoverZoomEnabled !== 'boolean';
+  const savedThumbActionsInvalid = savedSettings.thumbActionsEnabled !== undefined && typeof savedSettings.thumbActionsEnabled !== 'boolean';
   state.panelCorner = PANEL_CORNER_VALUES.includes(savedSettings.panelCorner) ? savedSettings.panelCorner : DEFAULT_PANEL_CORNER;
   state.hotkeyEnabled = typeof savedSettings.hotkeyEnabled === 'boolean' ? savedSettings.hotkeyEnabled : true;
   state.pickerHotkey = savedPickerHotkey || DEFAULT_PICKER_HOTKEY;
@@ -208,10 +213,11 @@
         hotkeyEnabled: state.hotkeyEnabled,
         pickerHotkey: state.pickerHotkey,
         hoverZoomEnabled: state.hoverZoomEnabled,
+        thumbActionsEnabled: state.thumbActionsEnabled,
       }));
     } catch { /* storage may be unavailable */ }
   }
-  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid || savedPanelCornerInvalid || savedHotkeyInvalid || savedPickerHotkeyInvalid || savedDownloadSizeInvalid || savedAutoResumeDownloadsInvalid || savedHoverZoomInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
+  if ((savedSettingsVersion < SETTINGS_VERSION || savedThemeInvalid || savedLanguageInvalid || savedPanelCornerInvalid || savedHotkeyInvalid || savedPickerHotkeyInvalid || savedDownloadSizeInvalid || savedAutoResumeDownloadsInvalid || savedHoverZoomInvalid || savedThumbActionsInvalid) && Object.keys(savedSettings).length > 0) persistSettings();
 
   let themeMediaBound = false;
   function systemPrefersDark() {
@@ -243,6 +249,12 @@
     applyPickerThemeAttr(state.pickerOverlay);
     for (const mark of state.pickerMarks.values()) applyPickerThemeAttr(mark && mark.root);
     for (const capsule of state.pickerTypeCapsules.values()) applyPickerThemeAttr(capsule && capsule.root);
+    applyPickerThemeAttr(state.thumbActionOverlay);
+    for (const item of state.thumbActionItems.values()) {
+      applyPickerThemeAttr(item && item.root);
+      applyPickerThemeAttr(item && item.addBtn);
+      applyPickerThemeAttr(item && item.eyeBtn);
+    }
   }
   function bindThemeMedia() {
     if (themeMediaBound || typeof window.matchMedia !== 'function') return;
@@ -3542,6 +3554,7 @@
   }
 
   function notifyPickerReviewChanged() {
+    scheduleThumbActionsRefresh();
     if (!state.pickerActive) return;
     schedulePickerMarkersRefresh();
     if (state.pickerHoverAnchor) refreshPickerBadge();
@@ -3549,13 +3562,13 @@
 
   function isPickerOwnNode(node) {
     if (!(node instanceof Element)) return false;
-    if (node.matches('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root')) return true;
-    return Boolean(node.closest?.('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root'));
+    if (node.matches('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-badge], [data-pud-picker-hint], [data-pud-thumb-actions-overlay], [data-pud-thumb-actions], [data-pud-thumb-action], #pud-picker-style, #pud-thumb-actions-style, #pud-root')) return true;
+    return Boolean(node.closest?.('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-badge], [data-pud-picker-hint], [data-pud-thumb-actions-overlay], [data-pud-thumb-actions], [data-pud-thumb-action], #pud-picker-style, #pud-thumb-actions-style, #pud-root'));
   }
 
   function isPickerOwnMutation(record) {
     const target = record.target;
-    if (target instanceof Element && target.closest('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root')) return true;
+    if (target instanceof Element && target.closest('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-badge], [data-pud-picker-hint], [data-pud-thumb-actions-overlay], [data-pud-thumb-actions], [data-pud-thumb-action], #pud-picker-style, #pud-thumb-actions-style, #pud-root')) return true;
     const nodes = [...record.addedNodes, ...record.removedNodes];
     if (!nodes.length) return false;
     return nodes.every(isPickerOwnNode);
@@ -3652,15 +3665,18 @@
       log(t('logPickerRemoved', { id, count: existing.length }), 'info');
       refreshPickerArtwork(id);
       uiRefreshFromState();
+      updateThumbActionStates();
       return;
     }
     state.pickerReading.add(id);
+    updateThumbActionStates();
     try {
       await readAndEnqueue(id);
       refreshPickerArtwork(id);
       if (artworkIsInReview(id)) log(t('logPickerAdded', { id }), 'info');
     } finally {
       state.pickerReading.delete(id);
+      updateThumbActionStates();
     }
   }
 
@@ -3680,15 +3696,18 @@
       log(t('logPickerNovelRemoved', { id }), 'info');
       refreshPickerArtwork(id);
       uiRefreshFromState();
+      updateThumbActionStates();
       return;
     }
     state.pickerReading.add(key);
+    updateThumbActionStates();
     try {
       await readNovelAndEnqueue(id);
       refreshPickerArtwork(id);
       if (novelIsInReview(id)) log(t('logPickerNovelAdded', { id }), 'info');
     } finally {
       state.pickerReading.delete(key);
+      updateThumbActionStates();
     }
   }
 
@@ -3742,6 +3761,591 @@
     }, true);
   }
 
+  const THUMB_ACTION_SIZE = 28;
+  const THUMB_ACTION_SIZE_TOUCH = 30;
+  const THUMB_ACTION_GAP = 6;
+  const THUMB_ACTION_INSET = 6;
+  const THUMB_ACTION_CSS = `
+.pud-thumb-actions-overlay {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483644 !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-sizing: border-box !important;
+}
+.pud-thumb-actions {
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  z-index: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: ${THUMB_ACTION_GAP}px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  pointer-events: none !important;
+  box-sizing: border-box !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  transform: translateY(2px) scale(0.96) !important;
+  transform-origin: bottom right !important;
+  transition: opacity 140ms ease, transform 140ms ease, visibility 0s linear 140ms !important;
+}
+.pud-thumb-actions.is-visible {
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: none !important;
+  transition: opacity 140ms ease, transform 140ms ease, visibility 0s !important;
+}
+.pud-thumb-action {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: ${THUMB_ACTION_SIZE}px !important;
+  height: ${THUMB_ACTION_SIZE}px !important;
+  min-width: ${THUMB_ACTION_SIZE}px !important;
+  min-height: ${THUMB_ACTION_SIZE}px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 999px !important;
+  background: rgba(24, 24, 27, 0.78) !important;
+  color: #ffffff !important;
+  font: 500 12px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", "Helvetica Neue", sans-serif !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  cursor: pointer !important;
+  pointer-events: auto !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(180%) !important;
+  backdrop-filter: blur(12px) saturate(180%) !important;
+  transition: transform 100ms ease-out, background-color 150ms ease, opacity 150ms ease !important;
+  transform: none !important;
+  box-sizing: border-box !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+.pud-thumb-action svg {
+  display: block !important;
+  width: 16px !important;
+  height: 16px !important;
+  fill: none !important;
+  stroke: currentColor !important;
+  stroke-width: 2 !important;
+  stroke-linecap: round !important;
+  stroke-linejoin: round !important;
+  pointer-events: none !important;
+}
+.pud-thumb-action:active:not(:disabled) {
+  transform: scale(0.92) !important;
+}
+.pud-thumb-action:focus-visible {
+  outline: 2px solid #0a84ff !important;
+  outline-offset: 2px !important;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pud-thumb-action:hover:not(:disabled):not([data-pud-state="added"]) {
+    background: rgba(38, 38, 42, 0.9) !important;
+  }
+  .pud-thumb-action[data-pud-picker-theme="light"]:hover:not(:disabled):not([data-pud-state="added"]) {
+    background: rgba(255, 255, 255, 0.96) !important;
+  }
+  .pud-thumb-action[data-pud-state="added"]:hover:not(:disabled) {
+    background: rgba(22, 163, 74, 0.98) !important;
+  }
+  .pud-thumb-action[data-pud-picker-theme="light"][data-pud-state="added"]:hover:not(:disabled) {
+    background: #15803d !important;
+  }
+}
+.pud-thumb-action:disabled {
+  cursor: default !important;
+  opacity: 0.84 !important;
+}
+.pud-thumb-action[data-pud-picker-theme="light"] {
+  border-color: rgba(0, 0, 0, 0.1) !important;
+  background: rgba(255, 255, 255, 0.82) !important;
+  color: #1d1d1f !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18) !important;
+}
+.pud-thumb-action[data-pud-state="added"] {
+  background: rgba(22, 163, 74, 0.92) !important;
+  border-color: rgba(255, 255, 255, 0.24) !important;
+  color: #ffffff !important;
+}
+.pud-thumb-action[data-pud-picker-theme="light"][data-pud-state="added"] {
+  border-color: rgba(0, 0, 0, 0.1) !important;
+  background: #16a34a !important;
+  color: #ffffff !important;
+}
+.pud-thumb-action[data-pud-state="reading"] svg,
+.pud-thumb-action[data-pud-state="loading"] svg {
+  animation: pud-thumb-action-spin 0.9s linear infinite !important;
+}
+@keyframes pud-thumb-action-spin {
+  to { transform: rotate(360deg); }
+}
+@media (hover: none), (pointer: coarse) {
+  .pud-thumb-action {
+    width: ${THUMB_ACTION_SIZE_TOUCH}px !important;
+    height: ${THUMB_ACTION_SIZE_TOUCH}px !important;
+    min-width: ${THUMB_ACTION_SIZE_TOUCH}px !important;
+    min-height: ${THUMB_ACTION_SIZE_TOUCH}px !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .pud-thumb-action {
+    background: #18181b !important;
+  }
+  .pud-thumb-action[data-pud-picker-theme="light"] {
+    border-color: rgba(0, 0, 0, 0.24) !important;
+    background: #ffffff !important;
+  }
+  .pud-thumb-action[data-pud-state="added"] {
+    background: #15803d !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pud-thumb-actions {
+    transition: opacity 120ms ease !important;
+    transform: none !important;
+  }
+  .pud-thumb-action {
+    transition: opacity 120ms ease !important;
+  }
+  .pud-thumb-action:active:not(:disabled) {
+    transform: none !important;
+  }
+  .pud-thumb-action[data-pud-state="reading"] svg,
+  .pud-thumb-action[data-pud-state="loading"] svg {
+    animation: none !important;
+  }
+}
+`;
+
+  function thumbActionIsTouch() {
+    try {
+      if (typeof window.matchMedia !== 'function') return true;
+      return window.matchMedia('(hover: none)').matches || window.matchMedia('(pointer: coarse)').matches;
+    } catch {
+      return true;
+    }
+  }
+
+  function thumbActionMetrics() {
+    const size = thumbActionIsTouch() ? THUMB_ACTION_SIZE_TOUCH : THUMB_ACTION_SIZE;
+    return { size, gap: THUMB_ACTION_GAP, inset: THUMB_ACTION_INSET, width: size * 2 + THUMB_ACTION_GAP };
+  }
+
+  function thumbActionReviewKey(kind, id) {
+    return kind === 'novel' ? novelReviewKey(id) : String(id);
+  }
+
+  function thumbActionInList(kind, id) {
+    if (kind === 'novel') return state.reviewItems.some((item) => item.type === 'novel' && String(item.id) === novelReviewKey(id));
+    return state.reviewItems.some((item) => String(item.id) === String(id));
+  }
+
+  function findThumbActionReviewItem(kind, id) {
+    if (kind === 'novel') {
+      const key = novelReviewKey(id);
+      return state.reviewItems.find((item) => item.type === 'novel' && String(item.id) === key) || null;
+    }
+    const items = state.reviewItems.filter((item) => String(item.id) === String(id));
+    return items.find((item) => Number(item.page) === 1) || items[0] || null;
+  }
+
+  function thumbActionIconSvg(name) {
+    const body = UI_ICONS[name] || UI_ICONS.plus;
+    return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
+  }
+
+  function ensureThumbActionStyle() {
+    if (document.getElementById('pud-thumb-actions-style')) return;
+    const style = document.createElement('style');
+    style.id = 'pud-thumb-actions-style';
+    style.textContent = THUMB_ACTION_CSS;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function removeThumbActionStyle() {
+    const style = document.getElementById('pud-thumb-actions-style');
+    if (style) style.remove();
+  }
+
+  function ensureThumbActionOverlay() {
+    if (state.thumbActionOverlay?.isConnected) return state.thumbActionOverlay;
+    if (state.thumbActionOverlay) state.thumbActionOverlay.remove();
+    const root = document.createElement('div');
+    root.className = 'pud-thumb-actions-overlay';
+    root.setAttribute('data-pud-thumb-actions-overlay', '');
+    applyPickerThemeAttr(root);
+    (document.body || document.documentElement).appendChild(root);
+    state.thumbActionOverlay = root;
+    return root;
+  }
+
+  function maybeRemoveThumbActionOverlay() {
+    if (state.thumbActionItems.size) return;
+    if (state.thumbActionOverlay) {
+      state.thumbActionOverlay.remove();
+      state.thumbActionOverlay = null;
+    }
+  }
+
+  function ensureThumbActionItem(target, anchor, kind, id) {
+    let item = state.thumbActionItems.get(target);
+    if (item?.root?.isConnected) return item;
+    if (item?.root) item.root.remove();
+    const overlay = ensureThumbActionOverlay();
+    const root = document.createElement('div');
+    root.className = 'pud-thumb-actions';
+    root.setAttribute('data-pud-thumb-actions', '');
+    applyPickerThemeAttr(root);
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'pud-thumb-action';
+    addBtn.setAttribute('data-pud-thumb-action', 'add');
+    applyPickerThemeAttr(addBtn);
+    const eyeBtn = document.createElement('button');
+    eyeBtn.type = 'button';
+    eyeBtn.className = 'pud-thumb-action';
+    eyeBtn.setAttribute('data-pud-thumb-action', 'open');
+    applyPickerThemeAttr(eyeBtn);
+    root.append(addBtn, eyeBtn);
+    overlay.appendChild(root);
+    root.__pudThumbTarget = target;
+    item = {
+      root, addBtn, eyeBtn, target, anchor, kind,
+      id: String(id), key: thumbActionReviewKey(kind, id),
+    };
+    state.thumbActionItems.set(target, item);
+    return item;
+  }
+
+  function removeThumbActionItem(target) {
+    const item = state.thumbActionItems.get(target);
+    if (!item) return;
+    if (item.root) {
+      item.root.remove();
+      item.root.__pudThumbTarget = null;
+    }
+    state.thumbActionItems.delete(target);
+    if (state.thumbActionHoverTarget === target) state.thumbActionHoverTarget = null;
+    maybeRemoveThumbActionOverlay();
+  }
+
+  function setThumbActionButton(button, stateName, label, iconName, busy) {
+    if (!button) return;
+    if (button.dataset.pudState !== stateName) {
+      button.dataset.pudState = stateName;
+      button.innerHTML = thumbActionIconSvg(iconName);
+    }
+    const disabled = Boolean(busy);
+    if (button.disabled !== disabled) button.disabled = disabled;
+    if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
+    if (button.title !== label) button.title = label;
+    if (disabled) {
+      if (button.getAttribute('aria-busy') !== 'true') button.setAttribute('aria-busy', 'true');
+    } else if (button.hasAttribute('aria-busy')) {
+      button.removeAttribute('aria-busy');
+    }
+  }
+
+  function updateThumbActionItemState(item) {
+    if (!item) return;
+    applyPickerThemeAttr(item.root);
+    applyPickerThemeAttr(item.addBtn);
+    applyPickerThemeAttr(item.eyeBtn);
+    const inList = thumbActionInList(item.kind, item.id);
+    const reading = state.pickerReading.has(item.key);
+    const opening = state.thumbActionOpening.has(item.key);
+    const addState = reading ? 'reading' : (inList ? 'added' : 'add');
+    const addLabel = reading ? u('thumbActionReading') : (inList ? u('thumbActionRemove') : u('thumbActionAdd'));
+    setThumbActionButton(item.addBtn, addState, addLabel, reading ? 'loader' : (inList ? 'check' : 'plus'), reading);
+    const eyeState = opening ? 'loading' : 'open';
+    const eyeLabel = opening ? u('thumbActionOpening') : u('thumbActionOpen');
+    setThumbActionButton(item.eyeBtn, eyeState, eyeLabel, opening ? 'loader' : 'eye', opening);
+  }
+
+  function updateThumbActionVisibility(item) {
+    if (!item?.root) return;
+    const visible = state.thumbActionsEnabled && (thumbActionIsTouch() || state.thumbActionHoverTarget === item.target);
+    if (item.root.classList.contains('is-visible') !== visible) item.root.classList.toggle('is-visible', visible);
+  }
+
+  function updateThumbActionStates() {
+    if (!state.thumbActionsEnabled) return;
+    for (const item of state.thumbActionItems.values()) {
+      updateThumbActionItemState(item);
+      updateThumbActionVisibility(item);
+    }
+  }
+
+  function positionThumbActionItem(item, rect) {
+    if (!item?.root) return;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const { size, width, inset } = thumbActionMetrics();
+    let left = rect.right - inset - width;
+    let top = rect.bottom - inset - size;
+    if (rect.width >= width + inset + 2) left = Math.max(left, rect.left + 2);
+    if (rect.height >= size + inset + 2) top = Math.max(top, rect.top + 2);
+    left = Math.min(Math.max(2, left), Math.max(2, vw - width - 2));
+    top = Math.min(Math.max(2, top), Math.max(2, vh - size - 2));
+    item.root.style.setProperty('left', left + 'px', 'important');
+    item.root.style.setProperty('top', top + 'px', 'important');
+  }
+
+  function syncThumbActionPositions() {
+    if (!state.thumbActionsEnabled) return;
+    for (const [target, item] of Array.from(state.thumbActionItems.entries())) {
+      if (!target.isConnected || !item?.root?.isConnected) {
+        removeThumbActionItem(target);
+        continue;
+      }
+      const rect = target.getBoundingClientRect();
+      if (!pickerRectVisible(rect)) {
+        removeThumbActionItem(target);
+        continue;
+      }
+      positionThumbActionItem(item, rect);
+    }
+    maybeRemoveThumbActionOverlay();
+  }
+
+  function refreshThumbActions() {
+    if (state.thumbActionRefreshTimer) {
+      clearTimeout(state.thumbActionRefreshTimer);
+      state.thumbActionRefreshTimer = null;
+    }
+    if (!state.thumbActionsEnabled) {
+      clearThumbActions();
+      return;
+    }
+    ensureThumbActionStyle();
+    const seenTargets = new Set();
+    const scanAnchor = (anchor, kind) => {
+      const id = kind === 'novel' ? novelIdFromUrl(anchor.href) : artworkIdFromUrl(anchor.href);
+      if (!id) return;
+      const target = pickerThumbnailTarget(anchor);
+      if (!target || !target.isConnected || seenTargets.has(target)) return;
+      const rect = target.getBoundingClientRect();
+      if (!pickerRectVisible(rect)) return;
+      seenTargets.add(target);
+      const item = ensureThumbActionItem(target, anchor, kind, id);
+      item.anchor = anchor;
+      item.kind = kind;
+      item.id = String(id);
+      item.key = thumbActionReviewKey(kind, id);
+      item.target = target;
+      item.root.__pudThumbTarget = target;
+      positionThumbActionItem(item, rect);
+    };
+    for (const anchor of document.querySelectorAll('a[href*="/artworks/"]')) scanAnchor(anchor, 'artwork');
+    for (const anchor of document.querySelectorAll('a[href*="/novel/"]')) scanAnchor(anchor, 'novel');
+    for (const target of Array.from(state.thumbActionItems.keys())) {
+      if (!target.isConnected || !seenTargets.has(target)) removeThumbActionItem(target);
+    }
+    if (state.thumbActionHoverTarget && !state.thumbActionItems.has(state.thumbActionHoverTarget)) {
+      state.thumbActionHoverTarget = null;
+    }
+    for (const item of state.thumbActionItems.values()) {
+      updateThumbActionItemState(item);
+      updateThumbActionVisibility(item);
+    }
+    maybeRemoveThumbActionOverlay();
+  }
+
+  function scheduleThumbActionsRefresh(delay = 0) {
+    if (!state.thumbActionsEnabled) return;
+    if (state.thumbActionRefreshTimer) clearTimeout(state.thumbActionRefreshTimer);
+    state.thumbActionRefreshTimer = setTimeout(() => {
+      state.thumbActionRefreshTimer = null;
+      if (state.thumbActionsEnabled) refreshThumbActions();
+    }, delay);
+  }
+
+  function thumbActionTargetFromNode(node) {
+    if (!(node instanceof Element)) return null;
+    const ownRoot = node.closest('[data-pud-thumb-actions]');
+    if (ownRoot) {
+      const target = ownRoot.__pudThumbTarget || null;
+      return target && state.thumbActionItems.has(target) ? target : null;
+    }
+    const picked = pickerAnchorFromTarget(node);
+    if (!picked) return null;
+    return pickerThumbnailTarget(picked.anchor);
+  }
+
+  function setThumbActionHoverTarget(next) {
+    const target = next && state.thumbActionItems.has(next) ? next : null;
+    if (state.thumbActionHoverTarget === target) return;
+    state.thumbActionHoverTarget = target;
+    for (const item of state.thumbActionItems.values()) updateThumbActionVisibility(item);
+  }
+
+  function bindThumbActionObservers() {
+    if (!state.thumbActionScrollBound) {
+      state.thumbActionScrollBound = true;
+      state.thumbActionOnScroll = () => {
+        if (!state.thumbActionsEnabled) return;
+        syncThumbActionPositions();
+        scheduleThumbActionsRefresh(120);
+      };
+      state.thumbActionOnResize = () => {
+        if (!state.thumbActionsEnabled) return;
+        syncThumbActionPositions();
+        scheduleThumbActionsRefresh(120);
+      };
+      window.addEventListener('scroll', state.thumbActionOnScroll, true);
+      window.addEventListener('resize', state.thumbActionOnResize, { passive: true });
+    }
+    if (!state.thumbActionMutationObserver && document.body) {
+      state.thumbActionMutationObserver = new MutationObserver((records) => {
+        if (!state.thumbActionsEnabled) return;
+        if (records.every(isPickerOwnMutation)) return;
+        scheduleThumbActionsRefresh(120);
+      });
+      state.thumbActionMutationObserver.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
+  function unbindThumbActionObservers() {
+    if (state.thumbActionScrollBound) {
+      if (state.thumbActionOnScroll) window.removeEventListener('scroll', state.thumbActionOnScroll, true);
+      if (state.thumbActionOnResize) window.removeEventListener('resize', state.thumbActionOnResize);
+      state.thumbActionOnScroll = null;
+      state.thumbActionOnResize = null;
+      state.thumbActionScrollBound = false;
+    }
+    if (state.thumbActionMutationObserver) {
+      state.thumbActionMutationObserver.disconnect();
+      state.thumbActionMutationObserver = null;
+    }
+  }
+
+  function clearThumbActions() {
+    if (state.thumbActionRefreshTimer) {
+      clearTimeout(state.thumbActionRefreshTimer);
+      state.thumbActionRefreshTimer = null;
+    }
+    for (const target of Array.from(state.thumbActionItems.keys())) {
+      const item = state.thumbActionItems.get(target);
+      if (item?.root) {
+        item.root.remove();
+        item.root.__pudThumbTarget = null;
+      }
+    }
+    state.thumbActionItems.clear();
+    state.thumbActionHoverTarget = null;
+    if (state.thumbActionOverlay) {
+      state.thumbActionOverlay.remove();
+      state.thumbActionOverlay = null;
+    }
+    removeThumbActionStyle();
+    unbindThumbActionObservers();
+  }
+
+  async function handleThumbActionOpen(item) {
+    if (!item) return;
+    const { kind, id, key } = item;
+    if (state.thumbActionOpening.has(key)) return;
+    state.thumbActionOpening.add(key);
+    updateThumbActionStates();
+    try {
+      const rawKey = kind === 'novel' ? novelReviewKey(id) : String(id);
+      let guard = 0;
+      while ((state.reading.has(rawKey) || state.pickerReading.has(key)) && guard < 400) {
+        await sleep(25);
+        guard += 1;
+      }
+      let reviewItem = findThumbActionReviewItem(kind, id);
+      if (!reviewItem) {
+        if (kind === 'novel') await readNovelAndEnqueue(id);
+        else await readAndEnqueue(id);
+        reviewItem = findThumbActionReviewItem(kind, id);
+      }
+      if (!reviewItem) {
+        log(t('logThumbOpenFailed', { id: rawKey }), 'warning');
+        return;
+      }
+      const itemKey = uiItemKey(reviewItem);
+      uiOpenManager(itemKey);
+      uiOpenPreview(itemKey);
+    } catch (error) {
+      log(t('logThumbOpenFailed', { id: kind === 'novel' ? novelReviewKey(id) : String(id) }), 'error');
+    } finally {
+      state.thumbActionOpening.delete(key);
+      updateThumbActionStates();
+    }
+  }
+
+  function handleThumbActionAdd(item) {
+    if (!item) return;
+    if (state.pickerReading.has(item.key)) return;
+    const pending = item.kind === 'novel' ? togglePickedNovel(item.id) : togglePickedArtwork(item.id);
+    updateThumbActionStates();
+    Promise.resolve(pending).then(() => updateThumbActionStates(), () => updateThumbActionStates());
+  }
+
+  function installThumbActions() {
+    if (ui.thumbActionsInstalled) return;
+    ui.thumbActionsInstalled = true;
+    document.addEventListener('pointerover', (event) => {
+      if (!state.thumbActionsEnabled) return;
+      if (thumbActionIsTouch()) return;
+      const raw = thumbActionTargetFromNode(event.target);
+      if (raw && !state.thumbActionItems.has(raw)) refreshThumbActions();
+      setThumbActionHoverTarget(raw);
+    }, true);
+    document.addEventListener('pointerout', (event) => {
+      if (!state.thumbActionsEnabled) return;
+      if (thumbActionIsTouch()) return;
+      const raw = thumbActionTargetFromNode(event.relatedTarget);
+      if (raw && !state.thumbActionItems.has(raw)) refreshThumbActions();
+      setThumbActionHoverTarget(raw);
+    }, true);
+    document.addEventListener('click', (event) => {
+      if (!state.thumbActionsEnabled) return;
+      const button = event.target instanceof Element ? event.target.closest('[data-pud-thumb-action]') : null;
+      if (!button || !button.closest('[data-pud-thumb-actions-overlay]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      if (button.disabled) return;
+      const root = button.closest('[data-pud-thumb-actions]');
+      const target = root && root.__pudThumbTarget ? root.__pudThumbTarget : null;
+      const item = target ? state.thumbActionItems.get(target) : null;
+      if (!item) return;
+      const action = button.getAttribute('data-pud-thumb-action');
+      if (action === 'add') handleThumbActionAdd(item);
+      else if (action === 'open') handleThumbActionOpen(item);
+    }, true);
+    if (typeof window.matchMedia === 'function') {
+      const queries = ['(hover: none)', '(pointer: coarse)'];
+      for (const query of queries) {
+        try {
+          const media = window.matchMedia(query);
+          const onChange = () => {
+            if (!state.thumbActionsEnabled) return;
+            refreshThumbActions();
+          };
+          if (typeof media.addEventListener === 'function') media.addEventListener('change', onChange);
+          else if (typeof media.addListener === 'function') media.addListener(onChange);
+        } catch { /* ignore */ }
+      }
+    }
+  }
+
   function boot() {
     bindThemeMedia();
     uiBindPanelHotkey();
@@ -3750,6 +4354,14 @@
     if (!ui.pickerInstalled) {
       installArtworkPicker();
       ui.pickerInstalled = true;
+    }
+    if (!ui.thumbActionsInstalled) {
+      installThumbActions();
+      ui.thumbActionsInstalled = true;
+    }
+    if (state.thumbActionsEnabled) {
+      bindThumbActionObservers();
+      refreshThumbActions();
     }
     if (document.body && state.observerBody !== document.body) {
       if (state.observer) state.observer.disconnect();
@@ -7854,9 +8466,9 @@ code,
       skipped: '跳过',
       pausedNote: '暂停只阻止新任务启动；已经开始的请求会继续，直到发送完成或失败。',
       saveDisclaimer: '保存仅触发浏览器下载，最终写入由浏览器决定。',
-      reviewList: '审核清单',
+      reviewList: '下载清单',
       openManager: '打开浏览',
-      railEmpty: '审核清单为空。在 Pixiv 作品页使用“加入下载清单”或鼠标拾取器开始收集。',
+      railEmpty: '下载清单为空。在 Pixiv 作品页使用“加入下载清单”或鼠标拾取器开始收集。',
       settings: '设置',
       closeSettings: '关闭设置',
       settingsSectionsAria: '设置分区',
@@ -7872,7 +8484,7 @@ code,
       themeHelp: '跟随系统会随设备外观自动切换，也可固定为浅色或深色。',
       language: '语言',
       languageFollowBrowser: '跟随浏览器',
-      languageHelp: '切换后界面立即更新，审核清单、任务与设置保持不变。',
+      languageHelp: '切换后界面立即更新，下载清单、任务与设置保持不变。',
       hotkeyToggle: '快捷键显示/隐藏面板',
       hotkeyHelp: '按 {key} 显示或隐藏下载器面板；输入文字或弹窗打开时不会触发。',
       hotkeyAria: '启用快捷键显示/隐藏面板',
@@ -7888,6 +8500,15 @@ code,
       hoverZoomEnabled: '悬停放大缩略图',
       hoverZoomEnabledAria: '悬停放大缩略图（鼠标停留在图片浏览卡片上时显示放大预览）',
       hoverZoomEnabledHelp: '在支持鼠标悬停的设备上，鼠标停留在图片浏览卡片约 0.35 秒后显示浮动大图预览；仅对图片浏览（平铺或分组）生效，不影响点击、选择与预览按钮。',
+      thumbActionsEnabled: '缩略图快捷按钮',
+      thumbActionsEnabledAria: '缩略图快捷按钮（在缩略图上显示加入下载清单与用图片浏览打开按钮）',
+      thumbActionsEnabledHelp: '在 Pixiv 页面可见缩略图的右下角显示两个按钮：加入下载清单（已加入时显示 ✓，再点可移除）与用图片浏览打开。触屏设备常显，鼠标设备悬停缩略图时显示。',
+      thumbActionAdd: '加入下载清单',
+      thumbActionRemove: '从下载清单移除',
+      thumbActionReading: '正在读取…',
+      thumbActionOpen: '用图片浏览打开',
+      thumbActionOpening: '正在打开…',
+      logThumbOpenFailed: '[下载清单] 无法打开作品 {id}：读取作品信息失败。',
       autoBookmark: '保存成功后自动收藏作品',
       privateBookmark: '使用私密收藏（推荐）',
       bookmarkHelp: '私密设置仅在自动收藏开启时生效；自动收藏偏好为本次页面会话状态。',
@@ -8027,7 +8648,7 @@ code,
       filterGroupDate: '发布日期',
       startDate: '起始日期',
       endDate: '结束日期',
-      filterInvite: '筛选只作用于已加入审核清单的图片，不会访问 Pixiv 新搜索，也不会提前获取原图。',
+      filterInvite: '筛选只作用于已加入下载清单的图片，不会访问 Pixiv 新搜索，也不会提前获取原图。',
       conditionsLive: '条件即时生效',
       resetFilters: '重置筛选',
       visibleLabel: '显示',
@@ -8036,7 +8657,7 @@ code,
       totalSelectedLabel: '全部已选',
       hiddenSelection: '· 含其他筛选中的 {n} 项',
       footerNote: '保存仅触发浏览器下载，最终写入由浏览器决定。已获取的图片再次保存时会复用缓存。',
-      emptyNoItemsTitle: '审核清单还是空的',
+      emptyNoItemsTitle: '下载清单还是空的',
       emptyNoMatchTitle: '没有符合当前条件的图片',
       emptyNoItemsDesc: '关闭图片浏览后，在 Pixiv 页面点击“加入下载清单”，或开启准星拾取器选择已加载的作品。',
       emptyNoMatchDesc: '可以直接调整筛选或重置高级条件。筛选只影响显示，不会删除记录，也不会改变全量已选数量。',
@@ -8085,8 +8706,8 @@ code,
       previewAltThumb: '{title} 的预览图',
       confirmSingleTitle: '移除这张图片记录？',
       confirmBatchTitle: '移除 {n} 张图片记录？',
-      confirmSingleDesc: '“{title}”的记录将从审核清单中移除。',
-      confirmBatchDesc: '这些记录会从当前审核清单中移除。此操作只影响当前筛选内已选中的可操作记录。',
+      confirmSingleDesc: '“{title}”的记录将从下载清单中移除。',
+      confirmBatchDesc: '这些记录会从当前下载清单中移除。此操作只影响当前筛选内已选中的可操作记录。',
       confirmAssurance: '只会移除图片浏览记录，不会删除已经写入磁盘的文件。尚未保存的临时原图缓存会一并释放。',
       cancel: '取消',
       removeRecord: '移除记录',
@@ -8141,21 +8762,21 @@ code,
       logPickerCancelLocked: '作品 {id} 正在获取原图，当前无法从清单取消。',
       logPickerRemoved: '已从下载清单取消作品 {id}（{count} 张图片）。',
       logPickerAdded: '已通过鼠标拾取加入作品 {id}。',
-      logRemovedSaved: '[审核] 已从图片浏览移除已保存记录（磁盘文件不受影响）：{name}',
-      logRemovedPending: '[审核] 已移除待保存记录：{name}',
-      logRemovedBatch: '[审核] 已批量移除 {n} 张图片记录。',
-      logSkipped: '[审核] 已跳过：{name}',
-      logEnqueued: '已将 {added} 张图片加入审核清单；仅读取缩略图，尚未请求原图。',
+      logRemovedSaved: '[下载清单] 已从图片浏览移除已保存记录（磁盘文件不受影响）：{name}',
+      logRemovedPending: '[下载清单] 已移除待保存记录：{name}',
+      logRemovedBatch: '[下载清单] 已批量移除 {n} 张图片记录。',
+      logSkipped: '[下载清单] 已跳过：{name}',
+      logEnqueued: '已将 {added} 张图片加入下载清单；仅读取缩略图，尚未请求原图。',
       logEnqueuedSkipped: '（跳过重复项 {skipped} 个）',
-      logReviewRestored: '[审核] 已恢复 {n} 项审核清单。',
-      logReviewRestoredInterrupted: '[审核] 已恢复 {n} 项审核清单，其中 {m} 项未完成保存。',
+      logReviewRestored: '[下载清单] 已恢复 {n} 项下载清单。',
+      logReviewRestoredInterrupted: '[下载清单] 已恢复 {n} 项下载清单，其中 {m} 项未完成保存。',
       logAutoResumeStarted: '[保存] 已自动继续 {m} 项未完成的保存。',
       logReadDuplicate: '作品 {id} 正在读取，已忽略重复请求。',
       logReadDone: '作品 {id} 信息读取完成，共 {count} 页。',
       logSaveTriggeredAgain: '[保存] 该图片之前已触发过保存，本次再次触发：{name}',
       logSaveTriggered: '[保存] 已触发浏览器保存：{name}',
       errorNativeSaveFailed: '浏览器保存触发失败：{reason}',
-      logSaveTriggerFailed: '[保存] 触发失败，图片仍保留在审核列表：{reason}',
+      logSaveTriggerFailed: '[保存] 触发失败，图片仍保留在下载清单：{reason}',
       logSaveNoneSelected: '[保存] 请先勾选至少一张要保存的图片。',
       logSaveStarted: '[保存] 已启动 {count} 张图片的原图获取；获取完成后将自动触发浏览器保存。',
       logSaveQueuedPaused: '[保存] 已加入队列 {count} 张图片；当前处于暂停状态，继续后开始获取原图。',
@@ -8284,7 +8905,7 @@ code,
       previewMetaNovel: '{artist} · #{id}',
       logNovelReadDone: '小说 {id} 信息读取完成。',
       novelReadFailed: '读取小说 {id} 失败：{reason}',
-      logNovelEnqueued: '已将 {added} 篇小说加入审核清单。',
+      logNovelEnqueued: '已将 {added} 篇小说加入下载清单。',
       logNovelFetchStart: '[下载] 开始读取小说正文：{name}；当前并发 {active}/{max}。',
       logNovelFetched: '[下载] 小说正文读取完成：{kb} KB。',
       logNovelBookmarked: '[收藏] 已自动收藏小说：{id}（{privacy}）',
@@ -8339,9 +8960,9 @@ code,
       skipped: '略過',
       pausedNote: '暫停只會阻止新任務啟動；已經開始的請求會繼續，直到傳送完成或失敗。',
       saveDisclaimer: '儲存僅觸發瀏覽器下載，最終寫入由瀏覽器決定。',
-      reviewList: '審核清單',
+      reviewList: '下載清單',
       openManager: '開啟瀏覽',
-      railEmpty: '審核清單為空。在 Pixiv 作品頁使用「加入下載清單」或滑鼠拾取器開始收集。',
+      railEmpty: '下載清單為空。在 Pixiv 作品頁使用「加入下載清單」或滑鼠拾取器開始收集。',
       settings: '設定',
       closeSettings: '關閉設定',
       settingsSectionsAria: '設定分區',
@@ -8357,7 +8978,7 @@ code,
       themeHelp: '跟隨系統會依裝置外觀自動切換，也可固定為淺色或深色。',
       language: '語言',
       languageFollowBrowser: '跟隨瀏覽器',
-      languageHelp: '切換後介面立即更新，審核清單、任務與設定保持不變。',
+      languageHelp: '切換後介面立即更新，下載清單、任務與設定保持不變。',
       hotkeyToggle: '快捷鍵顯示/隱藏面板',
       hotkeyHelp: '按 {key} 顯示或隱藏下載器面板；輸入文字或彈窗開啟時不會觸發。',
       hotkeyAria: '啟用快捷鍵顯示/隱藏面板',
@@ -8373,6 +8994,15 @@ code,
       hoverZoomEnabled: '懸停放大縮圖',
       hoverZoomEnabledAria: '懸停放大縮圖（滑鼠停留在圖片瀏覽卡片上時顯示放大預覽）',
       hoverZoomEnabledHelp: '在支援滑鼠懸停的裝置上，滑鼠停留在圖片瀏覽卡片約 0.35 秒後顯示浮動大圖預覽；僅對圖片瀏覽（平鋪或分組）生效，不影響點擊、選取與預覽按鈕。',
+      thumbActionsEnabled: '縮圖快速按鈕',
+      thumbActionsEnabledAria: '縮圖快速按鈕（在縮圖上顯示加入下載清單與用圖片瀏覽開啟按鈕）',
+      thumbActionsEnabledHelp: '在 Pixiv 頁面可見縮圖的右下角顯示兩個按鈕：加入下載清單（已加入時顯示 ✓，再點可移除）與用圖片瀏覽開啟。觸控裝置常顯，滑鼠裝置懸停縮圖時顯示。',
+      thumbActionAdd: '加入下載清單',
+      thumbActionRemove: '從下載清單移除',
+      thumbActionReading: '正在讀取…',
+      thumbActionOpen: '用圖片瀏覽開啟',
+      thumbActionOpening: '正在開啟…',
+      logThumbOpenFailed: '[下載清單] 無法開啟作品 {id}：讀取作品資訊失敗。',
       autoBookmark: '儲存成功後自動收藏作品',
       privateBookmark: '使用私密收藏（推薦）',
       bookmarkHelp: '私密設定僅在自動收藏開啟時生效；自動收藏偏好為本次頁面工作階段狀態。',
@@ -8512,7 +9142,7 @@ code,
       filterGroupDate: '發布日期',
       startDate: '起始日期',
       endDate: '結束日期',
-      filterInvite: '篩選只作用於已加入審核清單的圖片，不會存取 Pixiv 新搜尋，也不會提前取得原圖。',
+      filterInvite: '篩選只作用於已加入下載清單的圖片，不會存取 Pixiv 新搜尋，也不會提前取得原圖。',
       conditionsLive: '條件即時生效',
       resetFilters: '重設篩選',
       visibleLabel: '顯示',
@@ -8521,7 +9151,7 @@ code,
       totalSelectedLabel: '全部已選',
       hiddenSelection: '· 含其他篩選中的 {n} 項',
       footerNote: '儲存僅觸發瀏覽器下載，最終寫入由瀏覽器決定。已取得的圖片再次儲存時會重複使用快取。',
-      emptyNoItemsTitle: '審核清單還是空的',
+      emptyNoItemsTitle: '下載清單還是空的',
       emptyNoMatchTitle: '沒有符合目前條件的圖片',
       emptyNoItemsDesc: '關閉圖片瀏覽後，在 Pixiv 頁面點擊「加入下載清單」，或開啟準星拾取器選擇已載入的作品。',
       emptyNoMatchDesc: '可以直接調整篩選或重設進階條件。篩選只影響顯示，不會刪除記錄，也不會改變全部已選數量。',
@@ -8570,8 +9200,8 @@ code,
       previewAltThumb: '{title} 的預覽圖',
       confirmSingleTitle: '移除這張圖片記錄？',
       confirmBatchTitle: '移除 {n} 張圖片記錄？',
-      confirmSingleDesc: '「{title}」的記錄將從審核清單中移除。',
-      confirmBatchDesc: '這些記錄會從目前審核清單中移除。此操作只影響目前篩選內已選取的可操作記錄。',
+      confirmSingleDesc: '「{title}」的記錄將從下載清單中移除。',
+      confirmBatchDesc: '這些記錄會從目前下載清單中移除。此操作只影響目前篩選內已選取的可操作記錄。',
       confirmAssurance: '只會移除圖片瀏覽記錄，不會刪除已經寫入磁碟的檔案。尚未儲存的暫存原圖快取會一併釋放。',
       cancel: '取消',
       removeRecord: '移除記錄',
@@ -8626,21 +9256,21 @@ code,
       logPickerCancelLocked: '作品 {id} 正在取得原圖，目前無法從清單取消。',
       logPickerRemoved: '已從下載清單取消作品 {id}（{count} 張圖片）。',
       logPickerAdded: '已透過滑鼠拾取加入作品 {id}。',
-      logRemovedSaved: '[審核] 已從圖片瀏覽移除已儲存記錄（磁碟檔案不受影響）：{name}',
-      logRemovedPending: '[審核] 已移除待儲存記錄：{name}',
-      logRemovedBatch: '[審核] 已批次移除 {n} 張圖片記錄。',
-      logSkipped: '[審核] 已略過：{name}',
-      logEnqueued: '已將 {added} 張圖片加入審核清單；僅讀取縮圖，尚未請求原圖。',
+      logRemovedSaved: '[下載清單] 已從圖片瀏覽移除已儲存記錄（磁碟檔案不受影響）：{name}',
+      logRemovedPending: '[下載清單] 已移除待儲存記錄：{name}',
+      logRemovedBatch: '[下載清單] 已批次移除 {n} 張圖片記錄。',
+      logSkipped: '[下載清單] 已略過：{name}',
+      logEnqueued: '已將 {added} 張圖片加入下載清單；僅讀取縮圖，尚未請求原圖。',
       logEnqueuedSkipped: '（略過重複項目 {skipped} 個）',
-      logReviewRestored: '[審核] 已恢復 {n} 項審核清單。',
-      logReviewRestoredInterrupted: '[審核] 已恢復 {n} 項審核清單，其中 {m} 項未完成儲存。',
+      logReviewRestored: '[下載清單] 已恢復 {n} 項下載清單。',
+      logReviewRestoredInterrupted: '[下載清單] 已恢復 {n} 項下載清單，其中 {m} 項未完成儲存。',
       logAutoResumeStarted: '[儲存] 已自動繼續 {m} 項未完成的儲存。',
       logReadDuplicate: '作品 {id} 正在讀取，已忽略重複請求。',
       logReadDone: '作品 {id} 資訊讀取完成，共 {count} 頁。',
       logSaveTriggeredAgain: '[儲存] 此圖片先前已觸發過儲存，本次再次觸發：{name}',
       logSaveTriggered: '[儲存] 已觸發瀏覽器儲存：{name}',
       errorNativeSaveFailed: '瀏覽器儲存觸發失敗：{reason}',
-      logSaveTriggerFailed: '[儲存] 觸發失敗，圖片仍保留在審核清單：{reason}',
+      logSaveTriggerFailed: '[儲存] 觸發失敗，圖片仍保留在下載清單：{reason}',
       logSaveNoneSelected: '[儲存] 請先勾選至少一張要儲存的圖片。',
       logSaveStarted: '[儲存] 已開始取得 {count} 張圖片的原圖；取得完成後將自動觸發瀏覽器儲存。',
       logSaveQueuedPaused: '[儲存] 已將 {count} 張圖片加入佇列；目前為暫停狀態，繼續後開始取得原圖。',
@@ -8769,7 +9399,7 @@ code,
       previewMetaNovel: '{artist} · #{id}',
       logNovelReadDone: '小說 {id} 資訊讀取完成。',
       novelReadFailed: '讀取小說 {id} 失敗：{reason}',
-      logNovelEnqueued: '已將 {added} 篇小說加入審核清單。',
+      logNovelEnqueued: '已將 {added} 篇小說加入下載清單。',
       logNovelFetchStart: '[下載] 開始讀取小說正文：{name}；目前並行 {active}/{max}。',
       logNovelFetched: '[下載] 小說正文讀取完成：{kb} KB。',
       logNovelBookmarked: '[收藏] 已自動收藏小說：{id}（{privacy}）',
@@ -8824,9 +9454,9 @@ code,
       skipped: 'スキップ',
       pausedNote: '一時停止すると新しいタスクは始まりません。開始済みのリクエストは完了または失敗するまで続きます。',
       saveDisclaimer: '保存はブラウザーのダウンロードを開始するだけで、最終的な書き込みはブラウザーが行います。',
-      reviewList: '確認リスト',
+      reviewList: 'ダウンロードリスト',
       openManager: 'ブラウズを開く',
-      railEmpty: '確認リストは空です。Pixiv の作品ページで「ダウンロードリストに追加」またはマウスの選択ツールを使い始めてください。',
+      railEmpty: 'ダウンロードリストは空です。Pixiv の作品ページで「ダウンロードリストに追加」またはマウスの選択ツールを使い始めてください。',
       settings: '設定',
       closeSettings: '設定を閉じる',
       settingsSectionsAria: '設定セクション',
@@ -8842,7 +9472,7 @@ code,
       themeHelp: '「システムに従う」は端末の外観に合わせて自動で切り替わります。ライト／ダークを固定することもできます。',
       language: '言語',
       languageFollowBrowser: 'ブラウザに従う',
-      languageHelp: '切り替えると画面がすぐに更新されます。確認リスト、タスク、設定は保持されます。',
+      languageHelp: '切り替えると画面がすぐに更新されます。ダウンロードリスト、タスク、設定は保持されます。',
       hotkeyToggle: 'ショートカットでパネルを表示/非表示',
       hotkeyHelp: '{key} でダウンローダーパネルの表示を切り替えます。文字入力中やダイアログ表示中は無効です。',
       hotkeyAria: 'パネル表示を切り替えるショートカットを有効にする',
@@ -8858,6 +9488,15 @@ code,
       hoverZoomEnabled: 'ホバーでサムネイルを拡大',
       hoverZoomEnabledAria: 'ホバーでサムネイルを拡大（画像ブラウザーのカードにマウスを合わせると拡大プレビューを表示）',
       hoverZoomEnabledHelp: 'マウスホバー対応デバイスで、画像ブラウザーのカードに約 0.35 秒マウスを合わせると拡大プレビューを表示します。画像ブラウザー（フラット／グループ表示）のみが対象で、クリック・選択・プレビューボタンには影響しません。',
+      thumbActionsEnabled: 'サムネイルのクイックボタン',
+      thumbActionsEnabledAria: 'サムネイルのクイックボタン（サムネイルにダウンロードリストへの追加と画像ブラウザーで開くボタンを表示）',
+      thumbActionsEnabledHelp: 'Pixiv ページの表示中のサムネイル右下に 2 つのボタンを表示します：ダウンロードリストに追加（追加済みは ✓、再クリックで削除）と画像ブラウザーで開く。タッチデバイスでは常に表示され、マウスデバイスではサムネイルにホバーすると表示されます。',
+      thumbActionAdd: 'ダウンロードリストに追加',
+      thumbActionRemove: 'ダウンロードリストから削除',
+      thumbActionReading: '読み込み中…',
+      thumbActionOpen: '画像ブラウザーで開く',
+      thumbActionOpening: '開いています…',
+      logThumbOpenFailed: '[ダウンロードリスト] 作品 {id} を開けません：作品情報の取得に失敗しました。',
       autoBookmark: '保存成功後に作品を自動ブックマーク',
       privateBookmark: '非公開でブックマーク（推奨）',
       bookmarkHelp: '非公開設定は自動ブックマークが有効な場合のみ適用されます。自動ブックマークの設定はこのページを開いている間だけ保持されます。',
@@ -8997,7 +9636,7 @@ code,
       filterGroupDate: '投稿日',
       startDate: '開始日',
       endDate: '終了日',
-      filterInvite: 'フィルターは確認リストに追加済みの画像だけに適用されます。Pixiv で新たに検索せず、元画像も先に取得しません。',
+      filterInvite: 'フィルターはダウンロードリストに追加済みの画像だけに適用されます。Pixiv で新たに検索せず、元画像も先に取得しません。',
       conditionsLive: '条件は即時反映',
       resetFilters: 'フィルターをリセット',
       visibleLabel: '表示',
@@ -9006,7 +9645,7 @@ code,
       totalSelectedLabel: '全体で選択',
       hiddenSelection: '· 他のフィルターで選択中の {n} 件を含む',
       footerNote: '保存はブラウザーのダウンロードを開始するだけで、最終的な書き込みはブラウザーが行います。取得済み画像の再保存ではキャッシュを再利用します。',
-      emptyNoItemsTitle: '確認リストはまだ空です',
+      emptyNoItemsTitle: 'ダウンロードリストはまだ空です',
       emptyNoMatchTitle: '現在の条件に一致する画像がありません',
       emptyNoItemsDesc: '画像ブラウズを閉じて Pixiv ページの「ダウンロードリストに追加」を押すか、選択ツールで読み込み済みの作品を選んでください。',
       emptyNoMatchDesc: 'フィルターを調整するか詳細条件をリセットしてください。表示だけが変わり、記録は削除されず、全体の選択数も変わりません。',
@@ -9055,8 +9694,8 @@ code,
       previewAltThumb: '{title} のプレビュー画像',
       confirmSingleTitle: 'この画像の記録を削除しますか？',
       confirmBatchTitle: '{n} 件の画像記録を削除しますか？',
-      confirmSingleDesc: '「{title}」の記録を確認リストから削除します。',
-      confirmBatchDesc: 'これらの記録を現在の確認リストから削除します。操作できるのは現在のフィルターで選択中の項目だけです。',
+      confirmSingleDesc: '「{title}」の記録をダウンロードリストから削除します。',
+      confirmBatchDesc: 'これらの記録を現在のダウンロードリストから削除します。操作できるのは現在のフィルターで選択中の項目だけです。',
       confirmAssurance: 'ブラウズの記録だけを削除し、ディスクに保存済みのファイルは削除しません。未保存の一時的な元画像キャッシュも解放されます。',
       cancel: 'キャンセル',
       removeRecord: '記録を削除',
@@ -9111,21 +9750,21 @@ code,
       logPickerCancelLocked: '作品 {id} はオリジナル画像を取得中のため、リストからキャンセルできません。',
       logPickerRemoved: 'ダウンロードリストから作品 {id} を削除しました（{count} 枚）。',
       logPickerAdded: 'マウスピッカーで作品 {id} を追加しました。',
-      logRemovedSaved: '[確認] 保存済みレコードを画像ブラウズから削除しました（ディスク上のファイルは残ります）：{name}',
-      logRemovedPending: '[確認] 保存待ちレコードを削除しました：{name}',
-      logRemovedBatch: '[確認] {n} 件の画像レコードを一括削除しました。',
-      logSkipped: '[確認] スキップしました：{name}',
-      logEnqueued: '{added} 枚の画像を確認リストに追加しました。サムネイルのみ取得し、オリジナル画像は未取得です。',
+      logRemovedSaved: '[ダウンロードリスト] 保存済みレコードを画像ブラウズから削除しました（ディスク上のファイルは残ります）：{name}',
+      logRemovedPending: '[ダウンロードリスト] 保存待ちレコードを削除しました：{name}',
+      logRemovedBatch: '[ダウンロードリスト] {n} 件の画像レコードを一括削除しました。',
+      logSkipped: '[ダウンロードリスト] スキップしました：{name}',
+      logEnqueued: '{added} 枚の画像をダウンロードリストに追加しました。サムネイルのみ取得し、オリジナル画像は未取得です。',
       logEnqueuedSkipped: '（重複 {skipped} 件をスキップ）',
-      logReviewRestored: '[確認] {n} 件の確認リストを復元しました。',
-      logReviewRestoredInterrupted: '[確認] {n} 件の確認リストを復元しました（うち {m} 件は保存が未完了）。',
+      logReviewRestored: '[ダウンロードリスト] {n} 件のダウンロードリストを復元しました。',
+      logReviewRestoredInterrupted: '[ダウンロードリスト] {n} 件のダウンロードリストを復元しました（うち {m} 件は保存が未完了）。',
       logAutoResumeStarted: '[保存] 未完了の保存 {m} 件を自動で再開しました。',
       logReadDuplicate: '作品 {id} は読み込み中のため、重複リクエストを無視しました。',
       logReadDone: '作品 {id} の情報読み込み完了。全 {count} ページ。',
       logSaveTriggeredAgain: '[保存] この画像は以前にも保存を開始済みです。今回もう一度開始します：{name}',
       logSaveTriggered: '[保存] ブラウザー保存を開始：{name}',
       errorNativeSaveFailed: 'ブラウザー保存の開始に失敗しました：{reason}',
-      logSaveTriggerFailed: '[保存] 開始に失敗しました。画像は確認リストに残っています：{reason}',
+      logSaveTriggerFailed: '[保存] 開始に失敗しました。画像はダウンロードリストに残っています：{reason}',
       logSaveNoneSelected: '[保存] 保存する画像を少なくとも 1 枚選択してください。',
       logSaveStarted: '[保存] {count} 枚のオリジナル画像の取得を開始しました。取得後にブラウザー保存を自動で開始します。',
       logSaveQueuedPaused: '[保存] {count} 枚の画像をキューに追加しました。現在一時停止中のため、再開後に取得を開始します。',
@@ -9254,7 +9893,7 @@ code,
       previewMetaNovel: '{artist} · #{id}',
       logNovelReadDone: '小説 {id} の情報を読み込みました。',
       novelReadFailed: '小説 {id} の読み込みに失敗しました：{reason}',
-      logNovelEnqueued: '{added} 件の小説を確認リストに追加しました。',
+      logNovelEnqueued: '{added} 件の小説をダウンロードリストに追加しました。',
       logNovelFetchStart: '[ダウンロード] 小説の本文を読み込みます：{name}；現在の並列数 {active}/{max}。',
       logNovelFetched: '[ダウンロード] 小説の本文を読み込みました：{kb} KB。',
       logNovelBookmarked: '[ブックマーク] 小説を自動でブックマークしました：{id}（{privacy}）',
@@ -9309,9 +9948,9 @@ code,
       skipped: 'Skipped',
       pausedNote: 'Pausing only stops new tasks from starting; requests already in progress continue until they finish or fail.',
       saveDisclaimer: 'Saving only triggers a browser download. Final writing is decided by the browser.',
-      reviewList: 'Review list',
+      reviewList: 'Download list',
       openManager: 'Open browser',
-      railEmpty: 'The review list is empty. Use Add works to download list on a Pixiv artwork page, or the mouse picker to collect loaded works.',
+      railEmpty: 'The download list is empty. Use Add works to download list on a Pixiv artwork page, or the mouse picker to collect loaded works.',
       settings: 'Settings',
       closeSettings: 'Close settings',
       settingsSectionsAria: 'Settings sections',
@@ -9327,7 +9966,7 @@ code,
       themeHelp: 'Follow system switches with your device appearance; you can also pin Light or Dark.',
       language: 'Language',
       languageFollowBrowser: 'Follow browser',
-      languageHelp: 'The interface updates immediately; your review list, tasks, and settings stay intact.',
+      languageHelp: 'The interface updates immediately; your download list, tasks, and settings stay intact.',
       hotkeyToggle: 'Shortcut to show/hide panel',
       hotkeyHelp: 'Press {key} to show or hide the downloader panel. Ignored while typing or when a dialog is open.',
       hotkeyAria: 'Enable shortcut to show or hide the panel',
@@ -9343,6 +9982,15 @@ code,
       hoverZoomEnabled: 'Enlarge thumbnails on hover',
       hoverZoomEnabledAria: 'Enlarge thumbnails on hover (show an enlarged preview when hovering an image browser card)',
       hoverZoomEnabledHelp: 'On devices that support mouse hover, resting the pointer on an image browser card for about 0.35 seconds shows a floating enlarged preview. Applies only to the image browser (flat or grouped) and does not affect clicking, selecting, or the preview button.',
+      thumbActionsEnabled: 'Thumbnail quick actions',
+      thumbActionsEnabledAria: 'Thumbnail quick actions (show add to download list and open in image browser buttons on thumbnails)',
+      thumbActionsEnabledHelp: 'Show two buttons at the bottom-right of visible thumbnails on Pixiv pages: add to download list (shows ✓ when added; click again to remove) and open in image browser. Always visible on touch devices; shown on hover for mouse devices.',
+      thumbActionAdd: 'Add to download list',
+      thumbActionRemove: 'Remove from download list',
+      thumbActionReading: 'Loading…',
+      thumbActionOpen: 'Open in image browser',
+      thumbActionOpening: 'Opening…',
+      logThumbOpenFailed: '[Download list] Could not open artwork {id}: failed to read artwork info.',
       autoBookmark: 'Automatically bookmark after a successful save',
       privateBookmark: 'Use private bookmarks (recommended)',
       bookmarkHelp: 'The private option applies only when auto-bookmark is on. Auto-bookmark and privacy preferences last for this page session.',
@@ -9482,7 +10130,7 @@ code,
       filterGroupDate: 'Publish date',
       startDate: 'Start date',
       endDate: 'End date',
-      filterInvite: 'Filters apply only to images already in the review list. They do not search Pixiv or fetch originals.',
+      filterInvite: 'Filters apply only to images already in the download list. They do not search Pixiv or fetch originals.',
       conditionsLive: 'Changes apply instantly',
       resetFilters: 'Reset filters',
       visibleLabel: 'Showing',
@@ -9491,7 +10139,7 @@ code,
       totalSelectedLabel: 'Selected overall',
       hiddenSelection: '· Includes {n} selected outside this filter',
       footerNote: 'Saving only triggers a browser download. Final writing is decided by the browser. Saving a fetched image again reuses its cached Blob.',
-      emptyNoItemsTitle: 'The review list is empty',
+      emptyNoItemsTitle: 'The download list is empty',
       emptyNoMatchTitle: 'No images match the current criteria',
       emptyNoItemsDesc: 'Close the image browser, then use Add works to download list on a Pixiv page or turn on the crosshair picker to select loaded works.',
       emptyNoMatchDesc: 'Adjust the filters or reset the advanced criteria. Filtering only changes what is shown; it never removes records or changes the overall selection.',
@@ -9540,8 +10188,8 @@ code,
       previewAltThumb: 'Preview image for {title}',
       confirmSingleTitle: 'Remove this image record?',
       confirmBatchTitle: 'Remove {n} image records?',
-      confirmSingleDesc: 'The record for “{title}” will be removed from the review list.',
-      confirmBatchDesc: 'These records will be removed from the review list. This affects only selected, operable records in the current filter.',
+      confirmSingleDesc: 'The record for “{title}” will be removed from the download list.',
+      confirmBatchDesc: 'These records will be removed from the download list. This affects only selected, operable records in the current filter.',
       confirmAssurance: 'This removes only browser records. Files already written to disk stay. Temporary original-image caches that were not saved are released.',
       cancel: 'Cancel',
       removeRecord: 'Remove record',
@@ -9596,21 +10244,21 @@ code,
       logPickerCancelLocked: 'Artwork {id} is fetching the original image and cannot be removed from the list right now.',
       logPickerRemoved: 'Removed artwork {id} from the download list ({count} image(s)).',
       logPickerAdded: 'Added artwork {id} via mouse picker.',
-      logRemovedSaved: '[Review] Removed saved record from image browser (files on disk unaffected): {name}',
-      logRemovedPending: '[Review] Removed pending record: {name}',
-      logRemovedBatch: '[Review] Removed {n} image records.',
-      logSkipped: '[Review] Skipped: {name}',
-      logEnqueued: 'Added {added} image(s) to the review list; thumbnails only, originals not requested yet.',
+      logRemovedSaved: '[Download list] Removed saved record from image browser (files on disk unaffected): {name}',
+      logRemovedPending: '[Download list] Removed pending record: {name}',
+      logRemovedBatch: '[Download list] Removed {n} image records.',
+      logSkipped: '[Download list] Skipped: {name}',
+      logEnqueued: 'Added {added} image(s) to the download list; thumbnails only, originals not requested yet.',
       logEnqueuedSkipped: ' ({skipped} duplicate(s) skipped)',
-      logReviewRestored: '[Review] Restored {n} review item(s).',
-      logReviewRestoredInterrupted: '[Review] Restored {n} review item(s), including {m} unfinished save(s).',
+      logReviewRestored: '[Download list] Restored {n} item(s).',
+      logReviewRestoredInterrupted: '[Download list] Restored {n} item(s), including {m} unfinished save(s).',
       logAutoResumeStarted: '[Save] Automatically resumed {m} unfinished save(s).',
       logReadDuplicate: 'Artwork {id} is already being read; duplicate request ignored.',
       logReadDone: 'Artwork {id} details loaded; {count} page(s).',
       logSaveTriggeredAgain: '[Save] This image was already saved before; triggering save again: {name}',
       logSaveTriggered: '[Save] Browser save triggered: {name}',
       errorNativeSaveFailed: 'Browser save failed to start: {reason}',
-      logSaveTriggerFailed: '[Save] Failed to trigger save; image remains in the review list: {reason}',
+      logSaveTriggerFailed: '[Save] Failed to trigger save; image remains in the download list: {reason}',
       logSaveNoneSelected: '[Save] Select at least one image to save first.',
       logSaveStarted: '[Save] Started fetching originals for {count} image(s); browser saving starts automatically when fetching completes.',
       logSaveQueuedPaused: '[Save] Queued {count} image(s); the queue is paused, fetching starts after you resume.',
@@ -9739,7 +10387,7 @@ code,
       previewMetaNovel: '{artist} · #{id}',
       logNovelReadDone: 'Novel {id} loaded.',
       novelReadFailed: 'Failed to load novel {id}: {reason}',
-      logNovelEnqueued: 'Added {added} novel(s) to the review list.',
+      logNovelEnqueued: 'Added {added} novel(s) to the download list.',
       logNovelFetchStart: '[Download] Fetching novel text: {name}; concurrency {active}/{max}.',
       logNovelFetched: '[Download] Novel text fetched: {kb} KB.',
       logNovelBookmarked: '[Bookmark] Auto-bookmarked novel: {id} ({privacy})',
@@ -9798,6 +10446,7 @@ code,
     advancedOpen: false,
     bootLogged: false,
     pickerInstalled: false,
+    thumbActionsInstalled: false,
     managerReturnFocus: null,
     previewReturnFocus: null,
     confirmReturnFocus: null,
@@ -10193,6 +10842,7 @@ code,
     state.language = next;
     uiRebuildForLanguage();
     uiRefreshPickerLocale();
+    refreshThumbActions();
   }
 
   function uiCreateElement(html) {
@@ -10365,6 +11015,16 @@ code,
                     </label>
                   </div>
                   <p class="helper" id="ui-hover-zoom-help">${uiEsc(u('hoverZoomEnabledHelp'))}</p>
+                </div>
+                <div class="setting-field">
+                  <div class="setting-field-top">
+                    <label for="ui-setting-thumb-actions">${uiEsc(u('thumbActionsEnabled'))}</label>
+                    <label class="switch">
+                      <input class="switch-input" type="checkbox" role="switch" id="ui-setting-thumb-actions" data-setting="thumbActionsEnabled" aria-label="${uiEsc(u('thumbActionsEnabledAria'))}" aria-describedby="ui-thumb-actions-help">
+                      <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                    </label>
+                  </div>
+                  <p class="helper" id="ui-thumb-actions-help">${uiEsc(u('thumbActionsEnabledHelp'))}</p>
                 </div>
               </section>
               <section class="settings-group">
@@ -10780,6 +11440,7 @@ code,
       pickerHotkeyHelp: get('ui-picker-hotkey-help'),
       pickerHotkeyError: get('ui-picker-hotkey-error'),
       hoverZoomEnabledToggle: get('ui-setting-hover-zoom'),
+      thumbActionsToggle: get('ui-setting-thumb-actions'),
       hoverZoom: get('ui-hover-zoom'),
       hoverZoomImg: get('ui-hover-zoom-img'),
       hoverZoomCaption: get('ui-hover-zoom-caption'),
@@ -11080,6 +11741,7 @@ code,
     if (ui.hotkeyToggle) ui.hotkeyToggle.checked = state.hotkeyEnabled !== false;
     uiSyncPickerHotkeyControl();
     if (ui.hoverZoomEnabledToggle) ui.hoverZoomEnabledToggle.checked = state.hoverZoomEnabled !== false;
+    if (ui.thumbActionsToggle) ui.thumbActionsToggle.checked = state.thumbActionsEnabled !== false;
     ui.autoBookmarkCheck.checked = state.autoBookmark;
     ui.privateBookmarkCheck.checked = state.bookmarkPrivate;
     ui.autoDownloadOnLikeCheck.checked = state.autoDownloadOnLike;
@@ -12465,6 +13127,7 @@ code,
       uiRenderTask();
       uiRenderReviewList();
     });
+    updateThumbActionStates();
   }
   let uiItemKeySeq = 0;
 
@@ -14929,6 +15592,16 @@ code,
       if (ui.hoverZoomEnabledToggle) ui.hoverZoomEnabledToggle.checked = state.hoverZoomEnabled;
       persistSettings();
       if (!state.hoverZoomEnabled) uiHoverZoomHide();
+    } else if (setting === 'thumbActionsEnabled') {
+      state.thumbActionsEnabled = target.checked === true;
+      if (ui.thumbActionsToggle) ui.thumbActionsToggle.checked = state.thumbActionsEnabled;
+      persistSettings();
+      if (state.thumbActionsEnabled) {
+        bindThumbActionObservers();
+        refreshThumbActions();
+      } else {
+        clearThumbActions();
+      }
     }
   }
 
