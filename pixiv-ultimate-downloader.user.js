@@ -121,14 +121,14 @@
     panelCorner: DEFAULT_PANEL_CORNER, hotkeyEnabled: true, pickerHotkey: DEFAULT_PICKER_HOTKEY, hoverZoomEnabled: true, thumbActionsEnabled: true,
     thumbActionOverlay: null, thumbActionItems: new Map(), thumbActionHoverTarget: null, thumbActionOpening: new Set(),
     thumbActionRefreshTimer: null, thumbActionScrollBound: false, thumbActionOnScroll: null, thumbActionOnResize: null,
-    thumbActionMutationObserver: null,
+    thumbActionOnTransitionEnd: null, thumbActionOnAnimationEnd: null, thumbActionMutationObserver: null,
     reviewFilter: 'all', reviewSort: 'added-desc', reviewView: 'flat',
     pickerActive: false, pickerReading: new Set(), pickerButton: null,
     pickerTypeCache: new Map(), pickerTypePending: new Set(),
     pickerTypeQueue: [], pickerTypeInFlight: 0,
     pickerHint: null, pickerHintTimer: null, pickerRefreshTimer: null,
     pickerOverlay: null, pickerMarks: new Map(), pickerTypeCapsules: new Map(), pickerDownloadedCapsules: new Map(),
-    pickerScrollBound: false, pickerOnScroll: null, pickerOnResize: null, pickerMutationObserver: null,
+    pickerScrollBound: false, pickerOnScroll: null, pickerOnResize: null, pickerOnTransitionEnd: null, pickerOnAnimationEnd: null, pickerMutationObserver: null,
     reviewAdvancedFilters: uiDefaultAdvancedFilters(),
   };
 
@@ -2851,6 +2851,7 @@
 
   const PICKER_TYPE_CONCURRENCY = 3;
   const PICKER_TYPE_PLACEHOLDER = '…';
+  const OVERLAY_OBSERVED_ATTRIBUTES = ['class', 'style', 'hidden', 'aria-hidden', 'inert'];
 
   function clearPickerTypeQueue() {
     if (!state.pickerTypeQueue.length) return;
@@ -3315,17 +3316,12 @@
       if (!capsule || capsule.kind !== 'artwork' || String(capsule.id) !== String(key)) continue;
       const kind = capsule.kind;
       const id = capsule.id;
-      if (!target.isConnected) {
+      if (!pickerElementVisible(target)) {
         removePickerTypeCapsule(target);
         removePickerDownloadedCapsule(target);
         continue;
       }
       const rect = target.getBoundingClientRect();
-      if (!pickerRectVisible(rect)) {
-        removePickerTypeCapsule(target);
-        removePickerDownloadedCapsule(target);
-        continue;
-      }
       positionPickerTypeCapsule(target, 'artwork', capsule.id, rect);
       positionPickerDownloadedCapsule(target, kind, id, rect);
     }
@@ -3335,6 +3331,43 @@
     const vw = window.innerWidth || document.documentElement.clientWidth || 0;
     const vh = window.innerHeight || document.documentElement.clientHeight || 0;
     return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < vh && rect.right > 0 && rect.left < vw;
+  }
+
+  function pickerAncestorChainVisible(target) {
+    let node = target;
+    while (node) {
+      if (node.nodeType === 1) {
+        let style = null;
+        try { style = window.getComputedStyle(node); } catch { style = null; }
+        if (style) {
+          if (style.display === 'none') return false;
+          const opacity = parseFloat(style.opacity);
+          if (Number.isFinite(opacity) && opacity <= 0) return false;
+          if (node === target && (style.visibility === 'hidden' || style.visibility === 'collapse')) return false;
+          const contentVisibility = style.contentVisibility || style.getPropertyValue('content-visibility');
+          if (contentVisibility === 'hidden') return false;
+        }
+      }
+      if (node.parentElement) {
+        node = node.parentElement;
+      } else {
+        const root = typeof node.getRootNode === 'function' ? node.getRootNode() : null;
+        node = root && root.host ? root.host : null;
+      }
+    }
+    return true;
+  }
+
+  function pickerElementVisible(target) {
+    if (!target || !target.isConnected) return false;
+    const rect = target.getBoundingClientRect();
+    if (!pickerRectVisible(rect)) return false;
+    if (typeof target.checkVisibility === 'function') {
+      try {
+        return target.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+      } catch { /* fall back to manual ancestor chain */ }
+    }
+    return pickerAncestorChainVisible(target);
   }
 
   function positionPickerMark(anchor, target, rect) {
@@ -3358,15 +3391,11 @@
         continue;
       }
       const target = pickerThumbnailTarget(anchor);
-      if (!target || !target.isConnected) {
+      if (!pickerElementVisible(target)) {
         removePickerMark(anchor);
         continue;
       }
       const rect = target.getBoundingClientRect();
-      if (!pickerRectVisible(rect)) {
-        removePickerMark(anchor);
-        continue;
-      }
       positionPickerMark(anchor, target, rect);
     }
     for (const target of Array.from(state.pickerTypeCapsules.keys())) {
@@ -3375,11 +3404,11 @@
         removePickerTypeCapsule(target);
         continue;
       }
-      const rect = target.getBoundingClientRect();
-      if (!pickerRectVisible(rect)) {
+      if (!pickerElementVisible(target)) {
         removePickerTypeCapsule(target);
         continue;
       }
+      const rect = target.getBoundingClientRect();
       capsule.root.style.setProperty('left', (rect.left + 6) + 'px', 'important');
       capsule.root.style.setProperty('top', (rect.top + 6) + 'px', 'important');
     }
@@ -3389,11 +3418,11 @@
         removePickerDownloadedCapsule(target);
         continue;
       }
-      const rect = target.getBoundingClientRect();
-      if (!pickerRectVisible(rect)) {
+      if (!pickerElementVisible(target)) {
         removePickerDownloadedCapsule(target);
         continue;
       }
+      const rect = target.getBoundingClientRect();
       positionPickerDownloadedCapsule(target, capsule.kind, capsule.id, rect);
     }
     maybeRemovePickerOverlay();
@@ -3436,8 +3465,8 @@
       if (!id) return;
       const target = pickerThumbnailTarget(anchor);
       if (!target || !target.isConnected) return;
+      if (!pickerElementVisible(target)) return;
       const rect = target.getBoundingClientRect();
-      if (!pickerRectVisible(rect)) return;
       const reviewKey = kind === 'novel' ? novelReviewKey(id) : String(id);
       if (ids.has(reviewKey)) {
         seenMarks.add(anchor);
@@ -3492,6 +3521,13 @@
     return nodes.every(isPickerOwnNode);
   }
 
+  function pickerVisualEventRefresh(event) {
+    if (!state.pickerActive) return;
+    const target = event.target;
+    if (!(target instanceof Element) || isPickerOwnNode(target)) return;
+    schedulePickerMarkersRefresh(120);
+  }
+
   function bindPickerObservers() {
     if (!state.pickerScrollBound) {
       state.pickerScrollBound = true;
@@ -3505,8 +3541,12 @@
         syncPickerMarkPositions();
         schedulePickerMarkersRefresh(120);
       };
+      state.pickerOnTransitionEnd = pickerVisualEventRefresh;
+      state.pickerOnAnimationEnd = pickerVisualEventRefresh;
       window.addEventListener('scroll', state.pickerOnScroll, true);
       window.addEventListener('resize', state.pickerOnResize, { passive: true });
+      document.addEventListener('transitionend', state.pickerOnTransitionEnd, true);
+      document.addEventListener('animationend', state.pickerOnAnimationEnd, true);
     }
     if (!state.pickerMutationObserver && document.body) {
       state.pickerMutationObserver = new MutationObserver((records) => {
@@ -3514,7 +3554,12 @@
         if (records.every(isPickerOwnMutation)) return;
         schedulePickerMarkersRefresh(120);
       });
-      state.pickerMutationObserver.observe(document.body, { childList: true, subtree: true });
+      state.pickerMutationObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: OVERLAY_OBSERVED_ATTRIBUTES,
+      });
     }
   }
 
@@ -3522,8 +3567,12 @@
     if (state.pickerScrollBound) {
       if (state.pickerOnScroll) window.removeEventListener('scroll', state.pickerOnScroll, true);
       if (state.pickerOnResize) window.removeEventListener('resize', state.pickerOnResize);
+      if (state.pickerOnTransitionEnd) document.removeEventListener('transitionend', state.pickerOnTransitionEnd, true);
+      if (state.pickerOnAnimationEnd) document.removeEventListener('animationend', state.pickerOnAnimationEnd, true);
       state.pickerOnScroll = null;
       state.pickerOnResize = null;
+      state.pickerOnTransitionEnd = null;
+      state.pickerOnAnimationEnd = null;
       state.pickerScrollBound = false;
     }
     if (state.pickerMutationObserver) {
@@ -3677,7 +3726,7 @@
   opacity: 0 !important;
   visibility: hidden !important;
   transform: translateY(2px) scale(0.96) !important;
-  transform-origin: bottom right !important;
+  transform-origin: bottom left !important;
   transition: opacity 140ms ease, transform 140ms ease, visibility 0s linear 140ms !important;
 }
 .pud-thumb-actions.is-visible {
@@ -3977,9 +4026,9 @@
     const vw = window.innerWidth || document.documentElement.clientWidth || 0;
     const vh = window.innerHeight || document.documentElement.clientHeight || 0;
     const { size, width, inset } = thumbActionMetrics();
-    let left = rect.right - inset - width;
+    let left = rect.left + inset;
     let top = rect.bottom - inset - size;
-    if (rect.width >= width + inset + 2) left = Math.max(left, rect.left + 2);
+    if (rect.width >= width + inset + 2) left = Math.min(left, rect.right - 2 - width);
     if (rect.height >= size + inset + 2) top = Math.max(top, rect.top + 2);
     left = Math.min(Math.max(2, left), Math.max(2, vw - width - 2));
     top = Math.min(Math.max(2, top), Math.max(2, vh - size - 2));
@@ -3994,11 +4043,11 @@
         removeThumbActionItem(target);
         continue;
       }
-      const rect = target.getBoundingClientRect();
-      if (!pickerRectVisible(rect)) {
+      if (!pickerElementVisible(target)) {
         removeThumbActionItem(target);
         continue;
       }
+      const rect = target.getBoundingClientRect();
       positionThumbActionItem(item, rect);
     }
     maybeRemoveThumbActionOverlay();
@@ -4020,8 +4069,8 @@
       if (!id) return;
       const target = pickerThumbnailTarget(anchor);
       if (!target || !target.isConnected || seenTargets.has(target)) return;
+      if (!pickerElementVisible(target)) return;
       const rect = target.getBoundingClientRect();
-      if (!pickerRectVisible(rect)) return;
       seenTargets.add(target);
       const item = ensureThumbActionItem(target, anchor, kind, id);
       item.anchor = anchor;
@@ -4075,6 +4124,13 @@
     for (const item of state.thumbActionItems.values()) updateThumbActionVisibility(item);
   }
 
+  function thumbActionVisualEventRefresh(event) {
+    if (!state.thumbActionsEnabled) return;
+    const target = event.target;
+    if (!(target instanceof Element) || isPickerOwnNode(target)) return;
+    scheduleThumbActionsRefresh(120);
+  }
+
   function bindThumbActionObservers() {
     if (!state.thumbActionScrollBound) {
       state.thumbActionScrollBound = true;
@@ -4088,8 +4144,12 @@
         syncThumbActionPositions();
         scheduleThumbActionsRefresh(120);
       };
+      state.thumbActionOnTransitionEnd = thumbActionVisualEventRefresh;
+      state.thumbActionOnAnimationEnd = thumbActionVisualEventRefresh;
       window.addEventListener('scroll', state.thumbActionOnScroll, true);
       window.addEventListener('resize', state.thumbActionOnResize, { passive: true });
+      document.addEventListener('transitionend', state.thumbActionOnTransitionEnd, true);
+      document.addEventListener('animationend', state.thumbActionOnAnimationEnd, true);
     }
     if (!state.thumbActionMutationObserver && document.body) {
       state.thumbActionMutationObserver = new MutationObserver((records) => {
@@ -4097,7 +4157,12 @@
         if (records.every(isPickerOwnMutation)) return;
         scheduleThumbActionsRefresh(120);
       });
-      state.thumbActionMutationObserver.observe(document.body, { childList: true, subtree: true });
+      state.thumbActionMutationObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: OVERLAY_OBSERVED_ATTRIBUTES,
+      });
     }
   }
 
@@ -4105,8 +4170,12 @@
     if (state.thumbActionScrollBound) {
       if (state.thumbActionOnScroll) window.removeEventListener('scroll', state.thumbActionOnScroll, true);
       if (state.thumbActionOnResize) window.removeEventListener('resize', state.thumbActionOnResize);
+      if (state.thumbActionOnTransitionEnd) document.removeEventListener('transitionend', state.thumbActionOnTransitionEnd, true);
+      if (state.thumbActionOnAnimationEnd) document.removeEventListener('animationend', state.thumbActionOnAnimationEnd, true);
       state.thumbActionOnScroll = null;
       state.thumbActionOnResize = null;
+      state.thumbActionOnTransitionEnd = null;
+      state.thumbActionOnAnimationEnd = null;
       state.thumbActionScrollBound = false;
     }
     if (state.thumbActionMutationObserver) {
