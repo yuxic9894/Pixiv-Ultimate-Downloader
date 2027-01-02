@@ -1749,8 +1749,8 @@
   async function manualSavePending(items, options = {}) {
     const skippedBefore = Math.max(0, Math.floor(Number(options?.skippedBefore)) || 0);
     const selected = Array.isArray(items)
-      ? items.filter(entry => entry && (entry.status === 'pending' || entry.status === 'saved'))
-      : state.reviewItems.filter(entry => entry.selected && (entry.status === 'pending' || entry.status === 'saved'));
+      ? items.filter(entry => entry && !entry.tempPreview && (entry.status === 'pending' || entry.status === 'saved'))
+      : state.reviewItems.filter(entry => !entry.tempPreview && entry.selected && (entry.status === 'pending' || entry.status === 'saved'));
     if (!selected.length) return log(t('logSaveNoneSelected'), 'warning');
     state.done = 0;
     state.failed = 0;
@@ -4206,34 +4206,47 @@
     unbindThumbActionObservers();
   }
 
+  function buildTempPreviewItems(tasks) {
+    const list = Array.isArray(tasks) ? tasks : [];
+    return list
+      .filter((task) => task && task.url)
+      .map((task) => ({
+        ...task,
+        uiKey: `pud-temp-${++uiTempItemKeySeq}`,
+        previewUrl: task.thumbnailUrl || task.url,
+        blob: null,
+        blobUrl: '',
+        selected: false,
+        status: 'pending',
+        lastError: null,
+        bookmarkError: null,
+        addedAt: Date.now(),
+        tempPreview: true,
+      }));
+  }
+
   async function handleThumbActionOpen(item) {
     if (!item) return;
     const { kind, id, key } = item;
     if (state.thumbActionOpening.has(key)) return;
     state.thumbActionOpening.add(key);
     updateThumbActionStates();
+    const requestId = ++ui.tempPreviewRequest;
+    const rawKey = kind === 'novel' ? novelReviewKey(id) : String(id);
+    const opener = item.eyeBtn || null;
     try {
-      const rawKey = kind === 'novel' ? novelReviewKey(id) : String(id);
-      let guard = 0;
-      while ((state.reading.has(rawKey) || state.pickerReading.has(key)) && guard < 400) {
-        await sleep(25);
-        guard += 1;
-      }
-      let reviewItem = findThumbActionReviewItem(kind, id);
-      if (!reviewItem) {
-        if (kind === 'novel') await readNovelAndEnqueue(id);
-        else await readAndEnqueue(id);
-        reviewItem = findThumbActionReviewItem(kind, id);
-      }
-      if (!reviewItem) {
+      const tasks = kind === 'novel' ? await getNovelTasks(id) : await getArtworkTasks(id);
+      if (requestId !== ui.tempPreviewRequest) return;
+      const items = buildTempPreviewItems(tasks);
+      if (!items.length) {
         log(t('logThumbOpenFailed', { id: rawKey }), 'warning');
         return;
       }
-      const itemKey = uiItemKey(reviewItem);
-      uiOpenManager(itemKey);
-      uiOpenPreview(itemKey);
+      uiOpenTempPreview(items, opener);
     } catch (error) {
-      log(t('logThumbOpenFailed', { id: kind === 'novel' ? novelReviewKey(id) : String(id) }), 'error');
+      if (requestId === ui.tempPreviewRequest) {
+        log(t('logThumbOpenFailed', { id: rawKey }), 'error');
+      }
     } finally {
       state.thumbActionOpening.delete(key);
       updateThumbActionStates();
@@ -8452,14 +8465,14 @@ code,
       hoverZoomEnabledAria: '悬停放大缩略图（鼠标停留在图片浏览卡片上时显示放大预览）',
       hoverZoomEnabledHelp: '在支持鼠标悬停的设备上，鼠标停留在图片浏览卡片约 0.35 秒后显示浮动大图预览；仅对图片浏览（平铺或分组）生效，不影响点击、选择与预览按钮。',
       thumbActionsEnabled: '缩略图快捷按钮',
-      thumbActionsEnabledAria: '缩略图快捷按钮（在缩略图上显示加入下载清单与用图片浏览打开按钮）',
-      thumbActionsEnabledHelp: '在 Pixiv 页面可见缩略图的右下角显示两个按钮：加入下载清单（已加入时显示 ✓，再点可移除）与用图片浏览打开。触屏设备常显，鼠标设备悬停缩略图时显示。',
+      thumbActionsEnabledAria: '缩略图快捷按钮（在缩略图上显示加入下载清单与临时预览按钮）',
+      thumbActionsEnabledHelp: '在 Pixiv 页面可见缩略图的左下角显示两个按钮：加入下载清单（已加入时显示 ✓，再点可移除）与临时预览（不加入下载清单，直接打开预览弹窗）。触屏设备常显，鼠标设备悬停缩略图时显示。',
       thumbActionAdd: '加入下载清单',
       thumbActionRemove: '从下载清单移除',
       thumbActionReading: '正在读取…',
-      thumbActionOpen: '用图片浏览打开',
+      thumbActionOpen: '预览',
       thumbActionOpening: '正在打开…',
-      logThumbOpenFailed: '[下载清单] 无法打开作品 {id}：读取作品信息失败。',
+      logThumbOpenFailed: '[预览] 无法打开作品 {id}：读取作品信息失败。',
       autoBookmark: '保存成功后自动收藏作品',
       privateBookmark: '使用私密收藏（推荐）',
       bookmarkHelp: '私密设置仅在自动收藏开启时生效；自动收藏偏好为本次页面会话状态。',
@@ -8943,14 +8956,14 @@ code,
       hoverZoomEnabledAria: '懸停放大縮圖（滑鼠停留在圖片瀏覽卡片上時顯示放大預覽）',
       hoverZoomEnabledHelp: '在支援滑鼠懸停的裝置上，滑鼠停留在圖片瀏覽卡片約 0.35 秒後顯示浮動大圖預覽；僅對圖片瀏覽（平鋪或分組）生效，不影響點擊、選取與預覽按鈕。',
       thumbActionsEnabled: '縮圖快速按鈕',
-      thumbActionsEnabledAria: '縮圖快速按鈕（在縮圖上顯示加入下載清單與用圖片瀏覽開啟按鈕）',
-      thumbActionsEnabledHelp: '在 Pixiv 頁面可見縮圖的右下角顯示兩個按鈕：加入下載清單（已加入時顯示 ✓，再點可移除）與用圖片瀏覽開啟。觸控裝置常顯，滑鼠裝置懸停縮圖時顯示。',
+      thumbActionsEnabledAria: '縮圖快速按鈕（在縮圖上顯示加入下載清單與臨時預覽按鈕）',
+      thumbActionsEnabledHelp: '在 Pixiv 頁面可見縮圖的左下角顯示兩個按鈕：加入下載清單（已加入時顯示 ✓，再點可移除）與臨時預覽（不加入下載清單，直接開啟預覽視窗）。觸控裝置常顯，滑鼠裝置懸停縮圖時顯示。',
       thumbActionAdd: '加入下載清單',
       thumbActionRemove: '從下載清單移除',
       thumbActionReading: '正在讀取…',
-      thumbActionOpen: '用圖片瀏覽開啟',
+      thumbActionOpen: '預覽',
       thumbActionOpening: '正在開啟…',
-      logThumbOpenFailed: '[下載清單] 無法開啟作品 {id}：讀取作品資訊失敗。',
+      logThumbOpenFailed: '[預覽] 無法開啟作品 {id}：讀取作品資訊失敗。',
       autoBookmark: '儲存成功後自動收藏作品',
       privateBookmark: '使用私密收藏（推薦）',
       bookmarkHelp: '私密設定僅在自動收藏開啟時生效；自動收藏偏好為本次頁面工作階段狀態。',
@@ -9434,14 +9447,14 @@ code,
       hoverZoomEnabledAria: 'ホバーでサムネイルを拡大（画像ブラウザーのカードにマウスを合わせると拡大プレビューを表示）',
       hoverZoomEnabledHelp: 'マウスホバー対応デバイスで、画像ブラウザーのカードに約 0.35 秒マウスを合わせると拡大プレビューを表示します。画像ブラウザー（フラット／グループ表示）のみが対象で、クリック・選択・プレビューボタンには影響しません。',
       thumbActionsEnabled: 'サムネイルのクイックボタン',
-      thumbActionsEnabledAria: 'サムネイルのクイックボタン（サムネイルにダウンロードリストへの追加と画像ブラウザーで開くボタンを表示）',
-      thumbActionsEnabledHelp: 'Pixiv ページの表示中のサムネイル右下に 2 つのボタンを表示します：ダウンロードリストに追加（追加済みは ✓、再クリックで削除）と画像ブラウザーで開く。タッチデバイスでは常に表示され、マウスデバイスではサムネイルにホバーすると表示されます。',
+      thumbActionsEnabledAria: 'サムネイルのクイックボタン（サムネイルにダウンロードリストへの追加と一時プレビューボタンを表示）',
+      thumbActionsEnabledHelp: 'Pixiv ページの表示中のサムネイル左下に 2 つのボタンを表示します：ダウンロードリストに追加（追加済みは ✓、再クリックで削除）と一時プレビュー（ダウンロードリストに追加せず、プレビューを直接開く）。タッチデバイスでは常に表示され、マウスデバイスではサムネイルにホバーすると表示されます。',
       thumbActionAdd: 'ダウンロードリストに追加',
       thumbActionRemove: 'ダウンロードリストから削除',
       thumbActionReading: '読み込み中…',
-      thumbActionOpen: '画像ブラウザーで開く',
+      thumbActionOpen: 'プレビュー',
       thumbActionOpening: '開いています…',
-      logThumbOpenFailed: '[ダウンロードリスト] 作品 {id} を開けません：作品情報の取得に失敗しました。',
+      logThumbOpenFailed: '[プレビュー] 作品 {id} を開けません：作品情報の取得に失敗しました。',
       autoBookmark: '保存成功後に作品を自動ブックマーク',
       privateBookmark: '非公開でブックマーク（推奨）',
       bookmarkHelp: '非公開設定は自動ブックマークが有効な場合のみ適用されます。自動ブックマークの設定はこのページを開いている間だけ保持されます。',
@@ -9925,14 +9938,14 @@ code,
       hoverZoomEnabledAria: 'Enlarge thumbnails on hover (show an enlarged preview when hovering an image browser card)',
       hoverZoomEnabledHelp: 'On devices that support mouse hover, resting the pointer on an image browser card for about 0.35 seconds shows a floating enlarged preview. Applies only to the image browser (flat or grouped) and does not affect clicking, selecting, or the preview button.',
       thumbActionsEnabled: 'Thumbnail quick actions',
-      thumbActionsEnabledAria: 'Thumbnail quick actions (show add to download list and open in image browser buttons on thumbnails)',
-      thumbActionsEnabledHelp: 'Show two buttons at the bottom-right of visible thumbnails on Pixiv pages: add to download list (shows ✓ when added; click again to remove) and open in image browser. Always visible on touch devices; shown on hover for mouse devices.',
+      thumbActionsEnabledAria: 'Thumbnail quick actions (show add to download list and temporary preview buttons on thumbnails)',
+      thumbActionsEnabledHelp: 'Show two buttons at the bottom-left of visible thumbnails on Pixiv pages: add to download list (shows ✓ when added; click again to remove) and temporary preview (opens the preview dialog without adding to the download list). Always visible on touch devices; shown on hover for mouse devices.',
       thumbActionAdd: 'Add to download list',
       thumbActionRemove: 'Remove from download list',
       thumbActionReading: 'Loading…',
-      thumbActionOpen: 'Open in image browser',
+      thumbActionOpen: 'Preview',
       thumbActionOpening: 'Opening…',
-      logThumbOpenFailed: '[Download list] Could not open artwork {id}: failed to read artwork info.',
+      logThumbOpenFailed: '[Preview] Could not open artwork {id}: failed to read artwork info.',
       autoBookmark: 'Automatically bookmark after a successful save',
       privateBookmark: 'Use private bookmarks (recommended)',
       bookmarkHelp: 'The private option applies only when auto-bookmark is on. Auto-bookmark and privacy preferences last for this page session.',
@@ -10390,6 +10403,8 @@ code,
     previewReturnFocus: null,
     confirmReturnFocus: null,
     previewItemId: null,
+    tempPreviewItems: [],
+    tempPreviewRequest: 0,
     previewPopulatedKey: null,
     previewDisplayedSource: '',
     previewDisplayedMode: '',
@@ -10740,6 +10755,7 @@ code,
     uiSyncSettingsTab();
     uiRenderLogHistory();
     uiRefreshFromState();
+    if (saved.preview && uiPreviewIsTemp()) uiRefreshPreviewIfOpen();
     if (saved.preview) {
       const item = uiItemByKey(saved.preview.itemKey);
       if (item && saved.preview.zoom && saved.preview.zoom.scale > 1) {
@@ -11732,6 +11748,8 @@ code,
     uiHoverZoomHide();
     uiResetPickerHotkeyRecording();
     ui.previewItemId = null;
+    ui.tempPreviewItems = [];
+    ui.tempPreviewRequest += 1;
     ui.previewPopulatedKey = null;
     ui.previewDisplayedSource = '';
     ui.previewDisplayedMode = '';
@@ -13068,6 +13086,7 @@ code,
     updateThumbActionStates();
   }
   let uiItemKeySeq = 0;
+  let uiTempItemKeySeq = 0;
 
   function uiItemKey(item) {
     if (!item.uiKey) item.uiKey = `pud-item-${++uiItemKeySeq}`;
@@ -13075,7 +13094,10 @@ code,
   }
 
   function uiItemByKey(key) {
-    return state.reviewItems.find((item) => uiItemKey(item) === String(key));
+    const target = String(key);
+    const reviewItem = state.reviewItems.find((item) => uiItemKey(item) === target);
+    if (reviewItem) return reviewItem;
+    return (ui.tempPreviewItems || []).find((item) => item.uiKey === target);
   }
 
   function uiUpdatePendingFilenames() {
@@ -13453,6 +13475,17 @@ code,
     };
   }
 
+  function uiPreviewIsTemp() {
+    if (!ui.previewItemId) return false;
+    if (Array.isArray(ui.tempPreviewItems) && ui.tempPreviewItems.some((item) => item.uiKey === ui.previewItemId)) return true;
+    return String(ui.previewItemId).startsWith('pud-temp-');
+  }
+
+  function uiPreviewVisibleItems() {
+    if (uiPreviewIsTemp()) return (ui.tempPreviewItems || []).slice();
+    return getFilteredReviewItems();
+  }
+
   function uiPreviewIsNovel() {
     if (!ui.previewItemId) return false;
     const item = uiItemByKey(ui.previewItemId);
@@ -13538,8 +13571,9 @@ code,
 
   function uiSavePreviewItem() {
     if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewItemId) return false;
+    if (uiPreviewIsTemp()) return false;
     const item = uiItemByKey(ui.previewItemId);
-    if (!item || isLocked(item)) return false;
+    if (!item || item.tempPreview || isLocked(item)) return false;
     manualSavePending([item]);
     return true;
   }
@@ -13769,9 +13803,16 @@ code,
     const facts = uiItemFacts(item);
     ui.previewFacts.textContent = facts;
     ui.previewFacts.title = facts;
-    const status = uiItemStatus(item);
-    ui.previewStatus.className = `preview-status${item.status === 'saved' ? ' is-saved' : item.lastError ? ' is-error' : ''}`;
-    ui.previewStatus.innerHTML = `${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}<span>${uiEsc(status.text)}</span>`;
+    if (item.tempPreview) {
+      ui.previewStatus.hidden = true;
+      ui.previewStatus.className = 'preview-status';
+      ui.previewStatus.innerHTML = '';
+    } else {
+      ui.previewStatus.hidden = false;
+      const status = uiItemStatus(item);
+      ui.previewStatus.className = `preview-status${item.status === 'saved' ? ' is-saved' : item.lastError ? ' is-error' : ''}`;
+      ui.previewStatus.innerHTML = `${uiIcon(status.icon, status.spin ? 'is-spinning' : '')}<span>${uiEsc(status.text)}</span>`;
+    }
     ui.previewArtwork.href = isNovel
       ? novelPageUrl(novelIdFromKey(item.id))
       : `https://www.pixiv.net/artworks/${encodeURIComponent(String(item.id ?? ''))}`;
@@ -13862,7 +13903,7 @@ code,
     }
   }
 
-  function uiUpdatePreviewNav(visible = getFilteredReviewItems()) {
+  function uiUpdatePreviewNav(visible = uiPreviewVisibleItems()) {
     if (!ui.previewPrev || !ui.previewNext) return;
     const total = visible.length;
     const index = uiPreviewIndex(visible);
@@ -13896,7 +13937,7 @@ code,
 
   function uiStepPreview(delta) {
     if (!ui.previewOverlay || ui.previewOverlay.hidden || !ui.previewItemId) return;
-    const visible = getFilteredReviewItems();
+    const visible = uiPreviewVisibleItems();
     if (!visible.length) return;
     const current = uiPreviewIndex(visible);
     const next = current < 0
@@ -13906,15 +13947,58 @@ code,
     uiSelectPreviewItem(visible[next]);
   }
 
+  function uiRestoreTempPreviewFocus(target) {
+    if (target && target.isConnected && !target.disabled) {
+      const entry = Array.from(state.thumbActionItems.values()).find((item) => item.eyeBtn === target);
+      if (entry && entry.root && !entry.root.classList.contains('is-visible') && state.thumbActionsEnabled
+        && entry.target && entry.target.isConnected && pickerElementVisible(entry.target)) {
+        setThumbActionHoverTarget(entry.target);
+      }
+      uiFocus(target);
+      return true;
+    }
+    const fallback = ui.panelHidden ? ui.launcher : ui.collectBtn;
+    if (fallback && fallback.isConnected) {
+      uiFocus(fallback);
+      return true;
+    }
+    return false;
+  }
+
+  function uiOpenTempPreview(items, opener = null) {
+    if (!Array.isArray(items) || !items.length) return false;
+    if (ui.previewOverlay && !ui.previewOverlay.hidden && !uiPreviewIsTemp()) return false;
+    uiHoverZoomHide();
+    if (ui.managerOverlay && !ui.managerOverlay.hidden) uiCloseManager(false);
+    ui.tempPreviewItems = items.slice();
+    const first = ui.tempPreviewItems[0];
+    ui.previewItemId = uiItemKey(first);
+    ui.previewReturnFocus = opener || null;
+    uiResetPreviewZoom();
+    uiPopulatePreview(first);
+    ui.previewOverlay.hidden = false;
+    ui.previewOverlay.inert = false;
+    uiUpdatePreviewNav(ui.tempPreviewItems);
+    uiFocus(ui.previewDialog);
+    return true;
+  }
+
   function uiOpenPreview(id, opener = null) {
     uiHoverZoomHide();
     const item = uiItemByKey(id);
     if (!item) return;
+    if (item.tempPreview) {
+      uiOpenTempPreview(ui.tempPreviewItems.slice(), opener);
+      return;
+    }
+    ui.tempPreviewItems = [];
+    ui.tempPreviewRequest += 1;
     ui.previewItemId = item.uiKey;
     ui.previewReturnFocus = opener || ui.shadow.activeElement;
     uiResetPreviewZoom();
     uiPopulatePreview(item);
     ui.previewOverlay.hidden = false;
+    ui.previewOverlay.inert = false;
     ui.managerOverlay.inert = true;
     uiUpdatePreviewNav();
     uiFocus(ui.previewDialog);
@@ -13934,6 +14018,8 @@ code,
   function uiClosePreview(restoreFocus = true) {
     if (!ui.previewOverlay || ui.previewOverlay.hidden) return;
     const itemId = ui.previewItemId;
+    const wasTemp = uiPreviewIsTemp();
+    const target = ui.previewReturnFocus;
     ui.previewOverlay.hidden = true;
     ui.previewItemId = null;
     ui.previewFilmstripSignature = '';
@@ -13941,7 +14027,12 @@ code,
     ui.previewFilmstripTabStop = null;
     ui.previewThumbMap = new Map();
     if (ui.previewFilmstripTrack) ui.previewFilmstripTrack.replaceChildren();
-    ui.managerOverlay.inert = false;
+    ui.tempPreviewRequest += 1;
+    if (wasTemp) {
+      ui.tempPreviewItems = [];
+    } else {
+      ui.managerOverlay.inert = false;
+    }
     if (ui.previewObjectUrl) uiReleasePreviewBlob();
     uiClearPreviewPreload();
     uiClearPreviewImageLoad();
@@ -13951,10 +14042,11 @@ code,
     ui.previewDisplayedSource = '';
     ui.previewDisplayedMode = '';
     ui.previewLoadToken += 1;
-    const target = ui.previewReturnFocus;
     ui.previewReturnFocus = null;
     if (restoreFocus) {
-      if (target && target.isConnected) {
+      if (wasTemp) {
+        uiRestoreTempPreviewFocus(target);
+      } else if (target && target.isConnected) {
         uiFocus(target);
       } else {
         const fallbackCard = itemId ? ui.shadow.querySelector(`[data-card-id="${itemId}"]`) : null;
@@ -15783,7 +15875,7 @@ code,
       if (event.key === 'Home' || event.key === 'End') {
         const active = ui.shadow.activeElement;
         if (active && active.classList && active.classList.contains('preview-thumb')) {
-          const visible = getFilteredReviewItems();
+          const visible = uiPreviewVisibleItems();
           if (visible.length) {
             event.preventDefault();
             uiSelectPreviewItem(visible[event.key === 'Home' ? 0 : visible.length - 1], { focusThumb: true });
