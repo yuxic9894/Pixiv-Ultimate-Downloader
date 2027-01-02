@@ -122,8 +122,9 @@
     reviewFilter: 'all', reviewSort: 'added-desc', reviewView: 'flat',
     pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null,
     pickerTypeCache: new Map(), pickerTypePending: new Set(),
+    pickerTypeQueue: [], pickerTypeInFlight: 0,
     pickerBadge: null, pickerHint: null, pickerHintTimer: null, pickerHoverTimer: null, pickerRefreshTimer: null,
-    pickerOverlay: null, pickerMarks: new Map(),
+    pickerOverlay: null, pickerMarks: new Map(), pickerTypeCapsules: new Map(),
     pickerScrollBound: false, pickerOnScroll: null, pickerOnResize: null, pickerMutationObserver: null,
     reviewAdvancedFilters: uiDefaultAdvancedFilters(),
   };
@@ -241,6 +242,7 @@
     applyPickerThemeAttr(state.pickerHint);
     applyPickerThemeAttr(state.pickerOverlay);
     for (const mark of state.pickerMarks.values()) applyPickerThemeAttr(mark && mark.root);
+    for (const capsule of state.pickerTypeCapsules.values()) applyPickerThemeAttr(capsule && capsule.root);
   }
   function bindThemeMedia() {
     if (themeMediaBound || typeof window.matchMedia !== 'function') return;
@@ -2835,22 +2837,52 @@
     return { known: false, type: null };
   }
 
+  const PICKER_TYPE_CONCURRENCY = 3;
+  const PICKER_TYPE_PLACEHOLDER = '…';
+
+  function clearPickerTypeQueue() {
+    if (!state.pickerTypeQueue.length) return;
+    for (const key of state.pickerTypeQueue) {
+      if (!state.pickerTypeCache.has(key)) state.pickerTypePending.delete(key);
+    }
+    state.pickerTypeQueue.length = 0;
+  }
+
+  function drainPickerTypeQueue() {
+    while (state.pickerActive && state.pickerTypeInFlight < PICKER_TYPE_CONCURRENCY && state.pickerTypeQueue.length) {
+      const key = state.pickerTypeQueue.shift();
+      if (state.pickerTypeCache.has(key)) {
+        state.pickerTypePending.delete(key);
+        continue;
+      }
+      state.pickerTypeInFlight += 1;
+      pixivJson('/ajax/illust/' + encodeURIComponent(key), t('artworkType'), { silent: true, attempts: 1 })
+        .then((detail) => {
+          const type = artworkTypeFromIllustDetail(detail);
+          state.pickerTypeCache.set(key, type || null);
+        })
+        .catch(() => {
+          if (!state.pickerTypeCache.has(key)) state.pickerTypeCache.set(key, null);
+        })
+        .finally(() => {
+          state.pickerTypeInFlight = Math.max(0, state.pickerTypeInFlight - 1);
+          state.pickerTypePending.delete(key);
+          if (state.pickerActive) {
+            if (state.pickerHoverId === key) refreshPickerBadge();
+            refreshPickerTypeCapsules(key);
+          }
+          drainPickerTypeQueue();
+        });
+    }
+  }
+
   function requestPickerArtworkType(id) {
+    if (!state.pickerActive) return;
     const key = String(id);
     if (state.pickerTypeCache.has(key) || state.pickerTypePending.has(key)) return;
     state.pickerTypePending.add(key);
-    pixivJson('/ajax/illust/' + encodeURIComponent(key), t('artworkType'), { silent: true, attempts: 1 })
-      .then((detail) => {
-        const type = artworkTypeFromIllustDetail(detail);
-        state.pickerTypeCache.set(key, type || null);
-      })
-      .catch(() => {
-        state.pickerTypeCache.set(key, null);
-      })
-      .finally(() => {
-        state.pickerTypePending.delete(key);
-        if (state.pickerActive && state.pickerHoverId === key) refreshPickerBadge();
-      });
+    state.pickerTypeQueue.push(key);
+    drainPickerTypeQueue();
   }
 
   const PICKER_CSS = `
@@ -2905,6 +2937,44 @@
   text-transform: none !important;
   box-sizing: border-box !important;
   transform: none !important;
+}
+.pud-picker-type {
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  z-index: 2 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 2px 6px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 999px !important;
+  background: rgba(24, 24, 27, 0.86) !important;
+  color: #fff !important;
+  font: 600 11px/16px -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", "Helvetica Neue", sans-serif !important;
+  letter-spacing: 0 !important;
+  white-space: nowrap !important;
+  pointer-events: none !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28) !important;
+  text-shadow: none !important;
+  text-transform: none !important;
+  box-sizing: border-box !important;
+  transform: none !important;
+}
+.pud-picker-type[data-pud-picker-theme="light"] {
+  border-color: rgba(0, 0, 0, 0.1) !important;
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: #1d1d1f !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16) !important;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .pud-picker-type {
+    background: #18181b !important;
+  }
+  .pud-picker-type[data-pud-picker-theme="light"] {
+    border-color: rgba(0, 0, 0, 0.24) !important;
+    background: #ffffff !important;
+  }
 }
 .pud-picker-badge {
   position: fixed !important;
@@ -3269,14 +3339,83 @@
     return mark;
   }
 
+  function maybeRemovePickerOverlay() {
+    if (state.pickerMarks.size || state.pickerTypeCapsules.size) return;
+    if (state.pickerOverlay) {
+      state.pickerOverlay.remove();
+      state.pickerOverlay = null;
+    }
+  }
+
   function removePickerMark(anchor) {
     const mark = state.pickerMarks.get(anchor);
     if (!mark) return;
     mark.root.remove();
     state.pickerMarks.delete(anchor);
-    if (!state.pickerMarks.size && state.pickerOverlay) {
-      state.pickerOverlay.remove();
-      state.pickerOverlay = null;
+    maybeRemovePickerOverlay();
+  }
+
+  function ensurePickerTypeCapsule(target) {
+    let capsule = state.pickerTypeCapsules.get(target);
+    if (capsule?.root?.isConnected) return capsule;
+    if (capsule?.root) capsule.root.remove();
+    const root = document.createElement('span');
+    root.className = 'pud-picker-type';
+    root.setAttribute('data-pud-picker-type', '');
+    root.setAttribute('aria-hidden', 'true');
+    applyPickerThemeAttr(root);
+    capsule = { root, kind: null, id: null };
+    state.pickerTypeCapsules.set(target, capsule);
+    return capsule;
+  }
+
+  function removePickerTypeCapsule(target) {
+    const capsule = state.pickerTypeCapsules.get(target);
+    if (!capsule) return;
+    capsule.root.remove();
+    state.pickerTypeCapsules.delete(target);
+    maybeRemovePickerOverlay();
+  }
+
+  function pickerTypeCapsuleText(kind, id) {
+    if (kind === 'novel') return u('typeNovel');
+    const resolved = pickerResolvedType(id);
+    if (resolved.known) return resolved.type ? pickerTypeLabel(resolved.type) : '';
+    requestPickerArtworkType(id);
+    return PICKER_TYPE_PLACEHOLDER;
+  }
+
+  function positionPickerTypeCapsule(target, kind, id, rect) {
+    const label = pickerTypeCapsuleText(kind, id);
+    if (!label) {
+      removePickerTypeCapsule(target);
+      return;
+    }
+    const overlay = ensurePickerOverlay();
+    const capsule = ensurePickerTypeCapsule(target);
+    if (capsule.root.parentNode !== overlay) overlay.appendChild(capsule.root);
+    capsule.kind = kind;
+    capsule.id = String(id);
+    if (capsule.root.textContent !== label) capsule.root.textContent = label;
+    capsule.root.style.setProperty('left', (rect.left + 6) + 'px', 'important');
+    capsule.root.style.setProperty('top', (rect.top + 6) + 'px', 'important');
+  }
+
+  function refreshPickerTypeCapsules(key) {
+    if (!state.pickerActive) return;
+    for (const target of Array.from(state.pickerTypeCapsules.keys())) {
+      const capsule = state.pickerTypeCapsules.get(target);
+      if (!capsule || capsule.kind !== 'artwork' || String(capsule.id) !== String(key)) continue;
+      if (!target.isConnected) {
+        removePickerTypeCapsule(target);
+        continue;
+      }
+      const rect = target.getBoundingClientRect();
+      if (!pickerRectVisible(rect)) {
+        removePickerTypeCapsule(target);
+        continue;
+      }
+      positionPickerTypeCapsule(target, 'artwork', capsule.id, rect);
     }
   }
 
@@ -3318,6 +3457,21 @@
       }
       positionPickerMark(anchor, target, rect);
     }
+    for (const target of Array.from(state.pickerTypeCapsules.keys())) {
+      const capsule = state.pickerTypeCapsules.get(target);
+      if (!target.isConnected || !capsule?.root?.isConnected) {
+        removePickerTypeCapsule(target);
+        continue;
+      }
+      const rect = target.getBoundingClientRect();
+      if (!pickerRectVisible(rect)) {
+        removePickerTypeCapsule(target);
+        continue;
+      }
+      capsule.root.style.setProperty('left', (rect.left + 6) + 'px', 'important');
+      capsule.root.style.setProperty('top', (rect.top + 6) + 'px', 'important');
+    }
+    maybeRemovePickerOverlay();
   }
 
   function clearPickerMarkers() {
@@ -3325,8 +3479,11 @@
       clearTimeout(state.pickerRefreshTimer);
       state.pickerRefreshTimer = null;
     }
+    clearPickerTypeQueue();
     for (const anchor of Array.from(state.pickerMarks.keys())) removePickerMark(anchor);
     state.pickerMarks.clear();
+    for (const target of Array.from(state.pickerTypeCapsules.keys())) removePickerTypeCapsule(target);
+    state.pickerTypeCapsules.clear();
     if (state.pickerOverlay) {
       state.pickerOverlay.remove();
       state.pickerOverlay = null;
@@ -3345,38 +3502,34 @@
     ensurePickerStyle();
     const ids = new Set();
     for (const item of state.reviewItems) ids.add(String(item.id));
-    if (!ids.size) {
-      clearPickerMarkers();
-      return;
-    }
-    const seen = new Set();
-    for (const anchor of document.querySelectorAll('a[href*="/artworks/"]')) {
-      const id = artworkIdFromUrl(anchor.href);
-      if (!id || !ids.has(String(id))) continue;
+    const seenMarks = new Set();
+    const seenTargets = new Set();
+    const scanAnchor = (anchor, kind) => {
+      const id = kind === 'novel' ? novelIdFromUrl(anchor.href) : artworkIdFromUrl(anchor.href);
+      if (!id) return;
       const target = pickerThumbnailTarget(anchor);
-      if (!target || !target.isConnected) continue;
+      if (!target || !target.isConnected) return;
       const rect = target.getBoundingClientRect();
-      if (!pickerRectVisible(rect)) continue;
-      seen.add(anchor);
-      positionPickerMark(anchor, target, rect);
-    }
-    for (const anchor of document.querySelectorAll('a[href*="/novel/"]')) {
-      const id = novelIdFromUrl(anchor.href);
-      if (!id || !ids.has(novelReviewKey(id))) continue;
-      const target = pickerThumbnailTarget(anchor);
-      if (!target || !target.isConnected) continue;
-      const rect = target.getBoundingClientRect();
-      if (!pickerRectVisible(rect)) continue;
-      seen.add(anchor);
-      positionPickerMark(anchor, target, rect);
-    }
+      if (!pickerRectVisible(rect)) return;
+      const reviewKey = kind === 'novel' ? novelReviewKey(id) : String(id);
+      if (ids.has(reviewKey)) {
+        seenMarks.add(anchor);
+        positionPickerMark(anchor, target, rect);
+      }
+      if (!seenTargets.has(target)) {
+        seenTargets.add(target);
+        positionPickerTypeCapsule(target, kind, id, rect);
+      }
+    };
+    for (const anchor of document.querySelectorAll('a[href*="/artworks/"]')) scanAnchor(anchor, 'artwork');
+    for (const anchor of document.querySelectorAll('a[href*="/novel/"]')) scanAnchor(anchor, 'novel');
     for (const anchor of Array.from(state.pickerMarks.keys())) {
-      if (!anchor.isConnected || !seen.has(anchor)) removePickerMark(anchor);
+      if (!anchor.isConnected || !seenMarks.has(anchor)) removePickerMark(anchor);
     }
-    if (!state.pickerMarks.size && state.pickerOverlay) {
-      state.pickerOverlay.remove();
-      state.pickerOverlay = null;
+    for (const target of Array.from(state.pickerTypeCapsules.keys())) {
+      if (!target.isConnected || !seenTargets.has(target)) removePickerTypeCapsule(target);
     }
+    maybeRemovePickerOverlay();
   }
 
   function schedulePickerMarkersRefresh(delay = 0) {
@@ -3396,13 +3549,13 @@
 
   function isPickerOwnNode(node) {
     if (!(node instanceof Element)) return false;
-    if (node.matches('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root')) return true;
-    return Boolean(node.closest?.('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root'));
+    if (node.matches('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root')) return true;
+    return Boolean(node.closest?.('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root'));
   }
 
   function isPickerOwnMutation(record) {
     const target = record.target;
-    if (target instanceof Element && target.closest('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root')) return true;
+    if (target instanceof Element && target.closest('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-badge], [data-pud-picker-hint], #pud-picker-style, #pud-root')) return true;
     const nodes = [...record.addedNodes, ...record.removedNodes];
     if (!nodes.length) return false;
     return nodes.every(isPickerOwnNode);
