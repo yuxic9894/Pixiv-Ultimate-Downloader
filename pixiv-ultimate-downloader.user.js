@@ -123,11 +123,11 @@
     thumbActionRefreshTimer: null, thumbActionScrollBound: false, thumbActionOnScroll: null, thumbActionOnResize: null,
     thumbActionMutationObserver: null,
     reviewFilter: 'all', reviewSort: 'added-desc', reviewView: 'flat',
-    pickerActive: false, pickerHoverAnchor: null, pickerHoverKind: null, pickerHoverId: null, pickerReading: new Set(), pickerButton: null,
+    pickerActive: false, pickerReading: new Set(), pickerButton: null,
     pickerTypeCache: new Map(), pickerTypePending: new Set(),
     pickerTypeQueue: [], pickerTypeInFlight: 0,
-    pickerBadge: null, pickerHint: null, pickerHintTimer: null, pickerHoverTimer: null, pickerRefreshTimer: null,
-    pickerOverlay: null, pickerMarks: new Map(), pickerTypeCapsules: new Map(),
+    pickerHint: null, pickerHintTimer: null, pickerRefreshTimer: null,
+    pickerOverlay: null, pickerMarks: new Map(), pickerTypeCapsules: new Map(), pickerDownloadedCapsules: new Map(),
     pickerScrollBound: false, pickerOnScroll: null, pickerOnResize: null, pickerMutationObserver: null,
     reviewAdvancedFilters: uiDefaultAdvancedFilters(),
   };
@@ -244,11 +244,11 @@
       if (theme === 'system') ui.host.removeAttribute('data-pud-theme');
       else if (ui.host.getAttribute('data-pud-theme') !== theme) ui.host.setAttribute('data-pud-theme', theme);
     }
-    applyPickerThemeAttr(state.pickerBadge && state.pickerBadge.root);
     applyPickerThemeAttr(state.pickerHint);
     applyPickerThemeAttr(state.pickerOverlay);
     for (const mark of state.pickerMarks.values()) applyPickerThemeAttr(mark && mark.root);
     for (const capsule of state.pickerTypeCapsules.values()) applyPickerThemeAttr(capsule && capsule.root);
+    for (const capsule of state.pickerDownloadedCapsules.values()) applyPickerThemeAttr(capsule && capsule.root);
     applyPickerThemeAttr(state.thumbActionOverlay);
     for (const item of state.thumbActionItems.values()) {
       applyPickerThemeAttr(item && item.root);
@@ -2880,7 +2880,6 @@
           state.pickerTypeInFlight = Math.max(0, state.pickerTypeInFlight - 1);
           state.pickerTypePending.delete(key);
           if (state.pickerActive) {
-            if (state.pickerHoverId === key) refreshPickerBadge();
             refreshPickerTypeCapsules(key);
           }
           drainPickerTypeQueue();
@@ -2988,80 +2987,43 @@
     background: #ffffff !important;
   }
 }
-.pud-picker-badge {
+.pud-picker-downloaded {
   position: fixed !important;
   left: 0 !important;
   top: 0 !important;
-  z-index: 2147483646 !important;
+  z-index: 2 !important;
   display: inline-flex !important;
   align-items: center !important;
-  gap: 6px !important;
-  max-width: min(340px, calc(100vw - 16px)) !important;
-  padding: 5px 8px !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  border-radius: 8px !important;
-  background: rgba(24, 24, 27, 0.94) !important;
-  color: #fff !important;
-  font: 500 12px/16px -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", "Helvetica Neue", sans-serif !important;
+  justify-content: center !important;
+  padding: 2px 6px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 999px !important;
+  background: rgba(24, 24, 27, 0.86) !important;
+  color: #fcd34d !important;
+  font: 600 11px/16px -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", "Helvetica Neue", sans-serif !important;
   letter-spacing: 0 !important;
-  text-align: left !important;
-  text-transform: none !important;
   white-space: nowrap !important;
   pointer-events: none !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28) !important;
+  text-shadow: none !important;
+  text-transform: none !important;
   box-sizing: border-box !important;
   transform: none !important;
 }
-.pud-picker-badge[hidden] { display: none !important; }
-.pud-picker-badge-type {
-  display: inline-flex !important;
-  align-items: center !important;
-  flex: none !important;
-  padding: 1px 6px !important;
-  border-radius: 4px !important;
-  background: rgba(255, 255, 255, 0.14) !important;
-  color: #bfdbfe !important;
-  font-size: 11px !important;
-  font-weight: 700 !important;
-  line-height: 15px !important;
-}
-.pud-picker-badge-type[hidden] { display: none !important; }
-.pud-picker-badge.is-loading .pud-picker-badge-type {
-  color: #d4d4d8 !important;
-  font-weight: 500 !important;
-}
-.pud-picker-badge.is-in-list .pud-picker-badge-status {
-  color: #86efac !important;
-  font-weight: 600 !important;
-}
-.pud-picker-badge.is-history .pud-picker-badge-status {
-  color: #fcd34d !important;
-  font-weight: 600 !important;
-}
-.pud-picker-badge-status {
-  min-width: 0 !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-}
-.pud-picker-badge-status[hidden] { display: none !important; }
-.pud-picker-badge[data-pud-picker-theme="light"] {
+.pud-picker-downloaded[data-pud-picker-theme="light"] {
   border-color: rgba(0, 0, 0, 0.1) !important;
   background: rgba(255, 255, 255, 0.94) !important;
-  color: #1d1d1f !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16) !important;
-}
-.pud-picker-badge[data-pud-picker-theme="light"] .pud-picker-badge-type {
-  background: rgba(10, 102, 216, 0.1) !important;
-  color: #0a5ac0 !important;
-}
-.pud-picker-badge[data-pud-picker-theme="light"].is-loading .pud-picker-badge-type {
-  color: #6e6e73 !important;
-}
-.pud-picker-badge[data-pud-picker-theme="light"].is-in-list .pud-picker-badge-status {
-  color: #176b36 !important;
-}
-.pud-picker-badge[data-pud-picker-theme="light"].is-history .pud-picker-badge-status {
   color: #8a5a00 !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16) !important;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .pud-picker-downloaded {
+    background: #18181b !important;
+  }
+  .pud-picker-downloaded[data-pud-picker-theme="light"] {
+    border-color: rgba(0, 0, 0, 0.24) !important;
+    background: #ffffff !important;
+  }
 }
 .pud-picker-hint {
   position: fixed !important;
@@ -3106,13 +3068,6 @@
     if (style) style.remove();
   }
 
-  function clearPickerHoverTimer() {
-    if (state.pickerHoverTimer) {
-      clearTimeout(state.pickerHoverTimer);
-      state.pickerHoverTimer = null;
-    }
-  }
-
   function clampPickerToViewport(width, height, left, top) {
     const vw = window.innerWidth || document.documentElement.clientWidth || 0;
     const vh = window.innerHeight || document.documentElement.clientHeight || 0;
@@ -3123,115 +3078,6 @@
       left: Math.max(margin, Math.min(maxLeft, left)),
       top: Math.max(margin, Math.min(maxTop, top)),
     };
-  }
-
-  function ensurePickerBadge() {
-    if (state.pickerBadge?.root?.isConnected) return state.pickerBadge;
-    removePickerBadge();
-    const root = document.createElement('div');
-    root.className = 'pud-picker-badge';
-    root.setAttribute('data-pud-picker-badge', '');
-    root.setAttribute('aria-hidden', 'true');
-    applyPickerThemeAttr(root);
-    root.hidden = true;
-    const typeEl = document.createElement('span');
-    typeEl.className = 'pud-picker-badge-type';
-    typeEl.setAttribute('data-pud-picker-badge-type', '');
-    const statusEl = document.createElement('span');
-    statusEl.className = 'pud-picker-badge-status';
-    statusEl.setAttribute('data-pud-picker-badge-status', '');
-    root.append(typeEl, statusEl);
-    (document.body || document.documentElement).appendChild(root);
-    state.pickerBadge = { root, typeEl, statusEl };
-    return state.pickerBadge;
-  }
-
-  function positionPickerBadge(anchor) {
-    const badge = state.pickerBadge;
-    if (!badge || !anchor) return;
-    const rect = anchor.getBoundingClientRect();
-    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
-    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-    if (rect.bottom <= 0 || rect.top >= vh || rect.right <= 0 || rect.left >= vw) {
-      badge.root.hidden = true;
-      return;
-    }
-    badge.root.hidden = false;
-    const width = badge.root.offsetWidth || 180;
-    const height = badge.root.offsetHeight || 28;
-    const pos = clampPickerToViewport(width, height, rect.left + 6, rect.top + 6);
-    badge.root.style.setProperty('left', pos.left + 'px', 'important');
-    badge.root.style.setProperty('top', pos.top + 'px', 'important');
-  }
-
-  function showPickerBadge({ typeText = '', statusText = '', loading = false, inList = false, history = false } = {}) {
-    const badge = ensurePickerBadge();
-    badge.root.hidden = false;
-    badge.root.classList.toggle('is-loading', Boolean(loading));
-    badge.root.classList.toggle('is-in-list', Boolean(inList));
-    badge.root.classList.toggle('is-history', Boolean(history));
-    badge.typeEl.textContent = typeText;
-    badge.typeEl.hidden = !typeText;
-    badge.statusEl.textContent = statusText;
-    badge.statusEl.hidden = !statusText;
-  }
-
-  function hidePickerBadge() {
-    if (state.pickerBadge?.root) state.pickerBadge.root.hidden = true;
-  }
-
-  function removePickerBadge() {
-    if (state.pickerBadge?.root) state.pickerBadge.root.remove();
-    state.pickerBadge = null;
-  }
-
-  function refreshPickerBadge() {
-    const anchor = state.pickerHoverAnchor;
-    if (!state.pickerActive || !anchor) {
-      hidePickerBadge();
-      return;
-    }
-    if (!anchor.isConnected) {
-      clearPickerHoverTimer();
-      state.pickerHoverAnchor = null;
-      state.pickerHoverKind = null;
-      state.pickerHoverId = null;
-      hidePickerBadge();
-      return;
-    }
-    if (state.pickerHoverKind === 'novel') {
-      const id = state.pickerHoverId;
-      const key = novelReviewKey(id);
-      const inList = Boolean(id && state.reviewItems.some((item) => String(item.id) === key));
-      const downloadedBefore = Boolean(id && !inList && artworkInHistory(key));
-      const statusText = inList ? u('pickerInList') : downloadedBefore ? u('pickerDownloadedBefore') : u('pickerClickAdd');
-      showPickerBadge({ typeText: u('typeNovel'), statusText, inList, history: downloadedBefore });
-      positionPickerBadge(anchor);
-      return;
-    }
-    const id = state.pickerHoverId;
-    const inList = Boolean(id && artworkIsInReview(id));
-    const downloadedBefore = Boolean(id && !inList && artworkInHistory(id));
-    const resolved = pickerResolvedType(id);
-    const loading = !resolved.known;
-    const typeText = resolved.known ? pickerTypeLabel(resolved.type) : u('pickerTypeLoading');
-    const statusText = inList ? u('pickerInList') : downloadedBefore ? u('pickerDownloadedBefore') : u('pickerClickAdd');
-    showPickerBadge({ typeText, statusText, loading, inList, history: downloadedBefore });
-    positionPickerBadge(anchor);
-  }
-
-  function schedulePickerTypeLookup(anchor, id) {
-    clearPickerHoverTimer();
-    state.pickerHoverTimer = setTimeout(() => {
-      state.pickerHoverTimer = null;
-      if (!state.pickerActive) return;
-      if (state.pickerHoverAnchor !== anchor || state.pickerHoverKind !== 'artwork' || state.pickerHoverId !== String(id)) return;
-      if (pickerResolvedType(id).known) {
-        refreshPickerBadge();
-        return;
-      }
-      requestPickerArtworkType(id);
-    }, 200);
   }
 
   function removePickerHint() {
@@ -3352,7 +3198,7 @@
   }
 
   function maybeRemovePickerOverlay() {
-    if (state.pickerMarks.size || state.pickerTypeCapsules.size) return;
+    if (state.pickerMarks.size || state.pickerTypeCapsules.size || state.pickerDownloadedCapsules.size) return;
     if (state.pickerOverlay) {
       state.pickerOverlay.remove();
       state.pickerOverlay = null;
@@ -3413,21 +3259,75 @@
     capsule.root.style.setProperty('top', (rect.top + 6) + 'px', 'important');
   }
 
+  function pickerDownloadedBefore(kind, id) {
+    if (!id) return false;
+    const key = kind === 'novel' ? novelReviewKey(id) : String(id);
+    const inList = state.reviewItems.some((item) => String(item.id) === key);
+    return Boolean(!inList && artworkInHistory(key));
+  }
+
+  function ensurePickerDownloadedCapsule(target) {
+    let capsule = state.pickerDownloadedCapsules.get(target);
+    if (capsule?.root?.isConnected) return capsule;
+    if (capsule?.root) capsule.root.remove();
+    const root = document.createElement('span');
+    root.className = 'pud-picker-downloaded';
+    root.setAttribute('data-pud-picker-downloaded', '');
+    root.setAttribute('aria-hidden', 'true');
+    applyPickerThemeAttr(root);
+    capsule = { root, kind: null, id: null };
+    state.pickerDownloadedCapsules.set(target, capsule);
+    return capsule;
+  }
+
+  function removePickerDownloadedCapsule(target) {
+    const capsule = state.pickerDownloadedCapsules.get(target);
+    if (!capsule) return;
+    capsule.root.remove();
+    state.pickerDownloadedCapsules.delete(target);
+    maybeRemovePickerOverlay();
+  }
+
+  function positionPickerDownloadedCapsule(target, kind, id, rect) {
+    if (!pickerDownloadedBefore(kind, id)) {
+      removePickerDownloadedCapsule(target);
+      return;
+    }
+    const overlay = ensurePickerOverlay();
+    const capsule = ensurePickerDownloadedCapsule(target);
+    if (capsule.root.parentNode !== overlay) overlay.appendChild(capsule.root);
+    capsule.kind = kind;
+    capsule.id = String(id);
+    const label = u('pickerDownloadedBefore');
+    if (capsule.root.textContent !== label) capsule.root.textContent = label;
+    const typeCapsule = state.pickerTypeCapsules.get(target);
+    const hasType = Boolean(typeCapsule && typeCapsule.root.isConnected && typeCapsule.root.textContent);
+    const typeHeight = hasType ? (typeCapsule.root.offsetHeight || 22) : 0;
+    const top = hasType ? rect.top + 6 + typeHeight + 4 : rect.top + 6;
+    capsule.root.style.setProperty('left', (rect.left + 6) + 'px', 'important');
+    capsule.root.style.setProperty('top', top + 'px', 'important');
+  }
+
   function refreshPickerTypeCapsules(key) {
     if (!state.pickerActive) return;
     for (const target of Array.from(state.pickerTypeCapsules.keys())) {
       const capsule = state.pickerTypeCapsules.get(target);
       if (!capsule || capsule.kind !== 'artwork' || String(capsule.id) !== String(key)) continue;
+      const kind = capsule.kind;
+      const id = capsule.id;
       if (!target.isConnected) {
         removePickerTypeCapsule(target);
+        removePickerDownloadedCapsule(target);
         continue;
       }
       const rect = target.getBoundingClientRect();
       if (!pickerRectVisible(rect)) {
         removePickerTypeCapsule(target);
+        removePickerDownloadedCapsule(target);
         continue;
       }
       positionPickerTypeCapsule(target, 'artwork', capsule.id, rect);
+      positionPickerDownloadedCapsule(target, kind, id, rect);
     }
   }
 
@@ -3483,6 +3383,19 @@
       capsule.root.style.setProperty('left', (rect.left + 6) + 'px', 'important');
       capsule.root.style.setProperty('top', (rect.top + 6) + 'px', 'important');
     }
+    for (const target of Array.from(state.pickerDownloadedCapsules.keys())) {
+      const capsule = state.pickerDownloadedCapsules.get(target);
+      if (!target.isConnected || !capsule?.root?.isConnected) {
+        removePickerDownloadedCapsule(target);
+        continue;
+      }
+      const rect = target.getBoundingClientRect();
+      if (!pickerRectVisible(rect)) {
+        removePickerDownloadedCapsule(target);
+        continue;
+      }
+      positionPickerDownloadedCapsule(target, capsule.kind, capsule.id, rect);
+    }
     maybeRemovePickerOverlay();
   }
 
@@ -3496,6 +3409,8 @@
     state.pickerMarks.clear();
     for (const target of Array.from(state.pickerTypeCapsules.keys())) removePickerTypeCapsule(target);
     state.pickerTypeCapsules.clear();
+    for (const target of Array.from(state.pickerDownloadedCapsules.keys())) removePickerDownloadedCapsule(target);
+    state.pickerDownloadedCapsules.clear();
     if (state.pickerOverlay) {
       state.pickerOverlay.remove();
       state.pickerOverlay = null;
@@ -3531,6 +3446,7 @@
       if (!seenTargets.has(target)) {
         seenTargets.add(target);
         positionPickerTypeCapsule(target, kind, id, rect);
+        positionPickerDownloadedCapsule(target, kind, id, rect);
       }
     };
     for (const anchor of document.querySelectorAll('a[href*="/artworks/"]')) scanAnchor(anchor, 'artwork');
@@ -3540,6 +3456,9 @@
     }
     for (const target of Array.from(state.pickerTypeCapsules.keys())) {
       if (!target.isConnected || !seenTargets.has(target)) removePickerTypeCapsule(target);
+    }
+    for (const target of Array.from(state.pickerDownloadedCapsules.keys())) {
+      if (!target.isConnected || !seenTargets.has(target)) removePickerDownloadedCapsule(target);
     }
     maybeRemovePickerOverlay();
   }
@@ -3557,18 +3476,17 @@
     scheduleThumbActionsRefresh();
     if (!state.pickerActive) return;
     schedulePickerMarkersRefresh();
-    if (state.pickerHoverAnchor) refreshPickerBadge();
   }
 
   function isPickerOwnNode(node) {
     if (!(node instanceof Element)) return false;
-    if (node.matches('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-badge], [data-pud-picker-hint], [data-pud-thumb-actions-overlay], [data-pud-thumb-actions], [data-pud-thumb-action], #pud-picker-style, #pud-thumb-actions-style, #pud-root')) return true;
-    return Boolean(node.closest?.('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-badge], [data-pud-picker-hint], [data-pud-thumb-actions-overlay], [data-pud-thumb-actions], [data-pud-thumb-action], #pud-picker-style, #pud-thumb-actions-style, #pud-root'));
+    if (node.matches('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-downloaded], [data-pud-picker-hint], [data-pud-thumb-actions-overlay], [data-pud-thumb-actions], [data-pud-thumb-action], #pud-picker-style, #pud-thumb-actions-style, #pud-root')) return true;
+    return Boolean(node.closest?.('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-downloaded], [data-pud-picker-hint], [data-pud-thumb-actions-overlay], [data-pud-thumb-actions], [data-pud-thumb-action], #pud-picker-style, #pud-thumb-actions-style, #pud-root'));
   }
 
   function isPickerOwnMutation(record) {
     const target = record.target;
-    if (target instanceof Element && target.closest('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-badge], [data-pud-picker-hint], [data-pud-thumb-actions-overlay], [data-pud-thumb-actions], [data-pud-thumb-action], #pud-picker-style, #pud-thumb-actions-style, #pud-root')) return true;
+    if (target instanceof Element && target.closest('[data-pud-picker-overlay], [data-pud-picker-marker], [data-pud-picker-type], [data-pud-picker-downloaded], [data-pud-picker-hint], [data-pud-thumb-actions-overlay], [data-pud-thumb-actions], [data-pud-thumb-action], #pud-picker-style, #pud-thumb-actions-style, #pud-root')) return true;
     const nodes = [...record.addedNodes, ...record.removedNodes];
     if (!nodes.length) return false;
     return nodes.every(isPickerOwnNode);
@@ -3579,13 +3497,11 @@
       state.pickerScrollBound = true;
       state.pickerOnScroll = () => {
         if (!state.pickerActive) return;
-        if (state.pickerHoverAnchor) positionPickerBadge(state.pickerHoverAnchor);
         syncPickerMarkPositions();
         schedulePickerMarkersRefresh(120);
       };
       state.pickerOnResize = () => {
         if (!state.pickerActive) return;
-        if (state.pickerHoverAnchor) positionPickerBadge(state.pickerHoverAnchor);
         syncPickerMarkPositions();
         schedulePickerMarkersRefresh(120);
       };
@@ -3619,18 +3535,11 @@
   function refreshPickerArtwork(id) {
     if (!state.pickerActive) return;
     refreshPickerMarkers();
-    if (state.pickerHoverAnchor) refreshPickerBadge();
   }
 
   function setPickerActive(active) {
     state.pickerActive = Boolean(active);
     if (!state.pickerActive) {
-      clearPickerHoverTimer();
-      state.pickerHoverAnchor = null;
-      state.pickerHoverKind = null;
-      state.pickerHoverId = null;
-      hidePickerBadge();
-      removePickerBadge();
       removePickerHint();
       unbindPickerObservers();
       clearPickerMarkers();
@@ -3653,7 +3562,6 @@
 
   async function togglePickedArtwork(id) {
     if (!id || state.pickerReading.has(id)) return;
-    if (state.pickerHoverId === String(id)) clearPickerHoverTimer();
     const existing = state.reviewItems.filter(item => String(item.id) === String(id));
     if (existing.length) {
       const locked = existing.filter(item => item.status === 'queued' || item.status === 'downloading');
@@ -3684,7 +3592,6 @@
     if (!id) return;
     const key = novelReviewKey(id);
     if (state.pickerReading.has(key)) return;
-    if (state.pickerHoverKind === 'novel' && state.pickerHoverId === String(id)) clearPickerHoverTimer();
     const existing = state.reviewItems.filter((item) => item.type === 'novel' && String(item.id) === key);
     if (existing.length) {
       const locked = existing.filter((item) => item.status === 'queued' || item.status === 'downloading');
@@ -3712,31 +3619,6 @@
   }
 
   function installArtworkPicker() {
-    document.addEventListener('pointerover', event => {
-      if (!state.pickerActive) return;
-      const picked = pickerAnchorFromTarget(event.target);
-      if (!picked || picked.anchor === state.pickerHoverAnchor) return;
-      clearPickerHoverTimer();
-      state.pickerHoverAnchor = picked.anchor;
-      state.pickerHoverKind = picked.kind;
-      state.pickerHoverId = picked.id;
-      refreshPickerBadge();
-      if (picked.kind === 'artwork' && !pickerResolvedType(picked.id).known) {
-        schedulePickerTypeLookup(picked.anchor, picked.id);
-      }
-    }, true);
-
-    document.addEventListener('pointerout', event => {
-      if (!state.pickerActive || !state.pickerHoverAnchor) return;
-      const next = event.relatedTarget;
-      if (next instanceof Node && state.pickerHoverAnchor.contains(next)) return;
-      clearPickerHoverTimer();
-      state.pickerHoverAnchor = null;
-      state.pickerHoverKind = null;
-      state.pickerHoverId = null;
-      hidePickerBadge();
-    }, true);
-
     document.addEventListener('click', event => {
       if (!state.pickerActive || event.button !== 0) return;
       const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
@@ -8619,9 +8501,6 @@ code,
       typeManga: '漫画',
       typeUgoira: '动图（Ugoira）',
       typeNovel: '小说',
-      pickerTypeLoading: '识别中…',
-      pickerInList: '已加入 · 点击取消',
-      pickerClickAdd: '点击加入',
       pickerMarkerAdded: '已加入',
       logPickerNovelAdded: '已通过鼠标拾取加入小说 {id}。',
       logPickerNovelRemoved: '已从下载清单取消小说 {id}。',
@@ -9113,9 +8992,6 @@ code,
       typeManga: '漫畫',
       typeUgoira: '動圖（Ugoira）',
       typeNovel: '小說',
-      pickerTypeLoading: '識別中…',
-      pickerInList: '已加入 · 點擊取消',
-      pickerClickAdd: '點擊加入',
       pickerMarkerAdded: '已加入',
       logPickerNovelAdded: '已透過滑鼠拾取加入小說 {id}。',
       logPickerNovelRemoved: '已從下載清單取消小說 {id}。',
@@ -9607,9 +9483,6 @@ code,
       typeManga: '漫画',
       typeUgoira: 'うごイラ（Ugoira）',
       typeNovel: '小説',
-      pickerTypeLoading: '判別中…',
-      pickerInList: '追加済み · クリックで解除',
-      pickerClickAdd: 'クリックで追加',
       pickerMarkerAdded: '追加済み',
       logPickerNovelAdded: 'マウスピッカーで小説 {id} を追加しました。',
       logPickerNovelRemoved: 'ダウンロードリストから小説 {id} を削除しました。',
@@ -10101,9 +9974,6 @@ code,
       typeManga: 'Manga',
       typeUgoira: 'Ugoira',
       typeNovel: 'Novel',
-      pickerTypeLoading: 'Detecting…',
-      pickerInList: 'Added · click to remove',
-      pickerClickAdd: 'Click to add',
       pickerMarkerAdded: 'Added',
       logPickerNovelAdded: 'Added novel {id} via mouse picker.',
       logPickerNovelRemoved: 'Removed novel {id} from the download list.',
@@ -10829,7 +10699,6 @@ code,
   function uiRefreshPickerLocale() {
     if (!state.pickerActive) return;
     removePickerHint();
-    if (state.pickerHoverAnchor) refreshPickerBadge();
     refreshPickerMarkers();
   }
 
