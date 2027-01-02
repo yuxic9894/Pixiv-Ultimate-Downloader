@@ -3244,7 +3244,7 @@
     return PICKER_TYPE_PLACEHOLDER;
   }
 
-  function positionPickerTypeCapsule(target, kind, id, rect) {
+  function positionPickerTypeCapsule(target, kind, id, rect, visible = null) {
     const label = pickerTypeCapsuleText(kind, id);
     if (!label) {
       removePickerTypeCapsule(target);
@@ -3256,8 +3256,11 @@
     capsule.kind = kind;
     capsule.id = String(id);
     if (capsule.root.textContent !== label) capsule.root.textContent = label;
-    capsule.root.style.setProperty('left', (rect.left + 6) + 'px', 'important');
-    capsule.root.style.setProperty('top', (rect.top + 6) + 'px', 'important');
+    const width = capsule.root.offsetWidth || 40;
+    const height = capsule.root.offsetHeight || 22;
+    const pos = pickerClampBox(rect.left + 6, rect.top + 6, width, height, rect, visible);
+    capsule.root.style.setProperty('left', pos.left + 'px', 'important');
+    capsule.root.style.setProperty('top', pos.top + 'px', 'important');
   }
 
   function pickerDownloadedBefore(kind, id) {
@@ -3289,7 +3292,7 @@
     maybeRemovePickerOverlay();
   }
 
-  function positionPickerDownloadedCapsule(target, kind, id, rect) {
+  function positionPickerDownloadedCapsule(target, kind, id, rect, visible = null) {
     if (!pickerDownloadedBefore(kind, id)) {
       removePickerDownloadedCapsule(target);
       return;
@@ -3304,9 +3307,14 @@
     const typeCapsule = state.pickerTypeCapsules.get(target);
     const hasType = Boolean(typeCapsule && typeCapsule.root.isConnected && typeCapsule.root.textContent);
     const typeHeight = hasType ? (typeCapsule.root.offsetHeight || 22) : 0;
-    const top = hasType ? rect.top + 6 + typeHeight + 4 : rect.top + 6;
-    capsule.root.style.setProperty('left', (rect.left + 6) + 'px', 'important');
-    capsule.root.style.setProperty('top', top + 'px', 'important');
+    const typeTop = hasType ? parseFloat(typeCapsule.root.style.top) : NaN;
+    const baseTop = Number.isFinite(typeTop) ? typeTop : rect.top + 6;
+    const top = hasType ? baseTop + typeHeight + 4 : rect.top + 6;
+    const width = capsule.root.offsetWidth || 60;
+    const height = capsule.root.offsetHeight || 22;
+    const pos = pickerClampBox(rect.left + 6, top, width, height, rect, visible);
+    capsule.root.style.setProperty('left', pos.left + 'px', 'important');
+    capsule.root.style.setProperty('top', pos.top + 'px', 'important');
   }
 
   function refreshPickerTypeCapsules(key) {
@@ -3316,21 +3324,209 @@
       if (!capsule || capsule.kind !== 'artwork' || String(capsule.id) !== String(key)) continue;
       const kind = capsule.kind;
       const id = capsule.id;
-      if (!pickerElementVisible(target)) {
+      const geometry = pickerTargetVisibleGeometry(target);
+      if (!geometry) {
         removePickerTypeCapsule(target);
         removePickerDownloadedCapsule(target);
         continue;
       }
-      const rect = target.getBoundingClientRect();
-      positionPickerTypeCapsule(target, 'artwork', capsule.id, rect);
-      positionPickerDownloadedCapsule(target, kind, id, rect);
+      positionPickerTypeCapsule(target, 'artwork', capsule.id, geometry.raw, geometry.ancestor);
+      positionPickerDownloadedCapsule(target, kind, id, geometry.raw, geometry.ancestor);
     }
   }
+
+  const PICKER_VISIBLE_MIN_RATIO = 0.4;
+  const PICKER_VISIBLE_MIN_PX = 8;
+  const PICKER_VISIBLE_CLAMP_PAD = 2;
 
   function pickerRectVisible(rect) {
     const vw = window.innerWidth || document.documentElement.clientWidth || 0;
     const vh = window.innerHeight || document.documentElement.clientHeight || 0;
     return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < vh && rect.right > 0 && rect.left < vw;
+  }
+
+  function pickerComposedParent(node) {
+    if (!node) return null;
+    if (node.parentElement) return node.parentElement;
+    const root = typeof node.getRootNode === 'function' ? node.getRootNode() : null;
+    return root && root.host ? root.host : null;
+  }
+
+  function pickerComposedContains(ancestor, node) {
+    if (!ancestor || !node) return false;
+    let current = node;
+    let guard = 0;
+    while (current && guard < 512) {
+      if (current === ancestor) return true;
+      current = pickerComposedParent(current);
+      guard += 1;
+    }
+    return false;
+  }
+
+  function pickerRectIntersect(a, b) {
+    if (!a || !b) return null;
+    const left = Math.max(a.left, b.left);
+    const top = Math.max(a.top, b.top);
+    const right = Math.min(a.right, b.right);
+    const bottom = Math.min(a.bottom, b.bottom);
+    const width = right - left;
+    const height = bottom - top;
+    if (!(width > 0 && height > 0)) return null;
+    return { left, top, right, bottom, width, height };
+  }
+
+  function pickerClipBoxFor(node, box, isSelf = false) {
+    let style = null;
+    try { style = window.getComputedStyle(node); } catch { style = null; }
+    if (!style) return null;
+    const contain = String(style.contain || style.getPropertyValue('contain') || '');
+    const containClips = /(^|\s)(paint|strict|content)(\s|$)/.test(contain);
+    const clipPath = String(style.clipPath || style.getPropertyValue('clip-path') || 'none');
+    const clipPathClips = clipPath !== 'none' && clipPath !== '';
+    const display = String(style.display || '');
+    const overflowX = String(style.overflowX || style.overflow || 'visible');
+    const overflowY = String(style.overflowY || style.overflow || 'visible');
+    const clipsOverflow = !isSelf && display !== 'inline' && display !== 'contents'
+      && /(hidden|clip|scroll|auto|overlay)/.test(overflowX + ' ' + overflowY);
+    if (!containClips && !clipPathClips && !clipsOverflow) return null;
+    let clip = { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+    if (clipsOverflow && node.clientWidth > 0 && node.clientHeight > 0) {
+      const left = box.left + (node.clientLeft || 0);
+      const top = box.top + (node.clientTop || 0);
+      clip = { left, top, right: left + node.clientWidth, bottom: top + node.clientHeight };
+    }
+    return clip;
+  }
+
+  function pickerAncestorClippedRect(target, rawRect = null) {
+    if (!target || typeof target.getBoundingClientRect !== 'function') return null;
+    const raw = rawRect || target.getBoundingClientRect();
+    if (!(raw.width > 0 && raw.height > 0)) return null;
+    let rect = { left: raw.left, top: raw.top, right: raw.right, bottom: raw.bottom, width: raw.width, height: raw.height };
+    let node = target;
+    let guard = 0;
+    while (node && guard < 128) {
+      if (node.nodeType === 1) {
+        const box = node.getBoundingClientRect();
+        const clip = pickerClipBoxFor(node, box, node === target);
+        if (clip) {
+          rect = pickerRectIntersect(rect, clip);
+          if (!rect) return null;
+        }
+      }
+      node = pickerComposedParent(node);
+      guard += 1;
+    }
+    return rect;
+  }
+
+  function pickerClippedRect(target, rawRect = null) {
+    if (!target || typeof target.getBoundingClientRect !== 'function') return null;
+    const raw = rawRect || target.getBoundingClientRect();
+    if (!(raw.width > 0 && raw.height > 0)) return null;
+    const ancestor = pickerAncestorClippedRect(target, raw);
+    if (!ancestor) return null;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    return pickerRectIntersect(ancestor, { left: 0, top: 0, right: vw, bottom: vh });
+  }
+
+  function pickerVisibleFromClipped(raw, ancestor, clipped) {
+    if (!ancestor || !clipped) return null;
+    if (clipped.width < PICKER_VISIBLE_MIN_PX || clipped.height < PICKER_VISIBLE_MIN_PX) return null;
+    const rawArea = raw.width * raw.height;
+    const ancestorArea = ancestor.width * ancestor.height;
+    if (!(rawArea > 0) || ancestorArea / rawArea < PICKER_VISIBLE_MIN_RATIO) return null;
+    return clipped;
+  }
+
+  function pickerVisibleRect(target, rawRect = null) {
+    if (!target || !target.isConnected) return null;
+    const raw = rawRect || target.getBoundingClientRect();
+    if (!(raw.width > 0 && raw.height > 0)) return null;
+    const ancestor = pickerAncestorClippedRect(target, raw);
+    if (!ancestor) return null;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const clipped = pickerRectIntersect(ancestor, { left: 0, top: 0, right: vw, bottom: vh });
+    return pickerVisibleFromClipped(raw, ancestor, clipped);
+  }
+
+  function pickerDeepElementFromPoint(x, y) {
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (!(x >= 0 && y >= 0 && x < vw && y < vh)) return null;
+    let hit = null;
+    try { hit = document.elementFromPoint(x, y); } catch { hit = null; }
+    let guard = 0;
+    while (hit && !isPickerOwnNode(hit) && hit.shadowRoot && typeof hit.shadowRoot.elementFromPoint === 'function' && guard < 16) {
+      let inner = null;
+      try { inner = hit.shadowRoot.elementFromPoint(x, y); } catch { inner = null; }
+      if (!inner || inner === hit) break;
+      hit = inner;
+      guard += 1;
+    }
+    return hit;
+  }
+
+  function pickerThumbnailAnchorFor(target) {
+    let node = target;
+    let guard = 0;
+    while (node && guard < 24) {
+      if (node.nodeType === 1 && node.tagName === 'A') return node;
+      node = pickerComposedParent(node);
+      guard += 1;
+    }
+    return null;
+  }
+
+  function pickerHitMatchesTarget(hit, target, anchor) {
+    if (!hit) return true;
+    if (hit === target) return true;
+    if (isPickerOwnNode(hit)) return true;
+    if (pickerComposedContains(target, hit)) return true;
+    if (pickerComposedContains(hit, target)) return true;
+    if (anchor && pickerComposedContains(anchor, hit)) return true;
+    return false;
+  }
+
+  function pickerElementOccluded(target, rect) {
+    const anchor = pickerThumbnailAnchorFor(target);
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    if (!pickerHitMatchesTarget(pickerDeepElementFromPoint(cx, cy), target, anchor)) return true;
+    const insetX = Math.min(Math.max(2, rect.width * 0.25), rect.width / 2);
+    const insetY = Math.min(Math.max(2, rect.height * 0.25), rect.height / 2);
+    const points = [
+      [rect.left + insetX, rect.top + insetY],
+      [rect.right - insetX, rect.top + insetY],
+      [rect.left + insetX, rect.bottom - insetY],
+      [rect.right - insetX, rect.bottom - insetY],
+    ];
+    let occluded = 0;
+    for (const [x, y] of points) {
+      if (!pickerHitMatchesTarget(pickerDeepElementFromPoint(x, y), target, anchor)) occluded += 1;
+    }
+    return occluded >= points.length;
+  }
+
+  function pickerRectIsClipped(raw, visible) {
+    if (!raw || !visible) return false;
+    return Math.abs(raw.left - visible.left) > 0.5 || Math.abs(raw.top - visible.top) > 0.5
+      || Math.abs(raw.right - visible.right) > 0.5 || Math.abs(raw.bottom - visible.bottom) > 0.5;
+  }
+
+  function pickerClampBox(left, top, width, height, raw, visible, pad = PICKER_VISIBLE_CLAMP_PAD) {
+    if (!visible || !pickerRectIsClipped(raw, visible)) return { left, top };
+    const minLeft = visible.left + pad;
+    const maxLeft = Math.max(minLeft, visible.right - pad - width);
+    const minTop = visible.top + pad;
+    const maxTop = Math.max(minTop, visible.bottom - pad - height);
+    return {
+      left: Math.min(Math.max(left, minLeft), maxLeft),
+      top: Math.min(Math.max(top, minTop), maxTop),
+    };
   }
 
   function pickerAncestorChainVisible(target) {
@@ -3348,38 +3544,49 @@
           if (contentVisibility === 'hidden') return false;
         }
       }
-      if (node.parentElement) {
-        node = node.parentElement;
-      } else {
-        const root = typeof node.getRootNode === 'function' ? node.getRootNode() : null;
-        node = root && root.host ? root.host : null;
-      }
+      node = pickerComposedParent(node);
     }
     return true;
   }
 
-  function pickerElementVisible(target) {
-    if (!target || !target.isConnected) return false;
-    const rect = target.getBoundingClientRect();
-    if (!pickerRectVisible(rect)) return false;
+  function pickerTargetVisibleGeometry(target) {
+    if (!target || !target.isConnected) return null;
+    const raw = target.getBoundingClientRect();
+    if (!pickerRectVisible(raw)) return null;
+    const ancestor = pickerAncestorClippedRect(target, raw);
+    if (!ancestor) return null;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const visible = pickerVisibleFromClipped(raw, ancestor, pickerRectIntersect(ancestor, { left: 0, top: 0, right: vw, bottom: vh }));
+    if (!visible) return null;
     if (typeof target.checkVisibility === 'function') {
       try {
-        return target.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
-      } catch { /* fall back to manual ancestor chain */ }
+        if (!target.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
+      } catch {
+        if (!pickerAncestorChainVisible(target)) return null;
+      }
+    } else if (!pickerAncestorChainVisible(target)) {
+      return null;
     }
-    return pickerAncestorChainVisible(target);
+    if (pickerElementOccluded(target, visible)) return null;
+    return { raw, visible, ancestor };
   }
 
-  function positionPickerMark(anchor, target, rect) {
+  function pickerElementVisible(target) {
+    return Boolean(pickerTargetVisibleGeometry(target));
+  }
+
+  function positionPickerMark(anchor, target, rect, visible = null) {
     const overlay = ensurePickerOverlay();
     const mark = ensurePickerMark(anchor);
     if (mark.root.parentNode !== overlay) overlay.appendChild(mark.root);
     const text = '✓ ' + u('pickerMarkerAdded');
     if (mark.badge.textContent !== text) mark.badge.textContent = text;
-    mark.root.style.setProperty('left', rect.left + 'px', 'important');
-    mark.root.style.setProperty('top', rect.top + 'px', 'important');
-    mark.root.style.setProperty('width', rect.width + 'px', 'important');
-    mark.root.style.setProperty('height', rect.height + 'px', 'important');
+    const box = visible && pickerRectIsClipped(rect, visible) ? visible : rect;
+    mark.root.style.setProperty('left', box.left + 'px', 'important');
+    mark.root.style.setProperty('top', box.top + 'px', 'important');
+    mark.root.style.setProperty('width', box.width + 'px', 'important');
+    mark.root.style.setProperty('height', box.height + 'px', 'important');
     mark.root.style.setProperty('border-radius', pickerMarkRadius(anchor, target), 'important');
   }
 
@@ -3391,12 +3598,12 @@
         continue;
       }
       const target = pickerThumbnailTarget(anchor);
-      if (!pickerElementVisible(target)) {
+      const geometry = pickerTargetVisibleGeometry(target);
+      if (!geometry) {
         removePickerMark(anchor);
         continue;
       }
-      const rect = target.getBoundingClientRect();
-      positionPickerMark(anchor, target, rect);
+      positionPickerMark(anchor, target, geometry.raw, geometry.ancestor);
     }
     for (const target of Array.from(state.pickerTypeCapsules.keys())) {
       const capsule = state.pickerTypeCapsules.get(target);
@@ -3404,13 +3611,12 @@
         removePickerTypeCapsule(target);
         continue;
       }
-      if (!pickerElementVisible(target)) {
+      const geometry = pickerTargetVisibleGeometry(target);
+      if (!geometry) {
         removePickerTypeCapsule(target);
         continue;
       }
-      const rect = target.getBoundingClientRect();
-      capsule.root.style.setProperty('left', (rect.left + 6) + 'px', 'important');
-      capsule.root.style.setProperty('top', (rect.top + 6) + 'px', 'important');
+      positionPickerTypeCapsule(target, capsule.kind, capsule.id, geometry.raw, geometry.ancestor);
     }
     for (const target of Array.from(state.pickerDownloadedCapsules.keys())) {
       const capsule = state.pickerDownloadedCapsules.get(target);
@@ -3418,12 +3624,12 @@
         removePickerDownloadedCapsule(target);
         continue;
       }
-      if (!pickerElementVisible(target)) {
+      const geometry = pickerTargetVisibleGeometry(target);
+      if (!geometry) {
         removePickerDownloadedCapsule(target);
         continue;
       }
-      const rect = target.getBoundingClientRect();
-      positionPickerDownloadedCapsule(target, capsule.kind, capsule.id, rect);
+      positionPickerDownloadedCapsule(target, capsule.kind, capsule.id, geometry.raw, geometry.ancestor);
     }
     maybeRemovePickerOverlay();
   }
@@ -3465,17 +3671,19 @@
       if (!id) return;
       const target = pickerThumbnailTarget(anchor);
       if (!target || !target.isConnected) return;
-      if (!pickerElementVisible(target)) return;
-      const rect = target.getBoundingClientRect();
+      const geometry = pickerTargetVisibleGeometry(target);
+      if (!geometry) return;
+      const rect = geometry.raw;
+      const ancestorRect = geometry.ancestor;
       const reviewKey = kind === 'novel' ? novelReviewKey(id) : String(id);
       if (ids.has(reviewKey)) {
         seenMarks.add(anchor);
-        positionPickerMark(anchor, target, rect);
+        positionPickerMark(anchor, target, rect, ancestorRect);
       }
       if (!seenTargets.has(target)) {
         seenTargets.add(target);
-        positionPickerTypeCapsule(target, kind, id, rect);
-        positionPickerDownloadedCapsule(target, kind, id, rect);
+        positionPickerTypeCapsule(target, kind, id, rect, ancestorRect);
+        positionPickerDownloadedCapsule(target, kind, id, rect, ancestorRect);
       }
     };
     for (const anchor of document.querySelectorAll('a[href*="/artworks/"]')) scanAnchor(anchor, 'artwork');
@@ -4021,7 +4229,7 @@
     }
   }
 
-  function positionThumbActionItem(item, rect) {
+  function positionThumbActionItem(item, rect, visible = null) {
     if (!item?.root) return;
     const vw = window.innerWidth || document.documentElement.clientWidth || 0;
     const vh = window.innerHeight || document.documentElement.clientHeight || 0;
@@ -4032,6 +4240,15 @@
     if (rect.height >= size + inset + 2) top = Math.max(top, rect.top + 2);
     left = Math.min(Math.max(2, left), Math.max(2, vw - width - 2));
     top = Math.min(Math.max(2, top), Math.max(2, vh - size - 2));
+    if (visible && pickerRectIsClipped(rect, visible)) {
+      const pad = PICKER_VISIBLE_CLAMP_PAD;
+      const minLeft = visible.left + pad;
+      const maxLeft = Math.max(minLeft, visible.right - pad - width);
+      const minTop = visible.top + pad;
+      const maxTop = Math.max(minTop, visible.bottom - pad - size);
+      left = Math.min(Math.max(left, minLeft), maxLeft);
+      top = Math.min(Math.max(top, minTop), maxTop);
+    }
     item.root.style.setProperty('left', left + 'px', 'important');
     item.root.style.setProperty('top', top + 'px', 'important');
   }
@@ -4043,12 +4260,12 @@
         removeThumbActionItem(target);
         continue;
       }
-      if (!pickerElementVisible(target)) {
+      const geometry = pickerTargetVisibleGeometry(target);
+      if (!geometry) {
         removeThumbActionItem(target);
         continue;
       }
-      const rect = target.getBoundingClientRect();
-      positionThumbActionItem(item, rect);
+      positionThumbActionItem(item, geometry.raw, geometry.ancestor);
     }
     maybeRemoveThumbActionOverlay();
   }
@@ -4069,8 +4286,8 @@
       if (!id) return;
       const target = pickerThumbnailTarget(anchor);
       if (!target || !target.isConnected || seenTargets.has(target)) return;
-      if (!pickerElementVisible(target)) return;
-      const rect = target.getBoundingClientRect();
+      const geometry = pickerTargetVisibleGeometry(target);
+      if (!geometry) return;
       seenTargets.add(target);
       const item = ensureThumbActionItem(target, anchor, kind, id);
       item.anchor = anchor;
@@ -4079,7 +4296,7 @@
       item.key = thumbActionReviewKey(kind, id);
       item.target = target;
       item.root.__pudThumbTarget = target;
-      positionThumbActionItem(item, rect);
+      positionThumbActionItem(item, geometry.raw, geometry.ancestor);
     };
     for (const anchor of document.querySelectorAll('a[href*="/artworks/"]')) scanAnchor(anchor, 'artwork');
     for (const anchor of document.querySelectorAll('a[href*="/novel/"]')) scanAnchor(anchor, 'novel');
